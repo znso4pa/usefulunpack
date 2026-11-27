@@ -103,8 +103,9 @@ internal class TranslationDraft(snapshot: TranslationSnapshot) {
         profile = value; validator = TranslationValidator(document, encoding, profile)
         versions.fill(++revision)
     }
-    @Synchronized fun confirm(row: Int, confirmed: Boolean) {
+    @Synchronized fun confirm(row: Int, confirmed: Boolean, expectedVersion: Long? = null) {
         if (row !in 0 until document.size) throw TranslationProblem("INVALID_RANGE")
+        if (expectedVersion != null && versions[row] != expectedVersion) throw TranslationProblem("STALE_DRAFT")
         if (confirmed && reviewRow(row).isNotEmpty()) throw TranslationProblem("ROW_REVIEW_REQUIRED")
         apply(mapOf(row to value(row)), null, if (confirmed) TranslationRowState.CONFIRMED else TranslationRowState.DRAFT)
     }
@@ -131,7 +132,8 @@ internal class TranslationDraft(snapshot: TranslationSnapshot) {
             versions[row] = ++revision
         }
     }
-    @Synchronized fun reset(row: Int? = null) {
+    @Synchronized fun reset(row: Int? = null, expectedVersion: Long? = null) {
+        if (row != null && expectedVersion != null && versions[row] != expectedVersion) throw TranslationProblem("STALE_DRAFT")
         if (row != null) apply(mapOf(row to document.original(row)), null, TranslationRowState.UNPROCESSED)
         else { val rows = (edits.keys + rowStates.keys).toList(); edits.clear(); rowStates.clear(); history.clear(); rows.forEach { versions[it] = ++revision } }
     }

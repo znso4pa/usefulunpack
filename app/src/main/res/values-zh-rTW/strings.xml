@@ -1191,7 +1191,7 @@
     <string name="translation_state_confirmed">人工確認</string>
     <string name="translation_state_repair">需修復</string>
     <string name="translation_state_review">需核對</string>
-    <string name="translation_summary_progress">%1$s · 改動 %2$d/%3$d 行 · 人工確認 %4$d 行\n%5$s</string>
+    <string name="translation_summary_progress">改動 %1$d/%2$d 行 · 確認 %3$d 行 · %4$s</string>
     <string name="translation_progress">未處理 %1$d · AI 草稿 %2$d · 待確認草稿 %3$d · 人工確認 %4$d</string>
     <string name="translation_check_counts">需修復 %1$d · 需核對 %2$d · 語法未涵蓋 %3$d</string>
     <string name="translation_check_scope">僅本機檢查編碼、字面跳脫與簡單標記；可選格式欄位或 printf 規則。人工確認代表使用者已審閱，不保證翻譯品質或引擎相容。不向模型傳送文字。</string>
@@ -1203,4 +1203,8 @@
     <string name="translation_rules_notice">僅在確定文字採用該語法時開啟。歧義或不支援的行標為未涵蓋，在該規則下不能確認；這不是腳本語法解析。</string>
     <string name="translation_unsupported">語法不支援：未涵蓋</string>
     <string name="translation_not_text">請移除本行的 NUL 字元。</string>
+    <string name="translation_options">翻譯操作</string>
+    <string name="translation_row_options">第 %1$d 行操作</string>
+    <string name="translation_instructions">翻譯要求（在對話中填寫）</string>
+    <string name="translation_line_number">%1$d</string>
 </resources>

@@ -1191,7 +1191,7 @@
     <string name="translation_state_confirmed">ユーザー確認済み</string>
     <string name="translation_state_repair">修正が必要</string>
     <string name="translation_state_review">要確認</string>
-    <string name="translation_summary_progress">%1$s · 変更 %2$d/%3$d 行 · 確認済み %4$d 行\n%5$s</string>
+    <string name="translation_summary_progress">変更 %1$d/%2$d 行 · 確認 %3$d 行 · %4$s</string>
     <string name="translation_progress">未処理 %1$d · AI 下書き %2$d · 確認待ち %3$d · ユーザー確認済み %4$d</string>
     <string name="translation_check_counts">要修正 %1$d · 要確認 %2$d · 未対応の構文 %3$d</string>
     <string name="translation_check_scope">文字コード、リテラルのエスケープと単純なマーカーをローカル検査します。書式フィールドと printf は任意です。確認済みは翻訳品質やエンジン互換性を保証しません。モデルへの送信はありません。</string>
@@ -1203,4 +1203,8 @@
     <string name="translation_rules_notice">この書式構文を使うテキストでのみ有効にしてください。曖昧または未対応の行は未検査となり、この規則では確認済みにできません。スクリプト解析ではありません。</string>
     <string name="translation_unsupported">未対応の構文：未検査</string>
     <string name="translation_not_text">この行の NUL 文字を削除してください。</string>
+    <string name="translation_options">翻訳操作</string>
+    <string name="translation_row_options">%1$d 行目の操作</string>
+    <string name="translation_instructions">翻訳の指示（会話で入力）</string>
+    <string name="translation_line_number">%1$d</string>
 </resources>

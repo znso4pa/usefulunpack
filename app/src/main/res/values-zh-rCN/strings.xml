@@ -1196,7 +1196,7 @@
     <string name="translation_state_confirmed">人工确认</string>
     <string name="translation_state_repair">需修复</string>
     <string name="translation_state_review">需核对</string>
-    <string name="translation_summary_progress">%1$s · 改动 %2$d/%3$d 行 · 人工确认 %4$d 行\n%5$s</string>
+    <string name="translation_summary_progress">改动 %1$d/%2$d 行 · 确认 %3$d 行 · %4$s</string>
     <string name="translation_progress">未处理 %1$d · AI 草稿 %2$d · 待确认草稿 %3$d · 人工确认 %4$d</string>
     <string name="translation_check_counts">需修复 %1$d · 需核对 %2$d · 语法未覆盖 %3$d</string>
     <string name="translation_check_scope">仅本地检查编码、字面转义与简单标记；可选格式字段或 printf 规则。人工确认代表用户已审阅，不保证翻译质量或引擎兼容。不向模型发送文本。</string>
@@ -1208,4 +1208,8 @@
     <string name="translation_rules_notice">仅在确定文本采用该语法时开启。歧义或不支持的行标为未覆盖，在该规则下不能确认；这不是脚本语法解析。</string>
     <string name="translation_unsupported">语法不支持：未覆盖</string>
     <string name="translation_not_text">请移除本行的 NUL 字符。</string>
+    <string name="translation_options">翻译操作</string>
+    <string name="translation_row_options">第 %1$d 行操作</string>
+    <string name="translation_instructions">翻译要求（在对话中填写）</string>
+    <string name="translation_line_number">%1$d</string>
 </resources>

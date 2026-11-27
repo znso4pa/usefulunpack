@@ -19,8 +19,11 @@ internal class TranslationWorkspaceView(
     private val onChanged: () -> Unit,
     private val onTranslate: () -> Unit,
     private val onSave: () -> Unit,
+    private val onInstructions: () -> Unit,
+    private val onCancel: () -> Unit,
 ) : LinearLayout(activity) {
     private var generating = false
+    private var cancellable = false
     private var showingPreview = false
     private var showingReview = false
     private var previewGeneration = 0L
@@ -28,7 +31,7 @@ internal class TranslationWorkspaceView(
     private var checkCancellation: java.util.concurrent.atomic.AtomicBoolean? = null
     private data class CachedRow(val version: Long, val findings: List<TranslationFindingCode>)
     private val rowChecks = mutableMapOf<Int, CachedRow>()
-    private val summary = lineLabel(activity, "", R.color.text_secondary).apply { maxLines = 2 }
+    private val summary = lineLabel(activity, "", R.color.text_secondary).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
     private val agreed = UuSwitch(activity)
     private val acknowledgement = UuToggleRow(activity).apply { bind(activity.getString(R.string.translation_ack), agreed) }
     private val first = UuTextField(activity).apply { inputType = InputType.TYPE_CLASS_NUMBER; setText("1"); setHint(R.string.translation_start); contentDescription = activity.getString(R.string.translation_start) }
@@ -44,39 +47,54 @@ internal class TranslationWorkspaceView(
         }
     }
     private val generate = button(R.string.translation_generate) {
-        safely { if (!agreed.isChecked) throw TranslationProblem("CONFIRM_PLAIN_TEXT"); range(); onTranslate() }
-    }
+        if (generating) { if (cancellable) onCancel() }
+        else safely { if (!agreed.isChecked) throw TranslationProblem("CONFIRM_PLAIN_TEXT"); range(); onTranslate() }
+    }.apply { actionStyle = ActionStyle.PRIMARY }
     private val rangeBar = UuActionBar(activity).apply {
-        fun field(label: Int, input: View) = LinearLayout(activity).apply {
-            orientation = VERTICAL
-            addView(lineLabel(activity, activity.getString(label), R.color.text_secondary).apply { maxLines = 1 })
-            addView(input)
+        val fields = UuActionBar(activity).apply {
+            val width = UuMetrics.px(activity, R.dimen.touch_target) + UuMetrics.px(activity, R.dimen.space_xl)
+            addView(lineLabel(activity, activity.getString(R.string.translation_start_short), R.color.text_secondary))
+            addView(first, LayoutParams(width, WRAP).apply {
+                marginStart = UuMetrics.px(activity, R.dimen.space_xs); marginEnd = UuMetrics.px(activity, R.dimen.space_sm)
+            })
+            addView(lineLabel(activity, activity.getString(R.string.translation_count_short), R.color.text_secondary))
+            addView(count, LayoutParams(width, WRAP).apply { marginStart = UuMetrics.px(activity, R.dimen.space_xs) })
         }
-        addView(field(R.string.translation_start_short, first), LayoutParams(0, WRAP, 1f))
-        addView(field(R.string.translation_count_short, count), LayoutParams(0, WRAP, 1f)); addView(next); addView(generate)
+        addView(UuHorizontalScrollView(activity).apply { addView(fields) }, LayoutParams(0, WRAP, 1f))
+        addView(next); addView(generate)
     }
+
     private val check = button(R.string.translation_check) { if (showingReview) returnToTable() else runCheck() }
     private val summaryBar = UuActionBar(activity).apply { addView(summary, LayoutParams(0, WRAP, 1f)); addView(check) }
     private val undo = button(R.string.translation_undo) { safely { clearFocus(); draft.undo(); changed() } }
-    private val reset = button(R.string.translation_reset_all) {
+    private fun resetAll() {
         UuDialogBuilder(activity, keepChainOpen = false).setTitle(R.string.translation_reset_all)
             .setMessage(R.string.translation_reset_notice).setNegativeButton(R.string.action_cancel, null)
-            .setPositiveButton(R.string.translation_reset_all) { _, _ -> clearFocus(); draft.reset(); changed() }.show()
+            .setPositiveButton(R.string.action_confirm) { _, _ -> clearFocus(); draft.reset(); changed() }.show()
     }
     private val preview = button(R.string.translation_preview) { preview() }
-    private val save = button(R.string.line_edit_save_copy, onSave)
+    private val save = button(R.string.line_edit_save_copy, onSave).apply { actionStyle = ActionStyle.SECONDARY }
+    private val more = UuIconButton(activity).apply {
+        setImageResource(R.drawable.ic_overflow); contentDescription = activity.getString(R.string.translation_options)
+        setOnClickListener { UuPopupMenu(activity, this).apply {
+            action(0, R.string.translation_instructions) { onInstructions() }
+            action(1, R.string.translation_reset_all, draft.progress().unprocessed != draft.document.size || draft.changedCount() > 0) { resetAll() }
+        }.show() }
+    }
     private val actions = UuActionBar(activity).apply {
-        for (view in listOf(undo, reset, preview, save)) addView(view, LayoutParams(0, WRAP, 1f))
+        addView(undo); addView(preview)
+        addView(View(activity), LayoutParams(0, 1, 1f))
+        addView(save); addView(more)
     }
     private val columns = lineColumns(activity, lineLabel(activity, activity.getString(R.string.translation_original), R.color.text_secondary),
         lineLabel(activity, activity.getString(R.string.translation_target), R.color.accent))
     private val adapter = LineEditAdapter(activity, draft.document, emptyMap(), { null }, { row, _, text ->
         safely { draft.edit(row, text); onChanged(); refresh(false) }
-    }, draft::value, { row -> safely { clearFocus(); draft.reset(row); changed() } }, { row ->
+    }, draft::value, null, { row ->
         val from = (first.text.toString().toIntOrNull() ?: 0) - 1
         val size = count.text.toString().toIntOrNull() ?: 0
         row >= from && row.toLong() < from.toLong() + size
-    }, ::rowStatus, { row -> safely { draft.confirm(row, draft.state(row) != TranslationRowState.CONFIRMED); changed() } })
+    }, ::rowStatus, { row, anchor -> showRowActions(row, anchor) })
     private val table = RecyclerView(activity).apply {
         layoutManager = LinearLayoutManager(activity); itemAnimator = null
         isVerticalScrollBarEnabled = false; isHorizontalScrollBarEnabled = false
@@ -105,14 +123,6 @@ internal class TranslationWorkspaceView(
             first.text.toString().toIntOrNull()?.minus(1)?.takeIf { it in 0 until draft.document.size }?.let(table::scrollToPosition)
         }
         count.doAfterTextChanged { refresh() }
-        addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
-            val ime = ViewCompat.getRootWindowInsets(this)?.isVisible(WindowInsetsCompat.Type.ime()) == true
-            val compact = ime && bottom - top < UuMetrics.px(activity, R.dimen.touch_target) * 6
-            rangeBar.isVisible = !compact
-            acknowledgement.isVisible = !compact && !agreed.isChecked
-            actions.isVisible = !compact
-            summaryBar.isVisible = !compact
-        }
         refresh(false)
     }
     fun begin(changed: () -> Unit): TranslationTurn {
@@ -127,8 +137,9 @@ internal class TranslationWorkspaceView(
         return start to size
     }
     private fun changed() { onChanged(); refresh() }
-    fun setGenerating(value: Boolean) {
+    fun setGenerating(value: Boolean, canCancel: Boolean = value) {
         generating = value
+        cancellable = value && canCancel
         if (value && showingReview) returnToTable()
         check.isEnabled = !value
         first.isEnabled = !value; count.isEnabled = !value; next.isEnabled = !value; agreed.isEnabled = !value
@@ -137,15 +148,18 @@ internal class TranslationWorkspaceView(
     fun refresh(rows: Boolean = true) {
         val changed = draft.changedCount()
         val progress = draft.progress()
-        summary.text = activity.getString(R.string.translation_summary_progress, visibleAgentText(draft.source.name), changed,
-            draft.document.size, progress.confirmed, draft.outputEncoding)
+        summary.text = activity.getString(R.string.translation_summary_progress, changed, draft.document.size, progress.confirmed, draft.outputEncoding)
         if (checkingRevision != null && checkingRevision != draft.revision) returnToTable()
         val start = first.text.toString().toIntOrNull()
         val size = count.text.toString().toIntOrNull()
         val valid = start != null && size != null && start >= 1 && size in 1..8 && start.toLong() - 1 + size <= draft.document.size
-        generate.isEnabled = !generating && agreed.isChecked && valid
+        generate.isEnabled = if (generating) cancellable else agreed.isChecked && valid
+        val label = activity.getString(if (cancellable) R.string.action_cancel else R.string.translation_generate)
+        if (generate.text.toString() != label) generate.text = label
+        val style = if (cancellable) ActionStyle.SECONDARY else ActionStyle.PRIMARY
+        if (generate.actionStyle != style) generate.actionStyle = style
         next.isEnabled = !generating && valid && checkNotNull(start).toLong() - 1 + checkNotNull(size) < draft.document.size
-        undo.isEnabled = draft.canUndo(); reset.isEnabled = progress.unprocessed != draft.document.size || changed > 0
+        undo.isEnabled = draft.canUndo()
         save.isEnabled = !generating && changed > 0
         acknowledgement.isVisible = !agreed.isChecked
         if (rows) {
@@ -186,7 +200,27 @@ internal class TranslationWorkspaceView(
             else -> R.color.text_secondary
         }
         val text = activity.getString(label) + findings.firstOrNull()?.let { " · " + activity.getString(it.label()) }.orEmpty()
-        return LineEditRowStatus(text, color, state == TranslationRowState.CONFIRMED, findings.isEmpty(), state != TranslationRowState.UNPROCESSED)
+        return LineEditRowStatus(text, color, state == TranslationRowState.CONFIRMED, findings.isEmpty(), state != TranslationRowState.UNPROCESSED, version)
+    }
+    private fun showRowActions(row: Int, anchor: View) {
+        val state = rowStatus(row)
+        UuPopupMenu(activity, anchor).apply {
+            action(0, if (state.confirmed) R.string.translation_unconfirm_row else R.string.translation_confirm_row,
+                state.confirmed || state.canConfirm) { safely { draft.confirm(row, !state.confirmed, state.version); changed() } }
+            action(1, R.string.translation_reset_row, state.processed) {
+                safely { draft.reset(row, state.version); changed() }
+            }
+        }.show()
+    }
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val ime = ViewCompat.getRootWindowInsets(this)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        val compact = ime && MeasureSpec.getSize(heightMeasureSpec) < UuMetrics.px(activity, R.dimen.touch_target) * 6
+        // Change chrome before measuring weights; never hide the focused range editor.
+        summaryBar.isVisible = !compact
+        rangeBar.isVisible = !compact || rangeBar.hasFocus()
+        acknowledgement.isVisible = !compact && !agreed.isChecked
+        actions.isVisible = !compact
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
     private fun runCheck() {
         previewGeneration++

@@ -208,6 +208,58 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                         if(row==null) Thread.sleep(100)
                     }
                 }
+                stage="translation-range-ime"
+                var rangeInput:UuTextField?=null
+                onMain {
+                    (targetContext.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                        .hideSoftInputFromWindow(checkNotNull(dialog?.window?.decorView).windowToken,0)
+                }
+                waitForIdleSync()
+                repeat(80) {
+                    if(rangeInput==null) {
+                        onMain { rangeInput=find(checkNotNull(dialog?.window?.decorView)) {
+                            it is UuTextField && it.isShown && it.contentDescription==targetContext.getString(R.string.translation_start)
+                        } as? UuTextField }
+                        if(rangeInput==null) Thread.sleep(100)
+                    }
+                }
+                onMain {
+                    val field=checkNotNull(rangeInput)
+                    field.getLocationOnScreen(point);x=point[0]+field.width/2f;y=point[1]+field.height/2f
+                }
+                for(action in listOf(android.view.MotionEvent.ACTION_DOWN,android.view.MotionEvent.ACTION_UP)) {
+                    val event=android.view.MotionEvent.obtain(android.os.SystemClock.uptimeMillis(),android.os.SystemClock.uptimeMillis(),action,x,y,0)
+                    try { sendPointerSync(event) } finally { event.recycle() }
+                }
+                ime=false
+                repeat(80) {
+                    if(!ime) {
+                        onMain { ime=androidx.core.view.ViewCompat.getRootWindowInsets(checkNotNull(rangeInput))?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true }
+                        if(!ime) Thread.sleep(100)
+                    }
+                }
+                check(ime)
+                waitForIdleSync()
+                var workspaceView:TranslationWorkspaceView?=null
+                var workspaceHeight=0
+                onMain {
+                    workspaceView=find(checkNotNull(dialog?.window?.decorView)) { it is TranslationWorkspaceView } as? TranslationWorkspaceView
+                    val view=checkNotNull(workspaceView)
+                    workspaceHeight=view.layoutParams.height
+                    view.layoutParams=view.layoutParams.apply { height=5*UuMetrics.px(targetContext,R.dimen.touch_target) }
+                }
+                waitForIdleSync()
+                onMain { check(checkNotNull(rangeInput).isShown && checkNotNull(rangeInput).hasFocus()) };checks++
+                onMain {
+                    val table=checkNotNull(find(checkNotNull(dialog?.window?.decorView)) { it is androidx.recyclerview.widget.RecyclerView && it.isShown })
+                    val bounds=android.graphics.Rect()
+                    check(table.getGlobalVisibleRect(bounds) && bounds.height()>=UuMetrics.px(targetContext,R.dimen.touch_target))
+                    checkNotNull(rangeInput).setText("1")
+                    checkNotNull(workspaceView).apply { layoutParams=layoutParams.apply { height=workspaceHeight } }
+                    (targetContext.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                        .hideSoftInputFromWindow(checkNotNull(rangeInput).windowToken,0)
+                };checks++
+                waitForIdleSync()
                 onMain { checkNotNull(row).setText("manual {name}") }
                 check(draft.value(0)=="manual {name}");checks++
                 onMain {
@@ -232,14 +284,31 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                 fun currentRow(): UuTextField = checkNotNull(find(checkNotNull(dialog?.window?.decorView)) {
                     it is UuTextField && it.isShown && it.contentDescription==checkNotNull(activity).getString(R.string.line_edit_row_input,1)
                 } as? UuTextField)
-                onMain { visibleControl(R.string.translation_confirm_row).performClick() }
+                fun rowAction(label: Int, enabled: Boolean = true) {
+                    onMain {
+                        checkNotNull(find(checkNotNull(dialog?.window?.decorView)) {
+                            it is UuIconButton && it.isShown && it.contentDescription==targetContext.getString(R.string.translation_row_options,1)
+                        }).performClick()
+                    }
+                    waitForIdleSync()
+                    onMain {
+                        val menu=checkNotNull(activity).rootedDialogs.last().dlg as AlertDialog
+                        val action=checkNotNull(find(checkNotNull(menu.window?.decorView)) {
+                            it is UuActionRow && it.text.toString()==targetContext.getString(label)
+                        })
+                        check(action.isEnabled==enabled)
+                        if(enabled) action.performClick() else menu.dismiss()
+                    }
+                    waitForIdleSync()
+                }
+                rowAction(R.string.translation_confirm_row)
                 check(draft.state(0)==TranslationRowState.CONFIRMED);checks++
                 waitForIdleSync()
                 onMain {
                     currentRow().setText("missing marker")
                     check(draft.state(0)==TranslationRowState.DRAFT)
-                    check(!visibleControl(R.string.translation_confirm_row).isEnabled)
                 };checks++
+                rowAction(R.string.translation_confirm_row,enabled=false)
                 onMain { visibleControl(R.string.translation_check).performClick() }
                 var finding:View?=null
                 val findingText=targetContext.getString(R.string.line_edit_row_error,1,targetContext.getString(R.string.line_edit_marker_error))
@@ -256,10 +325,9 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                 onMain { check(currentRow().text.toString()=="missing marker") };checks++
                 onMain {
                     currentRow().setText("reviewed {name}")
-                    check(visibleControl(R.string.translation_confirm_row).isEnabled)
-                    visibleControl(R.string.translation_confirm_row).performClick()
-                    check(draft.state(0)==TranslationRowState.CONFIRMED)
-                };checks++
+                }
+                rowAction(R.string.translation_confirm_row)
+                check(draft.state(0)==TranslationRowState.CONFIRMED);checks++
                 saved=false
                 repeat(80) {
                     if(!saved) {
@@ -270,12 +338,42 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                 check(saved);checks++
                 waitForIdleSync()
                 onMain { row=currentRow() }
+                stage="translation-compact-actions"
+                onMain {
+                    val view=checkNotNull(workspaceView)
+                    view.setGenerating(true,true)
+                    check(visibleControl(R.string.action_cancel).isEnabled)
+                    view.setGenerating(true,false)
+                    check(!visibleControl(R.string.translation_generate).isEnabled)
+                    view.setGenerating(false)
+                    check(find(checkNotNull(dialog?.window?.decorView)) {
+                        it is UuButton && it.text.toString()==targetContext.getString(R.string.agent_send) && it.isShown
+                    }==null)
+                };checks++
                 onMain {
                     checkNotNull(find(checkNotNull(dialog?.window?.decorView)) { it is UuButton && it.text.toString()==checkNotNull(activity).getString(R.string.translation_chat) }).performClick()
                     check(row?.isShown==false)
                     checkNotNull(find(checkNotNull(dialog?.window?.decorView)) { it is UuButton && it.text.toString()==checkNotNull(activity).getString(R.string.translation_tab) }).performClick()
                     check(row?.isShown==true)
                 };checks++
+                onMain {
+                    checkNotNull(find(checkNotNull(dialog?.window?.decorView)) {
+                        it is UuIconButton && it.contentDescription==targetContext.getString(R.string.translation_options)
+                    }).performClick()
+                }
+                waitForIdleSync()
+                onMain {
+                    val menu=checkNotNull(activity).rootedDialogs.last().dlg as AlertDialog
+                    checkNotNull(find(checkNotNull(menu.window?.decorView)) {
+                        it is UuActionRow && it.text.toString()==targetContext.getString(R.string.translation_instructions)
+                    }).performClick()
+                    check(row?.isShown==false)
+                    check(find(checkNotNull(dialog?.window?.decorView)) {
+                        it is UuButton && it.text.toString()==targetContext.getString(R.string.agent_send) && it.isShown
+                    }!=null)
+                    visibleControl(R.string.translation_tab).performClick()
+                };checks++
+                waitForIdleSync()
                 onMain {
                     checkNotNull(find(checkNotNull(dialog?.window?.decorView)) { it is UuIconButton && it.contentDescription==checkNotNull(activity).getString(R.string.agent_conversation_settings) }).performClick()
                     check(row?.isShown==false)

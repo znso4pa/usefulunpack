@@ -145,6 +145,19 @@ class TranslationReviewTest {
         var steps = 0
         assertThrows(CancellationException::class.java) { draft.inspect { if (++steps == 4) throw CancellationException() } }
     }
+    @Test fun staleRowMenusCannotConfirmOrRestoreAResultThatChangedWhileTheMenuWasOpen() {
+        for (restore in listOf(false, true)) {
+            val draft = draft(); val version = draft.rowVersion(0)
+            draft.edit(0, "新的 {name}")
+            assertEquals("STALE_DRAFT", assertThrows(TranslationProblem::class.java) {
+                if (restore) draft.reset(0, version) else draft.confirm(0, true, version)
+            }.reason)
+            assertEquals("新的 {name}", draft.value(0)); assertEquals(TranslationRowState.DRAFT, draft.state(0))
+        }
+        val draft = draft(); val version = draft.rowVersion(0); draft.edit(1, "another row")
+        draft.confirm(0, true, version)
+        assertEquals(TranslationRowState.CONFIRMED, draft.state(0))
+    }
     @Test fun malformedMetadataIsRejectedInsteadOfLosingProgressSilently() {
         val draft = draft(); val snapshot = draft.snapshot().json()
         snapshot.put("q", JSONObject().put("999", "CONFIRMED"))

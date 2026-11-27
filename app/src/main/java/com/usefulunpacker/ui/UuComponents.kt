@@ -25,17 +25,20 @@ private fun tracedClick(listener: View.OnClickListener?): View.OnClickListener? 
 
 /** Menus use the same modal/tab ownership as dialogs; native PopupWindow input is separate. */
 class UuPopupMenu(private val host: Context, private val anchor: View) {
-    private val actions = mutableListOf<Pair<Int, () -> Unit>>()
+    private data class Action(val title: Int, val enabled: Boolean, val run: () -> Unit)
+    private val actions = mutableListOf<Action>()
     private var dialog: AlertDialog? = null
-    fun action(@Suppress("UNUSED_PARAMETER") id: Int, title: Int, block: () -> Unit) {
+    fun action(id: Int, title: Int, block: () -> Unit) = action(id, title, true, block)
+    fun action(@Suppress("UNUSED_PARAMETER") id: Int, title: Int, enabled: Boolean, block: () -> Unit) {
         val trace = AppDiagnostics.currentTrace()
-        actions.add(title to { AppDiagnostics.invokeCallback(trace, block) })
+        actions.add(Action(title, enabled) { AppDiagnostics.invokeCallback(trace, block) })
     }
     fun show() {
         val body = LinearLayout(host).apply { orientation = LinearLayout.VERTICAL }
-        actions.forEach { (title, action) ->
+        actions.forEach { action ->
             body.addView(UuActionRow(host).apply {
-                bind(host.getString(title), onClick = { dialog?.dismiss(); action() })
+                bind(host.getString(action.title), onClick = if (action.enabled) ({ dialog?.dismiss(); action.run() }) else null)
+                alpha = if (action.enabled) 1f else 0.45f
             })
         }
         dialog = UuDialogBuilder(host).setView(UuScrollView(host).apply { addView(body) })

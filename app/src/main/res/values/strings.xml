@@ -1199,7 +1199,7 @@
     <string name="translation_state_confirmed">User confirmed</string>
     <string name="translation_state_repair">Needs repair</string>
     <string name="translation_state_review">Needs review</string>
-    <string name="translation_summary_progress">%1$s · Changed %2$d/%3$d · Confirmed %4$d\n%5$s</string>
+    <string name="translation_summary_progress">Changed %1$d/%2$d · Confirmed %3$d · %4$s</string>
     <string name="translation_progress">Unprocessed: %1$d · AI draft: %2$d · Awaiting confirmation: %3$d · User confirmed: %4$d</string>
     <string name="translation_check_counts">Repair: %1$d · Review: %2$d · Grammar not covered: %3$d</string>
     <string name="translation_check_scope">Local checks only: encoding, literal escapes and simple markers; optional format-field or printf rules. User confirmation records a review, not translation quality or engine compatibility. No text is sent to a model.</string>
@@ -1211,4 +1211,8 @@
     <string name="translation_rules_notice">Enable only when this text uses the selected grammar. Ambiguous or unsupported lines are marked not covered and cannot be confirmed under that rule. This is not script parsing.</string>
     <string name="translation_unsupported">Unsupported grammar: not checked</string>
     <string name="translation_not_text">Remove the NUL character from this row.</string>
+    <string name="translation_options">Translation actions</string>
+    <string name="translation_row_options">Row %1$d actions</string>
+    <string name="translation_instructions">Translation instructions (in chat)</string>
+    <string name="translation_line_number">%1$d</string>
 </resources>

@@ -136,14 +136,15 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
         addView(close, LinearLayout.LayoutParams(WRAP, WRAP))
     }
     lateinit var changeView: AgentChangesView
+    val composer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     fun returnToConversation() {
         changeView.isVisible = false
         scroll.isVisible = true
         conversationHeader.isVisible = true
         translationHost.isVisible = false
+        composer.isVisible = true; modeBar.isVisible = true
         workbench.setText(R.string.translation_tab)
     }
-    val composer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     changeView = AgentChangesView(this) {
         returnToConversation()
         composer.isVisible = true
@@ -166,11 +167,11 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
             addView(changeView, FrameLayout.LayoutParams(MATCH, MATCH))
             addView(translationHost, FrameLayout.LayoutParams(MATCH, MATCH))
         }, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        addView(status)
         addView(composer.apply {
             val inset = UuMetrics.px(context, R.dimen.space_sm)
             setPadding(inset, 0, inset, inset)
             setBackgroundColor(context.getColor(R.color.bg_surface_raised))
-            addView(status)
             addView(modeBar)
             addView(UuActionBar(context).apply {
                 addView(prompt, LinearLayout.LayoutParams(0, WRAP, 1f))
@@ -184,7 +185,7 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
         if (key == KeyEvent.KEYCODE_BACK && (changeView.isVisible || translationHost.isVisible)) {
             if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
                 if (!translationHost.isVisible || translationView?.backToTable() != true) returnToConversation()
-                composer.isVisible = true
+                composer.isVisible = !translationHost.isVisible
             }
             true
         } else false
@@ -202,7 +203,7 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
         if (isFinishing || isDestroyed) return@addOnLayoutChangeListener
         val keyboard = ViewCompat.getRootWindowInsets(panel)?.isVisible(WindowInsetsCompat.Type.ime()) == true
         val compact = keyboard && panel.height < 6 * UuMetrics.px(this, R.dimen.touch_target)
-        modeBar.isVisible = !compact
+        modeBar.isVisible = !compact && !translationHost.isVisible
         val lines = if (compact) 1 else 3
         if (prompt.maxLines != lines) prompt.maxLines = lines
     }
@@ -211,7 +212,9 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
     fun showTranslation() {
         if (translationView == null) return
         scroll.isVisible = false; changeView.isVisible = false; translationHost.isVisible = true
-        conversationHeader.isVisible = true; composer.isVisible = true
+        conversationHeader.isVisible = true; composer.isVisible = false; modeBar.isVisible = false
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)?.hideSoftInputFromWindow(prompt.windowToken, 0)
+        prompt.clearFocus()
         workbench.setText(R.string.translation_chat)
     }
     workbench.setOnClickListener { if (translationHost.isVisible) returnToConversation() else showTranslation() }
@@ -227,7 +230,10 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
         translationView = translation?.let { draft -> TranslationWorkspaceView(this, draft, { persistTranslation() }, {
             if (prompt.text.isNullOrBlank()) prompt.setText(getString(R.string.translation_prompt))
             send.performClick()
-        }, { exportTranslation() }).also { translationHost.addView(it, FrameLayout.LayoutParams(MATCH, MATCH)) } }
+        }, { exportTranslation() }, {
+            returnToConversation(); prompt.requestFocus()
+            (getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)?.showSoftInput(prompt, InputMethodManager.SHOW_IMPLICIT)
+        }, { stop.performClick() }).also { translationHost.addView(it, FrameLayout.LayoutParams(MATCH, MATCH)) } }
         if (translationView != null) showTranslation()
     }
 
@@ -412,7 +418,7 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
         stop.visibility = if (cancellable) View.VISIBLE else View.GONE
         stop.isEnabled = cancellable
         if (session.translation) { workspaceRow.isEnabled = false; engineRow.isEnabled = false; mode.isEnabled = false }
-        translationView?.setGenerating(busy)
+        translationView?.setGenerating(busy, cancellable)
     }
 
     fun saveSettings(

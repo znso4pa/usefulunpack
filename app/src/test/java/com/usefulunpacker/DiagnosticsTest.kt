@@ -126,6 +126,26 @@ class DiagnosticsTest {
         } finally { store.close() }
     }
 
+    @Test fun rotationRetainsNewFailuresEvenWhenOlderFilesHaveFutureTimestamps() {
+        val dir = temp.newFolder()
+        repeat(3) { index ->
+            File(dir, "retired-$index.log").apply {
+                writeText("feature=pack\nfailed=false\nold event\n")
+                assertTrue(setLastModified(System.currentTimeMillis() + 86_400_000))
+            }
+        }
+        val store = DiagnosticStore(dir, maxFiles = 3)
+        try {
+            store.append("latest", "pack", "new failure", failed = true)
+            store.flush()
+            assertTrue("Newest in-memory failure must survive disk rotation", File(dir, "latest.log").isFile)
+            assertEquals(3, dir.listFiles()!!.size)
+            val reopened = DiagnosticStore(dir, maxFiles = 3)
+            try { assertTrue(reopened.snapshot().any { it.id == "latest" && it.failed }) }
+            finally { reopened.close() }
+        } finally { store.close() }
+    }
+
     @Test fun unwritableStoragePreservesTheFailureInMemory() {
         val store = DiagnosticStore(temp.newFile())
         try {

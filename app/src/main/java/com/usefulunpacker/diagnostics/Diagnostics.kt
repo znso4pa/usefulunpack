@@ -75,7 +75,10 @@ class DiagnosticStore(
                 File(directory, "${entry.id}.log").writeText("feature=${entry.feature}\nfailed=${entry.failed}\n${entry.text}", Charsets.UTF_8)
                 if (entry.outputs.isNotEmpty()) writeTaskOutputs(directory, entry.id, entry.outputs)
                 val files = directory.listFiles { f -> f.extension == "log" } ?: throw IOException("Cannot list diagnostic directory")
-                files.sortedByDescending { it.lastModified() }.drop(maxFiles).forEach {
+                // Current records outrank old disk files, even with tied or backwards wall-clock times.
+                val retained = synchronized(entries) { entries.keys.toSet() }
+                files.sortedWith(compareByDescending<File> { it.nameWithoutExtension in retained }
+                    .thenByDescending { it.lastModified() }.thenBy { it.name }).drop(maxFiles).forEach {
                     deleteTaskOutputs(directory, it.nameWithoutExtension)
                     if (!it.delete() && it.exists()) throw IOException("Cannot rotate diagnostic log")
                 }

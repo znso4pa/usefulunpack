@@ -435,6 +435,9 @@ private class LineEditDialog(
     }
 }
 
+internal data class LineEditRowStatus(val text: String, val color: Int, val confirmed: Boolean,
+    val canConfirm: Boolean, val processed: Boolean)
+
 internal class LineEditAdapter(
     private val activity: AppCompatActivity,
     private val document: LineEditDocument,
@@ -444,8 +447,10 @@ internal class LineEditAdapter(
     private val value: ((Int) -> String)? = null,
     private val onReset: ((Int) -> Unit)? = null,
     private val selected: ((Int) -> Boolean)? = null,
+    private val rowStatus: ((Int) -> LineEditRowStatus)? = null,
+    private val onConfirm: ((Int) -> Unit)? = null,
 ) : RecyclerView.Adapter<LineEditAdapter.Row>() {
-    class Row(val root: View, val number: TextView, val source: TextView, val input: UuTextField, val mark: TextView, val reset: UuButton?) :
+    class Row(val root: View, val number: TextView, val source: TextView, val input: UuTextField, val mark: TextView, val reset: UuButton?, val confirm: UuButton?) :
         RecyclerView.ViewHolder(root) {
         var watcher: android.text.TextWatcher? = null
     }
@@ -474,11 +479,15 @@ internal class LineEditAdapter(
         }
         val mark = lineLabel(activity, "", R.color.state_success)
         val reset = onReset?.let { UuButton(activity).apply { actionStyle = ActionStyle.TEXT; setText(R.string.translation_reset_row) } }
+        val confirm = onConfirm?.let { UuButton(activity).apply { actionStyle = ActionStyle.TEXT } }
         val edits = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             addView(input, LinearLayout.LayoutParams(MATCH, WRAP))
             addView(mark)
-            reset?.let { addView(it) }
+            if (confirm != null) addView(UuActionBar(activity).apply {
+                addView(confirm, LinearLayout.LayoutParams(0, WRAP, 1f))
+                reset?.let { addView(it, LinearLayout.LayoutParams(0, WRAP, 1f)) }
+            }) else reset?.let { addView(it) }
         }
         val row = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -490,7 +499,7 @@ internal class LineEditAdapter(
             addView(View(activity).apply { setBackgroundColor(activity.getColor(R.color.hairline)) },
                 LinearLayout.LayoutParams(MATCH, 1))
         }
-        return Row(row, number, source, input, mark, reset)
+        return Row(row, number, source, input, mark, reset, confirm)
     }
 
     override fun onBindViewHolder(holder: Row, position: Int) {
@@ -504,6 +513,16 @@ internal class LineEditAdapter(
         val current = value?.invoke(position) ?: draft[position] ?: original
         holder.input.setText(current)
         fun paint(value: String) {
+            rowStatus?.invoke(position)?.let { state ->
+                holder.mark.isVisible = true; holder.mark.text = state.text
+                holder.mark.setTextColor(activity.getColor(state.color))
+                holder.reset?.isVisible = state.processed || value != original
+                holder.confirm?.apply {
+                    setText(if (state.confirmed) R.string.translation_unconfirm_row else R.string.translation_confirm_row)
+                    isEnabled = state.confirmed || state.canConfirm
+                }
+                return
+            }
             val rowIssue = issue()?.takeIf { it.row == position }
             holder.mark.isVisible = rowIssue != null || value != original
             holder.mark.setTextColor(activity.getColor(if (rowIssue != null) R.color.state_error else R.color.state_success))
@@ -513,6 +532,7 @@ internal class LineEditAdapter(
         }
         paint(current)
         holder.reset?.setOnClickListener { onReset?.invoke(position) }
+        holder.confirm?.setOnClickListener { onConfirm?.invoke(position) }
         holder.watcher = holder.input.doAfterTextChanged {
             val value = it?.toString().orEmpty()
             onEdit(position, original, value)

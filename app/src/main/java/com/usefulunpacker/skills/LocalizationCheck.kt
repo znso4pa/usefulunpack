@@ -69,6 +69,9 @@ internal data class LocalizationReport(
 
 internal class LocalizationCheckException(val reason: String) : IOException("Localization check: $reason")
 
+internal data class LocalizationRowResult(val rules: List<LocalizationRule>, val skippedSide: String? = null,
+    val checked: Boolean = false, val placeholders: Boolean = false)
+
 /** Conservative physical-line checks, not an engine parser or a translation-quality model. */
 internal object LocalizationChecker {
     private const val MAX_BYTES = 2 * 1024 * 1024
@@ -76,6 +79,22 @@ internal object LocalizationChecker {
     private const val MAX_LINE_CHARS = 64 * 1024
     private const val MAX_ISSUES = 1000
     private data class Text(val document: LineEditDocument, val encoding: String, val bytes: ByteArray)
+
+    /** Shared by file comparison and the in-memory draft; no temporary files or model requests. */
+    fun checkRow(original: String?, translated: String, encoder: java.nio.charset.CharsetEncoder,
+        profile: String, active: () -> Unit = {}): LocalizationRowResult {
+        if (profile !in setOf("encoding", "named", "printf")) throw LocalizationCheckException("UNSUPPORTED_PROFILE")
+        active()
+        val rules = mutableListOf<LocalizationRule>()
+        if (!encoder.canEncode(translated)) rules += LocalizationRule.TARGET_UNMAPPABLE
+        if (original == null || profile == "encoding") return LocalizationRowResult(rules)
+        val expected = localizationArguments(original, profile, active)
+        val actual = localizationArguments(translated, profile, active)
+        if (expected == null || actual == null) return LocalizationRowResult(rules,
+            if (expected == null) { if (actual == null) "BOTH" else "SOURCE" } else "TRANSLATION")
+        if (expected != actual) rules += LocalizationRule.PLACEHOLDERS_CHANGED
+        return LocalizationRowResult(rules, checked = true, placeholders = expected.isNotEmpty() || actual.isNotEmpty())
+    }
 
     fun check(
         source: File, translation: File, sourceEncoding: String = "auto", translationEncoding: String = "auto",
@@ -112,23 +131,18 @@ internal object LocalizationChecker {
         for (index in 0 until after.document.size) {
             active()
             val translated = after.document.original(index)
-            if (!encoder.canEncode(translated)) issue(LocalizationRule.TARGET_UNMAPPABLE, index + 1)
             // After insertions/deletions, guessed line pairing would flood the report with false positives.
-            if (!aligned || profile == "encoding") continue
-            val original = before.document.original(index)
-            val expected = localizationArguments(original, profile, ::active)
-            val actual = localizationArguments(translated, profile, ::active)
-            if (expected == null || actual == null) {
+            val original = if (aligned) before.document.original(index) else null
+            val row = checkRow(original, translated, encoder, profile, ::active)
+            row.rules.forEach { issue(it, index + 1) }
+            if (row.skippedSide != null) {
                 skipped++
                 if (skippedExamples.size < 20) {
-                    val side = if (expected == null) { if (actual == null) "BOTH" else "SOURCE" } else "TRANSLATION"
-                    skippedExamples.add(LocalizationSkip(index + 1, side, localizationExcerpt(original), localizationExcerpt(translated)))
+                    skippedExamples.add(LocalizationSkip(index + 1, row.skippedSide, original?.let(::localizationExcerpt), localizationExcerpt(translated)))
                 }
-                continue
             }
-            checked++
-            if (expected.isNotEmpty() || actual.isNotEmpty()) placeholderLines++
-            if (expected != actual) issue(LocalizationRule.PLACEHOLDERS_CHANGED, index + 1)
+            if (row.checked) checked++
+            if (row.placeholders) placeholderLines++
         }
         active()
         return LocalizationReport(before.document.size, after.document.size, before.encoding, after.encoding,

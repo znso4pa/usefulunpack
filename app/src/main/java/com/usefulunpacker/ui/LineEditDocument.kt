@@ -46,15 +46,19 @@ internal class LineEditDocument(private val source: String) {
     fun validate(draft: Map<Int, String>, encoding: LineEditEncoding): LineEditIssue? {
         val encoder = encoding.charset.newEncoder()
         for ((row, edit) in draft.toSortedMap()) {
-            val problem = when {
-                '\n' in edit || '\r' in edit -> LineEditProblem.LINE_BREAK
-                markers(original(row)) != markers(edit) -> LineEditProblem.PLACEHOLDER_MISMATCH
-                !encoder.canEncode(edit) -> LineEditProblem.UNMAPPABLE_TEXT
-                else -> null
-            }
-            if (problem != null) return LineEditIssue(row, problem)
+            validateRow(row, edit, encoder)?.let { return it }
         }
         return null
+    }
+
+    fun validateRow(row: Int, edit: String, encoder: java.nio.charset.CharsetEncoder): LineEditIssue? {
+        val problem = when {
+            '\n' in edit || '\r' in edit -> LineEditProblem.LINE_BREAK
+            markers(original(row)) != markers(edit) -> LineEditProblem.PLACEHOLDER_MISMATCH
+            !encoder.canEncode(edit) -> LineEditProblem.UNMAPPABLE_TEXT
+            else -> null
+        }
+        return problem?.let { LineEditIssue(row, it) }
     }
 
     fun rebuild(draft: Map<Int, String>): String = buildString(source.length) {

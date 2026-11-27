@@ -94,6 +94,8 @@ MCP 将输入失败返回为 `LOCALIZATION_<原因>`，同时提供诊断代码�
 
 ## 验证
 
+Agent 翻译工作台也可直接检查内存草稿，并点击发现定位到行。两种入口共用编码与占位符单行算法；工作台另外保留逐行编辑器的字面标记保护。它不会为检查调用模型或创建临时文本。规则选择、审阅状态与边界见[翻译工作台](agent-translation.md#本地检查与逐行审阅)。
+
 ```sh
 python3 scripts/localization_oracle.py --check-printf > /tmp/uu-localization-oracle.json
 UU_LOCALIZATION_ORACLE=/tmp/uu-localization-oracle.json ./gradlew :app:testDebugUnitTest

@@ -225,6 +225,51 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                     }
                 }
                 check(saved);checks++
+                stage="translation-row-review"
+                fun visibleControl(label: Int): View = checkNotNull(find(checkNotNull(dialog?.window?.decorView)) {
+                    it is UuButton && it.isShown && it.text.toString()==checkNotNull(activity).getString(label)
+                })
+                fun currentRow(): UuTextField = checkNotNull(find(checkNotNull(dialog?.window?.decorView)) {
+                    it is UuTextField && it.isShown && it.contentDescription==checkNotNull(activity).getString(R.string.line_edit_row_input,1)
+                } as? UuTextField)
+                onMain { visibleControl(R.string.translation_confirm_row).performClick() }
+                check(draft.state(0)==TranslationRowState.CONFIRMED);checks++
+                waitForIdleSync()
+                onMain {
+                    currentRow().setText("missing marker")
+                    check(draft.state(0)==TranslationRowState.DRAFT)
+                    check(!visibleControl(R.string.translation_confirm_row).isEnabled)
+                };checks++
+                onMain { visibleControl(R.string.translation_check).performClick() }
+                var finding:View?=null
+                val findingText=targetContext.getString(R.string.line_edit_row_error,1,targetContext.getString(R.string.line_edit_marker_error))
+                repeat(80) {
+                    if(finding==null) {
+                        onMain { finding=find(checkNotNull(dialog?.window?.decorView)) {
+                            it is UuActionRow && it.isShown && it.text.toString()==findingText
+                        } }
+                        if(finding==null) Thread.sleep(100)
+                    }
+                }
+                onMain { checkNotNull(finding).performClick() }
+                waitForIdleSync()
+                onMain { check(currentRow().text.toString()=="missing marker") };checks++
+                onMain {
+                    currentRow().setText("reviewed {name}")
+                    check(visibleControl(R.string.translation_confirm_row).isEnabled)
+                    visibleControl(R.string.translation_confirm_row).performClick()
+                    check(draft.state(0)==TranslationRowState.CONFIRMED)
+                };checks++
+                saved=false
+                repeat(80) {
+                    if(!saved) {
+                        saved=sessions.openTranslation(checkNotNull(testSession))?.state(0)==TranslationRowState.CONFIRMED
+                        if(!saved) Thread.sleep(100)
+                    }
+                }
+                check(saved);checks++
+                waitForIdleSync()
+                onMain { row=currentRow() }
                 onMain {
                     checkNotNull(find(checkNotNull(dialog?.window?.decorView)) { it is UuButton && it.text.toString()==checkNotNull(activity).getString(R.string.translation_chat) }).performClick()
                     check(row?.isShown==false)

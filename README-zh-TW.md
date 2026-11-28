@@ -166,6 +166,8 @@ bash build.sh
 
 [公開 Token 驗收矩陣](docs/agent-token-matrix.md)記錄合成案例、權限邊界，以及實測的輸入、輸出、推論和快取用量。
 
+新增[連續文章上下文對照](docs/acceptance/translation-context-story/results.md)：公開原創日文、兩組譯文、人工複查與逐次請求用量，同時記錄改善和剩餘錯誤，全部使用合成素材。
+
 感謝提供參考的文件作者及維護者。[Ren'Py](https://www.renpy.org/doc/html/translation.html)、[TyranoScript](https://tyrano.jp/tag/)、[吉里吉里／KAG3](https://krkrz.github.io/krkr2doc/kag3doc/contents/Tags.html)、[RPG Maker MV](https://rpgmakerofficial.com/product/MV_Help/page/01_10.html)及 [RPG Maker MZ](https://rpgmakerofficial.com/product/MZ_help-en/01_10.html)。
 
 解包與封包指南也參考了公開的格式說明與實作。[7-Zip](https://www.7-zip.org/7z.html)、[GARbro](https://github.com/morkt/GARbro)及 [YU-RIS 解包工具](https://github.com/mwzzhang/python-YU-RIS-package-file-unpacker)。

@@ -146,6 +146,8 @@ bash build.sh
 
 [公開トークン検証マトリクス](docs/agent-token-matrix.md)に、合成データのテストケース、権限の検証結果、入力・出力・推論・キャッシュ使用量を記録します。
 
+[連続物語の文脈比較](docs/acceptance/translation-context-story/results.md)で、独自の日本語原文、両条件の訳文、人手の確認、リクエストごとの使用量を公開しています。改善点と残る誤りを記録し、合成データのみを使います。
+
 参照したドキュメントの執筆者とメンテナーに感謝します。[Ren'Py](https://www.renpy.org/doc/html/translation.html)、[ティラノスクリプト](https://tyrano.jp/tag/)、[吉里吉里／KAG3](https://krkrz.github.io/krkr2doc/kag3doc/contents/Tags.html)、[RPGツクール MV](https://rpgmakerofficial.com/product/MV_Help/page/01_10.html)、[RPGツクール MZ](https://rpgmakerofficial.com/product/MZ_help-en/01_10.html)。
 
 展開と再パックのガイドでは、公開された形式の説明や実装も参照しています。[7-Zip](https://www.7-zip.org/7z.html)、[GARbro](https://github.com/morkt/GARbro)、[YU-RIS 展開ツール](https://github.com/mwzzhang/python-YU-RIS-package-file-unpacker)。

@@ -88,6 +88,9 @@ android {
 
     if (providers.gradleProperty('translationBatchAcceptance').isPresent()) {
         testBuildType 'release'
+        sourceSets {
+            androidTest { assets.srcDir rootProject.file('docs/acceptance/translation-context-story') }
+        }
         defaultConfig {
             testApplicationId "com.usefulunpacker.translationbatch.test"
             testInstrumentationRunner "com.usefulunpacker.TranslationBatchModelInstrumentation"

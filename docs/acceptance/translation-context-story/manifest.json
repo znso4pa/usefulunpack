@@ -1,0 +1,20 @@
+{
+  "id": "VN-CONTEXT-01",
+  "synthetic": true,
+  "source": "source-ja.txt",
+  "sourceSha256": "227a5818531526467c5ef2641064d0a06e3b3bce40c6f011a16da2f3b6b8a259",
+  "sourceLanguage": "ja",
+  "targetLanguage": "zh-CN",
+  "physicalRows": 24,
+  "batchSize": 4,
+  "batches": 6,
+  "generationLimit": 4096,
+  "maximumAttemptsPerRun": 6,
+  "tokenBudgetPerCondition": 64000,
+  "conditions": [
+    "isolated",
+    "full_source_context"
+  ],
+  "sendRubricToModel": false,
+  "automaticSemanticGrading": false
+}

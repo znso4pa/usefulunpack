@@ -238,6 +238,8 @@ The [local Markdown guides](app/src/main/resources/agent-documents) ship with th
 
 The [public token acceptance matrix](docs/agent-token-matrix.md) records synthetic test vectors, permission checks, and measured input, output, reasoning, and cache usage.
 
+A [continuous-story context comparison](docs/acceptance/translation-context-story/results.md) publishes the original Japanese, both translations, human review, and per-request usage. It records both improvements and remaining errors; synthetic data only.
+
 Thanks to the documentation authors and maintainers whose references informed these guides. [Ren'Py](https://www.renpy.org/doc/html/translation.html), [TyranoScript](https://tyrano.jp/tag/), [KiriKiri/KAG3](https://krkrz.github.io/krkr2doc/kag3doc/contents/Tags.html), [RPG Maker MV](https://rpgmakerofficial.com/product/MV_Help/page/01_10.html) and [RPG Maker MZ](https://rpgmakerofficial.com/product/MZ_help-en/01_10.html).
 
 The archive guides also draw on published format references and implementations. [7-Zip](https://www.7-zip.org/7z.html), [GARbro](https://github.com/morkt/GARbro) and [YU-RIS unpacker](https://github.com/mwzzhang/python-YU-RIS-package-file-unpacker).

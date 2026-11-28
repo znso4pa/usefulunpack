@@ -1,0 +1,231 @@
+{
+  "sourceSha256": "227a5818531526467c5ef2641064d0a06e3b3bce40c6f011a16da2f3b6b8a259",
+  "generationLimit": 4096,
+  "batchSize": 4,
+  "rows": 24,
+  "budgetPerCondition": 64000,
+  "conditions": [
+    {
+      "modelAlias": "dsv4.1f",
+      "condition": "isolated",
+      "state": "COMPLETE",
+      "reason": "NONE",
+      "requests": 12,
+      "input": 9499,
+      "output": 6450,
+      "estimated": 0,
+      "structuralChecks": "pass",
+      "usage": [
+        {
+          "input": 635,
+          "output": 36,
+          "reasoning": 1,
+          "cached": 0,
+          "elapsedMs": 4778
+        },
+        {
+          "input": 944,
+          "output": 680,
+          "reasoning": 438,
+          "cached": 512,
+          "elapsedMs": 13695
+        },
+        {
+          "input": 635,
+          "output": 36,
+          "reasoning": 1,
+          "cached": 0,
+          "elapsedMs": 2387
+        },
+        {
+          "input": 948,
+          "output": 679,
+          "reasoning": 451,
+          "cached": 512,
+          "elapsedMs": 11366
+        },
+        {
+          "input": 635,
+          "output": 36,
+          "reasoning": 1,
+          "cached": 256,
+          "elapsedMs": 2187
+        },
+        {
+          "input": 946,
+          "output": 784,
+          "reasoning": 540,
+          "cached": 512,
+          "elapsedMs": 10941
+        },
+        {
+          "input": 635,
+          "output": 36,
+          "reasoning": 1,
+          "cached": 256,
+          "elapsedMs": 9814
+        },
+        {
+          "input": 952,
+          "output": 1200,
+          "reasoning": 956,
+          "cached": 512,
+          "elapsedMs": 15124
+        },
+        {
+          "input": 635,
+          "output": 36,
+          "reasoning": 1,
+          "cached": 256,
+          "elapsedMs": 1893
+        },
+        {
+          "input": 949,
+          "output": 1375,
+          "reasoning": 1137,
+          "cached": 512,
+          "elapsedMs": 16976
+        },
+        {
+          "input": 635,
+          "output": 35,
+          "reasoning": 1,
+          "cached": 256,
+          "elapsedMs": 3546
+        },
+        {
+          "input": 950,
+          "output": 1517,
+          "reasoning": 1279,
+          "cached": 512,
+          "elapsedMs": 19433
+        }
+      ],
+      "wireBytes": [
+        2006,
+        3262,
+        2006,
+        3289,
+        2006,
+        3340,
+        2006,
+        3323,
+        2006,
+        3308,
+        2006,
+        3314
+      ]
+    },
+    {
+      "modelAlias": "dsv4.1f",
+      "condition": "full_source_context",
+      "state": "COMPLETE",
+      "reason": "NONE",
+      "requests": 12,
+      "input": 25222,
+      "output": 4206,
+      "estimated": 0,
+      "structuralChecks": "pass",
+      "usage": [
+        {
+          "input": 1947,
+          "output": 28,
+          "reasoning": 1,
+          "cached": 0,
+          "elapsedMs": 2217
+        },
+        {
+          "input": 2249,
+          "output": 1026,
+          "reasoning": 785,
+          "cached": 1792,
+          "elapsedMs": 15254
+        },
+        {
+          "input": 1947,
+          "output": 35,
+          "reasoning": 1,
+          "cached": 1792,
+          "elapsedMs": 2780
+        },
+        {
+          "input": 2265,
+          "output": 927,
+          "reasoning": 691,
+          "cached": 1792,
+          "elapsedMs": 12860
+        },
+        {
+          "input": 1947,
+          "output": 35,
+          "reasoning": 1,
+          "cached": 1792,
+          "elapsedMs": 3148
+        },
+        {
+          "input": 2254,
+          "output": 498,
+          "reasoning": 257,
+          "cached": 1792,
+          "elapsedMs": 7774
+        },
+        {
+          "input": 1947,
+          "output": 28,
+          "reasoning": 1,
+          "cached": 1792,
+          "elapsedMs": 3032
+        },
+        {
+          "input": 2252,
+          "output": 703,
+          "reasoning": 475,
+          "cached": 1792,
+          "elapsedMs": 10433
+        },
+        {
+          "input": 1947,
+          "output": 35,
+          "reasoning": 1,
+          "cached": 1792,
+          "elapsedMs": 4022
+        },
+        {
+          "input": 2259,
+          "output": 310,
+          "reasoning": 76,
+          "cached": 1792,
+          "elapsedMs": 6026
+        },
+        {
+          "input": 1947,
+          "output": 35,
+          "reasoning": 1,
+          "cached": 1792,
+          "elapsedMs": 2455
+        },
+        {
+          "input": 2261,
+          "output": 546,
+          "reasoning": 312,
+          "cached": 1792,
+          "elapsedMs": 7699
+        }
+      ],
+      "wireBytes": [
+        7332,
+        8548,
+        7332,
+        8609,
+        7332,
+        8660,
+        7332,
+        8609,
+        7332,
+        8628,
+        7332,
+        8640
+      ]
+    }
+  ]
+}

@@ -12,9 +12,11 @@ import java.util.UUID
 /** Explicit opt-in only: sends generated text to the user's configured endpoint, never other files. */
 class TranslationBatchModelInstrumentation : Instrumentation() {
     private var allowed=false
+    private var contextStory=false
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         allowed=arguments?.getString("allowConfiguredModel")=="synthetic"
+        contextStory=arguments?.getString("scenario")=="context_story"
         start()
     }
     override fun onStart() {
@@ -23,6 +25,7 @@ class TranslationBatchModelInstrumentation : Instrumentation() {
             result.putString("model_acceptance","explicit_opt_in_required")
             finish(Activity.RESULT_CANCELED,result);return
         }
+        if(contextStory) {TranslationContextAcceptance.run(this);return}
         var stage="configuration"
         var session:AgentSession?=null
         var sessions:AgentSessionStore?=null

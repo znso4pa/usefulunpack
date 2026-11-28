@@ -449,6 +449,7 @@ internal class LineEditAdapter(
     private val selected: ((Int) -> Boolean)? = null,
     private val rowStatus: ((Int) -> LineEditRowStatus)? = null,
     private val rowActions: ((Int, View) -> Unit)? = null,
+    private val canEdit: () -> Boolean = { true },
 ) : RecyclerView.Adapter<LineEditAdapter.Row>() {
     class Row(val root: View, val number: TextView, val source: TextView, val input: UuTextField, val mark: TextView, val reset: UuButton?, val menu: UuIconButton?) :
         RecyclerView.ViewHolder(root) {
@@ -519,6 +520,7 @@ internal class LineEditAdapter(
         holder.source.text = original.ifEmpty { activity.getString(R.string.line_edit_blank) }
         holder.source.setTextColor(activity.getColor(if (original.isEmpty()) R.color.text_hint else R.color.text_primary))
         holder.input.contentDescription = activity.getString(R.string.line_edit_row_input, position + 1)
+        holder.input.isEnabled=canEdit()
         val current = value?.invoke(position) ?: draft[position] ?: original
         if(holder.input.text.toString()!=current) holder.input.setText(current)
         fun paint(value: String) {
@@ -536,12 +538,14 @@ internal class LineEditAdapter(
             holder.reset?.isVisible = value != original
         }
         paint(current)
-        holder.reset?.setOnClickListener { onReset?.invoke(position) }
+        holder.reset?.apply { isEnabled=canEdit();setOnClickListener { if(canEdit()) onReset?.invoke(position) } }
         holder.menu?.apply {
+            isEnabled=canEdit()
             contentDescription = activity.getString(R.string.translation_row_options, position + 1)
-            setOnClickListener { rowActions?.invoke(position, this) }
+            setOnClickListener { if(canEdit()) rowActions?.invoke(position, this) }
         }
         holder.watcher = holder.input.doAfterTextChanged {
+            if(!canEdit()) return@doAfterTextChanged
             val value = it?.toString().orEmpty()
             onEdit(position, original, value)
             paint(value)

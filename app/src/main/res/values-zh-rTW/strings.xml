@@ -461,7 +461,7 @@
         <item>終端機與 uu 命令\n工具列 ⋋ 開啟全螢幕終端機，紮根於目前視窗：切走隱藏、切回時輸出/歷史/cd 原樣還在。輸入 "uu help" 查看命令集：uu fmt（支援的格式）、uu info &lt;檔案&gt;（單行格式 key）、uu l &lt;封包&gt; [-a]（列條目）、uu scan &lt;檔案&gt;（簽名掃描）。ls 會按應用的排序方式給每個檔案發一個 fN 標籤（只編檔案）；每個掃描命中註冊為 fN 位元組區間描述符——"uu l f0" 無需落盤直接列內嵌 ZIP；宿主檔案被改動後描述符失效。內建命令：ls / pwd / cd（導航紮根的視窗）/ help；其餘命令由系統 shell 執行。"uu x &lt;封包&gt; [-o 輸出目錄] [條目] [-p 密碼]" 解壓（條目可用萬用字元，依完整條目路徑匹配，例如「uu x game.xp3 "*.png"」；「uu l -j」輸出原始條目 JSON）（進度直接畫在終端機裡——滾動的進度條 + 位元組數 + 目前檔名 + 條目計數，不彈對話框），完成輸出 all set；"uu c &lt;來源&gt; &lt;產物.ext&gt; [-f key] [等級] [分割MB] [-p 密碼]" 封包（out.pfs 需 -f pfs 或 -f pf6）。uu hash 輸出 MD5 + SHA-256；uu cp / mv / rn / rm 管檔案（rm 預設進回收筒，-f 永久刪）；uu cat 看封包內文字（-e shift-jis/utf-8/utf-16/gbk 強制編碼）、uu grep -i 搜目錄或封包內的文字、uu set 替換封包內單一條目（存為 -cn 副本）；吉里吉里封包的 cxdec 加密狀態由「uu l」與預覽標題報出，封包時可用「uu c ... -e cxdec」還原（需目錄內有 xp3filter.tjs/.tpm 或一份已加密的 .xp3）；tree / du / stat / mkdir / cso 補齊其餘，萬用字元全命令可用（uu x *.zip）。也支援管線與串接：「uu l a.zip | grep main」「uu l a.zip > list.txt」「cd sub &amp;&amp; uu x *.zip」，以及「uu run 指令碼.uut」執行 UUT 指令碼——變數（"set v = 文字"）、指令碼參數（"uu run x.uut a b" → $1/$2/$argc/$args）、擷取輸出（"set v = $(uu info a.zip)"，接著 "if v = xp3 then uu x a.zip"）、行內與區塊式分支（"if v = xp3" … "else" … "end"）、迴圈（"for a in *.zip" … "end"，計數用 "for i in 1..5"）、檔案測試（"if exist out/"）、「上一條命令的退出碼」"$?"（"a ; echo rc=$?" 也讀得到）、帶 "break"/"continue" 的 "while" 迴圈、"else if" 鏈、整數算術（"set n = $n + 1"）、數值比較（"if n &gt; 3"）、"||" 串接、按行遍歷命令輸出的 "for x in $(指令)"，以及提前結束的 "return [退出碼]"。「uu l -t」把封包條目畫成樹、「uu l -S」按大小排序、「uu cat」可直接讀純文字檔、「uu rmd」條目萬用字元；「uu cp / uu mv -f」可覆蓋（指令碼可重複跑）；UUT 行尾支援 "# 註解"；管線過濾器新增 "sort [-r]"；指令碼裡只允許 uu / ls / cd / pwd / help / echo，因此永遠不會變成 shell。出錯即停（"-k" 繼續），每行都有回顯。「uu img &lt;來源…&gt; &lt;jpg|png|webp&gt; [-o 目錄] [-q 1-100]」轉換圖片（永不覆蓋，逐條印出實際輸出路徑），「uu fd [fN…]」列出 fN 描述符（含大小、位移與新鮮度）。也可以一個字都不打就跑指令碼："am start --es uut /sdcard/x.uut" 無介面執行，並同時留下一份 &lt;指令碼&gt;.log。執行中點進度行可取消</item>
         <item>漢化檢查\n開啟文字預覽 → 漢化檢查，選擇原文和譯文。預設僅嚴格編碼，BOM、換行和編碼變化本身不算問題。僅在確認語法且逐行對應時啟用 Python 格式欄位或 POSIX printf 規則；未知語法跳過整行。結果顯示覆蓋範圍和唯讀文字片段，不會修改檔案，不評價翻譯品質，也不保證引擎相容。</item>
         <item>目錄比對與 UU 檢查\n長按資料夾 → 與另一個目錄比對，可選既有 Tab 目錄或瀏覽選擇。唯讀比較實際位元組，列出新增、刪除、修改及類型變化；略過、無法讀取或變化中的檔案標為未完成。點選文字可在本視窗看逐行增刪，也可進入漢化檢查。UU/UUT：uu dircmp a b -j；uu check a.txt b.txt --profile named -j。結束碼 0 為無發現，1 為差異或待確認，2 為未完成或錯誤；指令碼需處理差異時可使用 || 或 uu run -k。</item>
-        <item>Agent 翻譯工作台\n文字預覽 → Agent 翻譯工作台，選擇輸出編碼並確認逐行純文字。指定起始行與 1–8 行批次，AI 僅填寫右側草稿，說明與工具活動留在對話區。支援復原、單行還原和預覽；第三級權限確認後儲存副本。草稿隨對話還原，刪除對話也刪除草稿。 本機檢查不請求模型，點選問題可定位至行。逐行區分未處理、AI 草稿、待確認及人工確認；修改會取消確認，復原同時恢復文字與狀態。預留位置語法需手動選擇。 翻譯選單的連續批次可設定範圍、嘗試次數和 Token 預算，支援暫停續接及任務中心回執。略過已有草稿和人工確認，失敗不自動重試，不會自動儲存檔案副本。</item>
+        <item>Agent 翻譯工作台\n文字預覽 → Agent 翻譯工作台，選擇輸出編碼並確認逐行純文字。指定起始行與 1–8 行批次，AI 僅填寫右側草稿，說明與工具活動留在對話區。支援復原、單行還原和預覽；第三級權限確認後儲存副本。草稿隨對話還原，刪除對話也刪除草稿。 本機檢查不請求模型，點選問題可定位至行。逐行區分未處理、AI 草稿、待確認及人工確認；修改會取消確認，復原同時恢復文字與狀態。預留位置語法需手動選擇。 翻譯選單的連續批次可設定範圍、嘗試次數和 Token 預算，支援暫停續接及任務中心回執。略過已有草稿和人工確認，失敗不自動重試，不會自動儲存檔案副本。 翻譯選單可定位下一筆待確認或未處理行，行選單可確認本行並跳至下一筆；儲存和載入期間表格暫時唯讀。</item>
     </string-array>
 
 
@@ -1218,7 +1218,7 @@
     <string name="translation_batch_limit">嘗試批次上限（1–50）</string>
     <string name="translation_batch_budget">累計 Token 預算（1,000–1,000,000）</string>
     <string name="translation_batch_intro">在指定範圍內連續處理，每批最多 8 行。略過既有 AI 草稿、手改與人工確認的行，只更新私有草稿。</string>
-    <string name="translation_batch_policy">每次請求前按輸入保守估算及輸出上限檢查預算，收到服務端用量後結算。缺少用量會按估算計入並暫停。預算是排程門檻，不是服務端計費保證。暫停等待本批完成；停止立即取消。關閉 Agent 會取消本次執行，重新開啟不會自動請求。</string>
+    <string name="translation_batch_policy">每次請求前按輸入保守估算及輸出上限檢查預算，收到服務端用量後結算。缺少用量會按估算計入並暫停。預算是排程門檻，不是服務端計費保證。暫停等待本批完成；停止立即取消。關閉 Agent 會取消本次執行，重新開啟不會自動請求。 關閉本面板僅返回表格，不取消任務。</string>
     <string name="translation_batch_summary">已提交 %1$d 行 · %2$d 批 / %3$d 次嘗試 · 用量 %4$d / %5$d</string>
     <string name="translation_batch_receipt">%1$s · %2$s\n已提交 %3$d 行 · %4$d 批 / %5$d 次嘗試\n服務端輸入 %6$d · 輸出 %7$d\n估算計入 %8$d · 在途預留 %9$d · 預算 %10$d</string>
     <string name="translation_batch_badge">連續任務 · %1$s</string>
@@ -1234,4 +1234,12 @@
     <string name="translation_batch_interrupted_notice">上次請求結果未知，在途預留會按估算計入。請先核對儲存的草稿；繼續可能重新請求未提交的行並再次計費。</string>
     <string name="translation_batch_new_notice">取代續接進度？草稿文字與舊任務日誌仍保留。中斷的請求可能已計費，請先核對草稿。</string>
     <string name="translation_batch_activity_limit">此處僅保留最近 96 筆活動，任務彙總仍包含全部批次。</string>
+    <string name="translation_next_review">下一筆待確認</string>
+    <string name="translation_next_unprocessed">下一筆未處理</string>
+    <string name="translation_confirm_next">確認並跳至下一筆</string>
+    <string name="translation_no_pending_review">沒有待確認草稿；未處理行另行統計。</string>
+    <string name="translation_no_unprocessed">沒有未處理行。</string>
+    <string name="translation_batch_review_summary">已確認 %1$d/%2$d · 待確認 %3$d · Token %4$d/%5$d</string>
+    <string name="translation_locate_batch">定位本批</string>
+    <string name="translation_batch_location">第 %1$d–%2$d 行</string>
 </resources>

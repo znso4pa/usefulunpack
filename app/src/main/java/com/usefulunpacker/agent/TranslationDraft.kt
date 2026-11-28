@@ -112,6 +112,15 @@ internal class TranslationDraft(snapshot: TranslationSnapshot) {
         return TranslationProgress(document.size - rowStates.size, counts[TranslationRowState.AI_DRAFT] ?: 0,
             counts[TranslationRowState.DRAFT] ?: 0, counts[TranslationRowState.CONFIRMED] ?: 0)
     }
+    /** Physical rows, including unchanged proposals; wrap once without changing processing state. */
+    @Synchronized fun findNextRow(after: Int, target: TranslationRowTarget): Int? {
+        if(after !in -1 until document.size) throw TranslationProblem("INVALID_RANGE")
+        for(offset in 1..document.size) {
+            val row=(after+offset)%document.size
+            if(target.matches(state(row))) return row
+        }
+        return null
+    }
     @Synchronized fun setProfile(value: String) {
         if (value !in setOf("encoding", "named", "printf")) throw TranslationProblem("UNSUPPORTED_PROFILE")
         if (profile == value) return

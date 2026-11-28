@@ -723,6 +723,10 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
             .setMessage(getString(R.string.translation_export_notice, visibleAgentText(draft.source.name), snapshot.edits.size))
             .setNegativeButton(R.string.action_cancel, null).setPositiveButton(R.string.action_save) { _, _ ->
                 if (!isOpen() || session.id != owner || session.permission < AgentPermission.EDIT_FILES || activeRequest != null) return@setPositiveButton
+                if(draft.revision!=snapshot.revision) {
+                    val failure=AppDiagnostics.begin("translation_export").fail(FailureCode.INVALID_RESULT,"STALE_DRAFT",notifyUser=false)
+                    showStatus(getString(R.string.translation_failed,"STALE_DRAFT",failure.logId));return@setPositiveButton
+                }
                 val scope = AppDiagnostics.enterIntent("translation_export", newChain = true)
                 setBusy(true, cancellable = false)
                 try {
@@ -759,7 +763,11 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
             val window=draft.batch()?.plan?.let {it.start to minOf(it.size,it.end-it.start)}
                 ?: checkNotNull(translationView).batchWindow()
             showTranslationBatchPanel(draft,window,prompt.text.toString().trim().ifEmpty {getString(R.string.translation_prompt)},
-                {activeBatch},{persistTranslation();translationView?.refresh()}) { command ->
+                {activeBatch},{persistTranslation();translationView?.refresh()},onReview={
+                    if(isOpen() && translation===draft && activeRequest==null) draft.batch()?.let {
+                        if(it.lastCount>0) translationView?.locateRows(it.lastStart,it.lastCount)
+                    }
+                }) { command ->
                 if(isOpen() && translation===draft && activeRequest==null) {
                     pendingBatch=command;prompt.setText(command.plan.instructions);send.performClick()
                 }

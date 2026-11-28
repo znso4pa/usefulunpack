@@ -31,7 +31,7 @@ private fun batchReasonLabel(r: TranslationBatchReason): Int = when(r) {
 
 /** One tab-owned settings/progress panel. Native controls and presentation belong to the shared kit. */
 internal fun MainActivity.showTranslationBatchPanel(draft: TranslationDraft, window: Pair<Int,Int>, instructions: String,
-    active: () -> TranslationBatchRunner?, changed: () -> Unit, start: (TranslationBatchCommand) -> Unit) {
+    active: () -> TranslationBatchRunner?, changed: () -> Unit, onReview: (() -> Unit)? = null, start: (TranslationBatchCommand) -> Unit) {
     val owner = draft.batch()
     fun number(value: Long, label: Int) = UuTextField(this).apply {
         inputType=InputType.TYPE_CLASS_NUMBER; setText(value.toString()); contentDescription=getString(label)
@@ -50,6 +50,8 @@ internal fun MainActivity.showTranslationBatchPanel(draft: TranslationDraft, win
     val error=lineLabel(this,"",R.color.state_error)
     val body=UuActionPanel(this)
     body.addView(status)
+    val location=UuActionRow(this).apply { visibility=android.view.View.GONE }
+    body.addView(location)
     fun field(label: Int, input: android.view.View) = LinearLayout(this).apply {
         orientation=LinearLayout.VERTICAL; addView(lineLabel(this@showTranslationBatchPanel,getString(label),R.color.text_secondary));addView(input)
     }
@@ -60,7 +62,8 @@ internal fun MainActivity.showTranslationBatchPanel(draft: TranslationDraft, win
     body.addView(field(R.string.translation_instructions,prompt))
     body.addView(lineLabel(this,getString(R.string.translation_batch_policy),R.color.text_secondary))
     body.addView(error)
-    val dialog=UuDialogBuilder(this).setTitle(R.string.translation_batch_title).setView(UuScrollView(this).apply {addView(body)})
+    // This panel only controls the job; closing it must not cancel the job's intent chain.
+    val dialog=UuDialogBuilder(this,keepChainOpen=false).setTitle(R.string.translation_batch_title).setView(UuScrollView(this).apply {addView(body)})
         .setNegativeButton(R.string.action_close,null).setPositiveButton(R.string.translation_batch_start,null)
         .setNeutralButton(R.string.translation_batch_new,null).create()
     lateinit var refresh: Runnable
@@ -75,6 +78,11 @@ internal fun MainActivity.showTranslationBatchPanel(draft: TranslationDraft, win
         }
         val text=display?.let { batchReceiptText(it.totals()) } ?: getString(R.string.translation_batch_intro)
         if(previous!=text) {status.text=text;previous=text}
+        location.visibility=if(current!=null && current.lastCount>0 && onReview!=null) android.view.View.VISIBLE else android.view.View.GONE
+        if(current!=null && current.lastCount>0) {
+            location.bind(getString(R.string.translation_locate_batch),getString(R.string.translation_batch_location,current.lastStart+1,current.lastStart+current.lastCount),
+                navigation=true,onClick=if(run==null && onReview!=null) {{dialog.dismiss();onReview()}} else null)
+        }
         for (input in listOf(from,end,size,prompt)) input.isEnabled=owner==null && run==null
         count.isEnabled=run==null;budget.isEnabled=run==null
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).apply {
@@ -100,7 +108,7 @@ internal fun MainActivity.showTranslationBatchPanel(draft: TranslationDraft, win
                 if(owner!=null && (plan.budget<owner.plan.budget || plan.maxBatches<owner.plan.maxBatches)) throw TranslationProblem("BATCH_LIMIT_CANNOT_DECREASE")
                 fun launch(ack: Boolean) {dialog.dismiss();start(TranslationBatchCommand(plan,owner!=null,ack))}
                 if(current?.status in setOf(TranslationBatchStatus.RUNNING,TranslationBatchStatus.QUEUED,TranslationBatchStatus.PAUSING) || current?.reason==TranslationBatchReason.INTERRUPTED) {
-                    UuDialogBuilder(this).setTitle(R.string.translation_batch_resume).setMessage(R.string.translation_batch_interrupted_notice)
+                    UuDialogBuilder(this,keepChainOpen=false).setTitle(R.string.translation_batch_resume).setMessage(R.string.translation_batch_interrupted_notice)
                         .setNegativeButton(R.string.action_cancel,null).setPositiveButton(R.string.action_confirm) {_,_->launch(true)}.show()
                 } else launch(false)
             } catch (e: TranslationProblem) {
@@ -111,9 +119,9 @@ internal fun MainActivity.showTranslationBatchPanel(draft: TranslationDraft, win
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
             val run=active()
             if(run!=null) {run.cancel();dialog.dismiss();return@setOnClickListener}
-            UuDialogBuilder(this).setTitle(R.string.translation_batch_new).setMessage(R.string.translation_batch_new_notice)
+            UuDialogBuilder(this,keepChainOpen=false).setTitle(R.string.translation_batch_new).setMessage(R.string.translation_batch_new_notice)
                 .setNegativeButton(R.string.action_cancel,null).setPositiveButton(R.string.action_confirm) {_,_->
-                    if(active()==null && draft.batch()?.id==owner?.id) {draft.setBatch(null);changed();dialog.dismiss();showTranslationBatchPanel(draft,window,instructions,active,changed,start)}
+                    if(active()==null && draft.batch()?.id==owner?.id) {draft.setBatch(null);changed();dialog.dismiss();showTranslationBatchPanel(draft,window,instructions,active,changed,onReview,start)}
                 }.show()
         }
         body.post(refresh)

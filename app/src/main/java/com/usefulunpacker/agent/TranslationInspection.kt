@@ -6,6 +6,13 @@ internal enum class TranslationFindingCode(val blocking: Boolean) {
     ARGUMENTS_CHANGED(false), UNSUPPORTED_GRAMMAR(false),
 }
 internal data class TranslationFinding(val row: Int, val code: TranslationFindingCode)
+internal enum class TranslationRowTarget {
+    NEEDS_REVIEW, UNPROCESSED;
+    fun matches(state: TranslationRowState) = when(this) {
+        NEEDS_REVIEW -> state==TranslationRowState.AI_DRAFT || state==TranslationRowState.DRAFT
+        UNPROCESSED -> state==TranslationRowState.UNPROCESSED
+    }
+}
 internal data class TranslationInspection(val revision: Long, val profile: String, val findings: List<TranslationFinding>,
     val total: Int, val errors: Int, val skipped: Int, val progress: TranslationProgress) {
     val limited get() = findings.size < total

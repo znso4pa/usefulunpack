@@ -26,6 +26,8 @@ internal class TranslationWorkspaceView(
 ) : LinearLayout(activity) {
     private var generating = false
     private var cancellable = false
+    private fun canEdit() = !generating || cancellable
+    private fun canOpenBatch() = !generating || batchPhase()!=null
     private var writingRange = false
     private var showingPreview = false
     private var showingReview = false
@@ -68,22 +70,25 @@ internal class TranslationWorkspaceView(
     }
 
     private val check = button(R.string.translation_check) { if (showingReview) returnToTable() else runCheck() }
-    private val batchRow = UuActionRow(activity).apply { maxLines=2; isVisible=false }
+    private val batchRow = UuActionRow(activity).apply { maxLines=2; ellipsize=android.text.TextUtils.TruncateAt.END; isVisible=false }
     private val summaryBar = UuActionBar(activity).apply { addView(summary, LayoutParams(0, WRAP, 1f));addView(batchRow,LayoutParams(0,WRAP,1f)); addView(check) }
-    private val undo = button(R.string.translation_undo) { safely { clearFocus(); draft.undo(); changed() } }
+    private val undo = button(R.string.translation_undo) { if(canEdit()) safely { clearFocus(); draft.undo(); changed() } }
     private fun resetAll() {
+        if(!canEdit()) return
         UuDialogBuilder(activity, keepChainOpen = false).setTitle(R.string.translation_reset_all)
             .setMessage(R.string.translation_reset_notice).setNegativeButton(R.string.action_cancel, null)
-            .setPositiveButton(R.string.action_confirm) { _, _ -> clearFocus(); draft.reset(); changed() }.show()
+            .setPositiveButton(R.string.action_confirm) { _, _ -> if(canEdit()) {clearFocus(); draft.reset(); changed()} }.show()
     }
     private val preview = button(R.string.translation_preview) { preview() }
     private val save = button(R.string.line_edit_save_copy, onSave).apply { actionStyle = ActionStyle.SECONDARY }
     private val more = UuIconButton(activity).apply {
         setImageResource(R.drawable.ic_overflow); contentDescription = activity.getString(R.string.translation_options)
         setOnClickListener { UuPopupMenu(activity, this).apply {
-            action(2, R.string.translation_batch_title, !generating || draft.batch()!=null) { onBatch() }
+            action(2, R.string.translation_batch_title, canOpenBatch()) { onBatch() }
+            action(3, R.string.translation_next_review, !generating) { navigate(TranslationRowTarget.NEEDS_REVIEW) }
+            action(4, R.string.translation_next_unprocessed, !generating) { navigate(TranslationRowTarget.UNPROCESSED) }
             action(0, R.string.translation_instructions) { onInstructions() }
-            action(1, R.string.translation_reset_all, draft.progress().unprocessed != draft.document.size || draft.changedCount() > 0) { resetAll() }
+            action(1, R.string.translation_reset_all, canEdit() && (draft.progress().unprocessed != draft.document.size || draft.changedCount() > 0)) { resetAll() }
         }.show() }
     }
     private val actions = UuActionBar(activity).apply {
@@ -99,7 +104,7 @@ internal class TranslationWorkspaceView(
         val from = (first.text.toString().toIntOrNull() ?: 0) - 1
         val size = count.text.toString().toIntOrNull() ?: 0
         row >= from && row.toLong() < from.toLong() + size
-    }, ::rowStatus, { row, anchor -> showRowActions(row, anchor) })
+    }, ::rowStatus, { row, anchor -> showRowActions(row, anchor) },canEdit=::canEdit)
     private val table = RecyclerView(activity).apply {
         layoutManager = LinearLayoutManager(activity); itemAnimator = null
         isVerticalScrollBarEnabled = false; isHorizontalScrollBarEnabled = false
@@ -109,9 +114,7 @@ internal class TranslationWorkspaceView(
     private val previewScroll = UuScrollView(activity).apply { addView(previewText); isVisible = false }
     private val review = TranslationReviewView(activity, { profile ->
         safely { draft.setProfile(profile); onChanged(); rowChecks.clear(); adapter.notifyItemRangeChanged(0, adapter.itemCount); runCheck() }
-    }, { runCheck() }, { row ->
-        returnToTable(); first.setText((row + 1).toString()); count.setText("1"); table.scrollToPosition(row)
-    }).apply { isVisible = false }
+    }, { runCheck() }, { row -> locateRows(row,1) }).apply { isVisible = false }
     init {
         orientation = VERTICAL
         setBackgroundColor(activity.getColor(R.color.bg_surface_dark))
@@ -132,13 +135,32 @@ internal class TranslationWorkspaceView(
         refresh(false)
     }
     fun begin(changed: () -> Unit): TranslationTurn {
+        if(generating) throw TranslationProblem("DRAFT_BUSY")
         if (!agreed.isChecked) throw TranslationProblem("CONFIRM_PLAIN_TEXT")
         val (start, size) = range()
         return draft.begin(start, size, changed)
     }
     fun batchWindow(): Pair<Int,Int> {
+        if(!canOpenBatch()) throw TranslationProblem("DRAFT_BUSY")
         if (!agreed.isChecked) throw TranslationProblem("CONFIRM_PLAIN_TEXT")
         return range()
+    }
+    fun locateRows(start: Int, size: Int) {
+        if(generating) return
+        safely {
+            if(start !in 0 until draft.document.size || size !in 1..8 || start+size>draft.document.size) throw TranslationProblem("INVALID_RANGE")
+            clearFocus();returnToTable()
+            writingRange=true
+            try {first.setText((start+1).toString());count.setText(size.toString())} finally {writingRange=false}
+            refresh();table.scrollToPosition(start)
+        }
+    }
+    private fun navigate(target: TranslationRowTarget, after: Int=(first.text.toString().toIntOrNull() ?: 1)-1) {
+        if(generating) return
+        val row=draft.findNextRow(after.coerceIn(-1,draft.document.size-1),target)
+        if(row!=null) locateRows(row,1)
+        else UuNotice.makeText(activity,if(target==TranslationRowTarget.NEEDS_REVIEW) R.string.translation_no_pending_review else R.string.translation_no_unprocessed,
+            android.widget.Toast.LENGTH_SHORT).show()
     }
     fun showBatchProgress(value: TranslationBatchCheckpoint) {
         val oldStart=(first.text.toString().toIntOrNull() ?: 1)-1
@@ -164,8 +186,10 @@ internal class TranslationWorkspaceView(
     }
     private fun changed() { onChanged(); refresh() }
     fun setGenerating(value: Boolean, canCancel: Boolean = value) {
+        val wasEditable=canEdit()
         generating = value
         cancellable = value && canCancel
+        if(wasEditable!=canEdit()) adapter.notifyItemRangeChanged(0,adapter.itemCount)
         if (value && showingReview) returnToTable()
         check.isEnabled = !value
         preview.isEnabled = !value
@@ -183,7 +207,9 @@ internal class TranslationWorkspaceView(
             val state=if(batchPhase()==null && it.status in setOf(TranslationBatchStatus.QUEUED,TranslationBatchStatus.RUNNING,TranslationBatchStatus.PAUSING))
                 activity.getString(R.string.translation_batch_reason_interrupted) else activity.getString(batchStatusLabel(
                     if(batchPhase()=="PAUSING") TranslationBatchStatus.PAUSING else it.status))
-            batchRow.bind(activity.getString(R.string.translation_batch_badge,state),activity.batchSummary(it.totals()),navigation=true) {onBatch()}
+            batchRow.bind(activity.getString(R.string.translation_batch_badge,state),activity.getString(R.string.translation_batch_review_summary,
+                progress.confirmed,draft.document.size,progress.ai+progress.draft,it.spent,it.plan.budget),navigation=true,
+                onClick=if(canOpenBatch()) onBatch else null)
         }
         val start = first.text.toString().toIntOrNull()
         val size = count.text.toString().toIntOrNull()
@@ -194,7 +220,7 @@ internal class TranslationWorkspaceView(
         val style = if (cancellable) ActionStyle.SECONDARY else ActionStyle.PRIMARY
         if (generate.actionStyle != style) generate.actionStyle = style
         next.isEnabled = !generating && valid && checkNotNull(start).toLong() - 1 + checkNotNull(size) < draft.document.size
-        undo.isEnabled = draft.canUndo()
+        undo.isEnabled = canEdit() && draft.canUndo()
         save.isEnabled = !generating && changed > 0
         acknowledgement.isVisible = !agreed.isChecked
         if (rows) {
@@ -238,12 +264,16 @@ internal class TranslationWorkspaceView(
         return LineEditRowStatus(text, color, state == TranslationRowState.CONFIRMED, findings.isEmpty(), state != TranslationRowState.UNPROCESSED, version)
     }
     private fun showRowActions(row: Int, anchor: View) {
+        if(!canEdit()) return
         val state = rowStatus(row)
         UuPopupMenu(activity, anchor).apply {
+            action(2, R.string.translation_confirm_next, !generating && !state.confirmed && state.canConfirm) {
+                if(!generating) safely { draft.confirm(row,true,state.version);changed();navigate(TranslationRowTarget.NEEDS_REVIEW,row) }
+            }
             action(0, if (state.confirmed) R.string.translation_unconfirm_row else R.string.translation_confirm_row,
-                state.confirmed || state.canConfirm) { safely { draft.confirm(row, !state.confirmed, state.version); changed() } }
+                state.confirmed || state.canConfirm) { if(canEdit()) safely { draft.confirm(row, !state.confirmed, state.version); changed() } }
             action(1, R.string.translation_reset_row, state.processed) {
-                safely { draft.reset(row, state.version); changed() }
+                if(canEdit()) safely { draft.reset(row, state.version); changed() }
             }
         }.show()
     }

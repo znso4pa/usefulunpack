@@ -33,8 +33,8 @@ class InspectionSmokeInstrumentation : Instrumentation() {
         try {
             val a = File(root, "a").apply { mkdir() }
             val b = File(root, "b").apply { mkdir() }
-            a.resolve("script.txt").writeText("Hello {name}\n")
-            b.resolve("script.txt").writeText("你好 {name}\n")
+            a.resolve("script.txt").writeText("Hello {name}\nKeep\nMore\n")
+            b.resolve("script.txt").writeText("你好 {name}\nKeep\nMore\n")
             a.resolve("same.txt").writeText("same")
             b.resolve("same.txt").writeText("same")
             stage = "line-edit"
@@ -214,7 +214,7 @@ class InspectionSmokeInstrumentation : Instrumentation() {
             var selectedCommand:TranslationBatchCommand?=null
             onMain {
                 checkNotNull(activity).showTranslationBatchPanel(TranslationDraft.open(continuousSource,"UTF-8","UTF-8"),0 to 2,
-                    "Translate selected rows",{null},{},{selectedCommand=it})
+                    "Translate selected rows",{null},{},start={selectedCommand=it})
                 dialog=checkNotNull(activity).rootedDialogs.last().dlg as AlertDialog
             }
             waitForIdleSync()
@@ -225,9 +225,25 @@ class InspectionSmokeInstrumentation : Instrumentation() {
             }
             check(selectedCommand?.plan?.let {it.start==0 && it.end==6 && it.size==2 && it.maxBatches==3 && it.budget==32000L}==true);checks++
             waitForIdleSync()
+            stage="translation-panel-cancel-isolation"
+            var panelTrace:OperationTrace?=null
+            try {
+                onMain {
+                    val scope=AppDiagnostics.enterIntent("translation_panel_navigation",newChain=true)
+                    panelTrace=scope.trace;scope.trace.retain()
+                    try {
+                        checkNotNull(activity).showTranslationBatchPanel(continuousDraft,0 to 2,"Translate selected rows",{null},{},start={error("Unexpected request")})
+                        dialog=checkNotNull(activity).rootedDialogs.last().dlg as AlertDialog
+                    } finally {AppDiagnostics.leaveIntent(scope)}
+                }
+                waitForIdleSync()
+                onMain {dialog?.cancel()}
+                waitForIdleSync()
+                check(checkNotNull(panelTrace?.chain).isCancelled().not());checks++
+            } finally {panelTrace?.success();panelTrace?.release()}
             stage="translation-workbench-ui"
             val draft=TranslationDraft.open(a.resolve("script.txt"),"UTF-8","UTF-8")
-            draft.setBatch(TranslationBatchCheckpoint(TranslationBatchPlan(0,1,1,1,32000,"Translate selected rows"),signature="a".repeat(64)))
+            draft.setBatch(TranslationBatchCheckpoint(TranslationBatchPlan(0,1,1,1,32000,"Translate selected rows"),signature="a".repeat(64),lastCount=1))
             val sessionDirectory=File(targetContext.noBackupFilesDir,"agent-sessions")
             val previousSessionFiles=sessionDirectory.list()?.toSet().orEmpty()
             val sessions=AgentSessionStore(sessionDirectory)
@@ -254,15 +270,25 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                     }
                 }
                 stage="translation-continuous-receipt"
+                var receiptPanel:AlertDialog?=null
                 onMain {
                     checkNotNull(find(checkNotNull(dialog?.window?.decorView)) {
                         it is UuActionRow && it.text.toString().lineSequence().first()==targetContext.getString(R.string.translation_batch_badge,targetContext.getString(R.string.translation_batch_paused))
                     }).performClick()
-                    val receiptPanel=checkNotNull(activity).rootedDialogs.last().dlg as AlertDialog
-                    check(receiptPanel!==dialog && find(checkNotNull(receiptPanel.window?.decorView)) {
+                    stage="translation-continuous-receipt-open"
+                    receiptPanel=checkNotNull(activity).rootedDialogs.last().dlg as AlertDialog
+                    check(receiptPanel!==dialog && find(checkNotNull(receiptPanel?.window?.decorView)) {
                         it is UuTextField && it.contentDescription==targetContext.getString(R.string.translation_batch_budget)
                     }!=null)
-                    receiptPanel.dismiss()
+                }
+                waitForIdleSync() // The native onShow message binds the location row after show() returns.
+                onMain {
+                    stage="translation-continuous-receipt-locate"
+                    checkNotNull(find(checkNotNull(receiptPanel?.window?.decorView)) {
+                        it is UuActionRow && it.text.toString().lineSequence().first()==targetContext.getString(R.string.translation_locate_batch)
+                    }).performClick()
+                    stage="translation-continuous-receipt-dismiss"
+                    check(receiptPanel?.isShowing==false)
                     draft.setBatch(null)
                     (find(checkNotNull(dialog?.window?.decorView)) {it is TranslationWorkspaceView} as TranslationWorkspaceView).refresh()
                 };checks++
@@ -342,10 +368,10 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                 fun currentRow(): UuTextField = checkNotNull(find(checkNotNull(dialog?.window?.decorView)) {
                     it is UuTextField && it.isShown && it.contentDescription==checkNotNull(activity).getString(R.string.line_edit_row_input,1)
                 } as? UuTextField)
-                fun rowAction(label: Int, enabled: Boolean = true) {
+                fun rowAction(label: Int, enabled: Boolean = true, rowNumber:Int=1) {
                     onMain {
                         checkNotNull(find(checkNotNull(dialog?.window?.decorView)) {
-                            it is UuIconButton && it.isShown && it.contentDescription==targetContext.getString(R.string.translation_row_options,1)
+                            it is UuIconButton && it.isShown && it.contentDescription==targetContext.getString(R.string.translation_row_options,rowNumber)
                         }).performClick()
                     }
                     waitForIdleSync()
@@ -359,8 +385,35 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                     }
                     waitForIdleSync()
                 }
-                rowAction(R.string.translation_confirm_row)
-                check(draft.state(0)==TranslationRowState.CONFIRMED);checks++
+                stage="translation-review-navigation"
+                fun navigationAction(label:Int, enabled:Boolean=true) {
+                    onMain {
+                        checkNotNull(find(checkNotNull(dialog?.window?.decorView)) {
+                            it is UuIconButton && it.contentDescription==targetContext.getString(R.string.translation_options)
+                        }).performClick()
+                    }
+                    waitForIdleSync()
+                    onMain {
+                        val menu=checkNotNull(activity).rootedDialogs.last().dlg as AlertDialog
+                        val action=checkNotNull(find(checkNotNull(menu.window?.decorView)) {
+                            it is UuActionRow && it.text.toString()==targetContext.getString(label)
+                        })
+                        check(action.isEnabled==enabled)
+                        if(enabled) action.performClick() else menu.dismiss()
+                    }
+                    waitForIdleSync()
+                }
+                navigationAction(R.string.translation_next_unprocessed)
+                onMain {check(checkNotNull(rangeInput).text.toString()=="2")};checks++
+                navigationAction(R.string.translation_next_review)
+                onMain {check(checkNotNull(rangeInput).text.toString()=="1")};checks++
+                onMain {draft.edit(2,"Review third");checkNotNull(workspaceView).refresh()}
+                rowAction(R.string.translation_confirm_next)
+                check(draft.state(0)==TranslationRowState.CONFIRMED && draft.state(2)==TranslationRowState.DRAFT)
+                onMain {
+                    check(checkNotNull(rangeInput).text.toString()=="3")
+                    checkNotNull(workspaceView).locateRows(0,1)
+                };checks++
                 waitForIdleSync()
                 onMain {
                     currentRow().setText("missing marker")
@@ -397,17 +450,58 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                 waitForIdleSync()
                 onMain { row=currentRow() }
                 stage="translation-compact-actions"
+                onMain {checkNotNull(workspaceView).locateRows(2,1)}
+                waitForIdleSync()
                 onMain {
-                    val view=checkNotNull(workspaceView)
-                    view.setGenerating(true,true)
+                    checkNotNull(workspaceView).setGenerating(true,true)
                     check(visibleControl(R.string.action_cancel).isEnabled)
-                    view.setGenerating(true,false)
+                }
+                rowAction(R.string.translation_confirm_next,enabled=false,rowNumber=3)
+                check(draft.state(2)==TranslationRowState.DRAFT);checks++
+                navigationAction(R.string.translation_next_review,enabled=false);checks++
+                stage="translation-export-editability"
+                onMain {
+                    checkNotNull(workspaceView).setGenerating(true,false)
                     check(!visibleControl(R.string.translation_generate).isEnabled)
-                    view.setGenerating(false)
+                }
+                waitForIdleSync()
+                fun thirdRow()=checkNotNull(find(checkNotNull(dialog?.window?.decorView)) {
+                    it is UuTextField && it.isShown && it.contentDescription==targetContext.getString(R.string.line_edit_row_input,3)
+                } as? UuTextField)
+                onMain {
+                    draft.setBatch(TranslationBatchCheckpoint(TranslationBatchPlan(0,3,1,3,32000,"Translate selected rows"),signature="a".repeat(64)))
+                    checkNotNull(workspaceView).refresh(false)
+                    val badge=checkNotNull(find(checkNotNull(dialog?.window?.decorView)) {
+                        it is UuActionRow && it.isShown && it.text.toString().startsWith(targetContext.getString(R.string.translation_batch_badge,targetContext.getString(R.string.translation_batch_paused)))
+                    })
+                    check(!badge.isEnabled)
+                    for(action in listOf<()->Unit>({checkNotNull(workspaceView).begin {}},{checkNotNull(workspaceView).batchWindow()})) {
+                        var busy=false
+                        try {action()} catch(e:TranslationProblem) {busy=e.reason=="DRAFT_BUSY"}
+                        check(busy)
+                    }
+                    check(!thirdRow().isEnabled && !visibleControl(R.string.translation_undo).isEnabled)
+                    thirdRow().setText("Blocked programmatic change")
+                    check(draft.value(2)=="Review third")
+                };checks++
+                navigationAction(R.string.translation_batch_title,enabled=false);checks++
+                onMain {
+                    draft.setBatch(null)
+                    checkNotNull(workspaceView).setGenerating(true,true)
+                }
+                waitForIdleSync()
+                onMain {
+                    check(thirdRow().isEnabled && thirdRow().text.toString()=="Review third")
+                    checkNotNull(workspaceView).setGenerating(false)
+                };checks++
+                onMain {
                     check(find(checkNotNull(dialog?.window?.decorView)) {
                         it is UuButton && it.text.toString()==targetContext.getString(R.string.agent_send) && it.isShown
                     }==null)
                 };checks++
+                onMain {checkNotNull(workspaceView).locateRows(0,1)}
+                waitForIdleSync()
+                onMain {row=currentRow()}
                 onMain {
                     checkNotNull(find(checkNotNull(dialog?.window?.decorView)) { it is UuButton && it.text.toString()==checkNotNull(activity).getString(R.string.translation_chat) }).performClick()
                     check(row?.isShown==false)
@@ -450,6 +544,9 @@ class InspectionSmokeInstrumentation : Instrumentation() {
             code=Activity.RESULT_CANCELED
             outcome.putString("inspection_state","failed");outcome.putString("inspection_stage",stage)
             outcome.putString("inspection_error",e.javaClass.simpleName)
+            e.stackTrace.firstOrNull {it.className.startsWith("com.usefulunpacker.")}?.let {
+                outcome.putString("inspection_location","${it.fileName}:${it.lineNumber}")
+            }
         } finally {
             onMain { dialog?.dismiss(); activity?.finish() }
             if (!root.deleteRecursively()) { code=Activity.RESULT_CANCELED;outcome.putString("inspection_cleanup","failed") }

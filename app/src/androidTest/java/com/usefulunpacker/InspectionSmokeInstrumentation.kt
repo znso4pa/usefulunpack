@@ -181,8 +181,53 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                 dialog?.dismiss()
             };checks++
             check(original.contentEquals(a.resolve("script.txt").readBytes()));checks++
+            stage="translation-continuous-offline"
+            val continuousSource=a.resolve("continuous.txt").apply {
+                writeText((1..6).joinToString("\r\n",postfix="\r\n") { "Hello {name} $it" })
+            }
+            val continuousBytes=continuousSource.readBytes()
+            val continuousDraft=TranslationDraft.open(continuousSource,"UTF-8","UTF-8")
+            val batchPlan=TranslationBatchPlan(0,6,2,1,32000,"Translate selected rows")
+            var batchSnapshot:TranslationSnapshot?=null
+            fun runner(plan:TranslationBatchPlan,resume:Boolean)=TranslationBatchRunner(continuousDraft,
+                TranslationBatchCommand(plan,resume),"a".repeat(64),AgentRequest(),"offline",{batchSnapshot=it})
+            fun translate(run:TranslationBatchRunner,turn:TranslationTurn) {
+                run.beforeRequest(100,200);run.usage(AgentModelUsage(50,20,null,null,1))
+                val rows=turn.invoke(TranslationTurn.READ,JSONObject()).getJSONArray("rows")
+                run.beforeRequest(200,200);run.usage(AgentModelUsage(80,30,null,null,1))
+                turn.invoke(TranslationTurn.PROPOSE,JSONObject().put("revision",turn.token).put("translations",org.json.JSONArray(
+                    (0 until rows.length()).map {rows.getJSONObject(it).getString("original").replace("Hello","你好")})))
+            }
+            val firstRun=runner(batchPlan,false)
+            val firstResult=firstRun.run {translate(firstRun,it)}
+            check(firstResult.reason==TranslationBatchReason.BATCH_LIMIT && firstResult.cursor==2 && firstResult.requests==2);checks++
+            continuousDraft.edit(2,"Manual {name}")
+            continuousDraft.confirm(3,true)
+            val secondRun=runner(batchPlan.copy(maxBatches=3),true)
+            val resumedRows=mutableListOf<Int>()
+            val secondResult=secondRun.run {resumedRows+=it.rows;translate(secondRun,it)}
+            check(resumedRows==listOf(4,5) && secondResult.status==TranslationBatchStatus.COMPLETE && secondResult.skipped==2 &&
+                continuousDraft.value(2)=="Manual {name}" && continuousDraft.state(3)==TranslationRowState.CONFIRMED);checks++
+            val restoredBatch=TranslationDraft(TranslationSnapshot.read(checkNotNull(batchSnapshot).json()))
+            check(restoredBatch.batch()==secondResult && continuousSource.readBytes().contentEquals(continuousBytes));checks++
+            stage="translation-continuous-panel"
+            var selectedCommand:TranslationBatchCommand?=null
+            onMain {
+                checkNotNull(activity).showTranslationBatchPanel(TranslationDraft.open(continuousSource,"UTF-8","UTF-8"),0 to 2,
+                    "Translate selected rows",{null},{},{selectedCommand=it})
+                dialog=checkNotNull(activity).rootedDialogs.last().dlg as AlertDialog
+            }
+            waitForIdleSync()
+            onMain {
+                val panel=checkNotNull(dialog?.window?.decorView)
+                check(find(panel) {it is UuTextField && it.contentDescription==targetContext.getString(R.string.translation_batch_budget)}!=null)
+                checkNotNull(dialog).getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            }
+            check(selectedCommand?.plan?.let {it.start==0 && it.end==6 && it.size==2 && it.maxBatches==3 && it.budget==32000L}==true);checks++
+            waitForIdleSync()
             stage="translation-workbench-ui"
             val draft=TranslationDraft.open(a.resolve("script.txt"),"UTF-8","UTF-8")
+            draft.setBatch(TranslationBatchCheckpoint(TranslationBatchPlan(0,1,1,1,32000,"Translate selected rows"),signature="a".repeat(64)))
             val sessionDirectory=File(targetContext.noBackupFilesDir,"agent-sessions")
             val previousSessionFiles=sessionDirectory.list()?.toSet().orEmpty()
             val sessions=AgentSessionStore(sessionDirectory)
@@ -208,6 +253,19 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                         if(row==null) Thread.sleep(100)
                     }
                 }
+                stage="translation-continuous-receipt"
+                onMain {
+                    checkNotNull(find(checkNotNull(dialog?.window?.decorView)) {
+                        it is UuActionRow && it.text.toString().lineSequence().first()==targetContext.getString(R.string.translation_batch_badge,targetContext.getString(R.string.translation_batch_paused))
+                    }).performClick()
+                    val receiptPanel=checkNotNull(activity).rootedDialogs.last().dlg as AlertDialog
+                    check(receiptPanel!==dialog && find(checkNotNull(receiptPanel.window?.decorView)) {
+                        it is UuTextField && it.contentDescription==targetContext.getString(R.string.translation_batch_budget)
+                    }!=null)
+                    receiptPanel.dismiss()
+                    draft.setBatch(null)
+                    (find(checkNotNull(dialog?.window?.decorView)) {it is TranslationWorkspaceView} as TranslationWorkspaceView).refresh()
+                };checks++
                 stage="translation-range-ime"
                 var rangeInput:UuTextField?=null
                 onMain {

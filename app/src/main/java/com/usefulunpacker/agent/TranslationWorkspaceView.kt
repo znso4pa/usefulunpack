@@ -21,9 +21,12 @@ internal class TranslationWorkspaceView(
     private val onSave: () -> Unit,
     private val onInstructions: () -> Unit,
     private val onCancel: () -> Unit,
+    private val onBatch: () -> Unit,
+    private val batchPhase: () -> String?,
 ) : LinearLayout(activity) {
     private var generating = false
     private var cancellable = false
+    private var writingRange = false
     private var showingPreview = false
     private var showingReview = false
     private var previewGeneration = 0L
@@ -65,7 +68,8 @@ internal class TranslationWorkspaceView(
     }
 
     private val check = button(R.string.translation_check) { if (showingReview) returnToTable() else runCheck() }
-    private val summaryBar = UuActionBar(activity).apply { addView(summary, LayoutParams(0, WRAP, 1f)); addView(check) }
+    private val batchRow = UuActionRow(activity).apply { maxLines=2; isVisible=false }
+    private val summaryBar = UuActionBar(activity).apply { addView(summary, LayoutParams(0, WRAP, 1f));addView(batchRow,LayoutParams(0,WRAP,1f)); addView(check) }
     private val undo = button(R.string.translation_undo) { safely { clearFocus(); draft.undo(); changed() } }
     private fun resetAll() {
         UuDialogBuilder(activity, keepChainOpen = false).setTitle(R.string.translation_reset_all)
@@ -77,6 +81,7 @@ internal class TranslationWorkspaceView(
     private val more = UuIconButton(activity).apply {
         setImageResource(R.drawable.ic_overflow); contentDescription = activity.getString(R.string.translation_options)
         setOnClickListener { UuPopupMenu(activity, this).apply {
+            action(2, R.string.translation_batch_title, !generating || draft.batch()!=null) { onBatch() }
             action(0, R.string.translation_instructions) { onInstructions() }
             action(1, R.string.translation_reset_all, draft.progress().unprocessed != draft.document.size || draft.changedCount() > 0) { resetAll() }
         }.show() }
@@ -119,16 +124,37 @@ internal class TranslationWorkspaceView(
         addView(actions)
         agreed.setOnCheckedChangeListener { _, _ -> refresh(false) }
         first.doAfterTextChanged {
+            if(writingRange) return@doAfterTextChanged
             refresh()
             first.text.toString().toIntOrNull()?.minus(1)?.takeIf { it in 0 until draft.document.size }?.let(table::scrollToPosition)
         }
-        count.doAfterTextChanged { refresh() }
+        count.doAfterTextChanged { if(!writingRange) refresh() }
         refresh(false)
     }
     fun begin(changed: () -> Unit): TranslationTurn {
         if (!agreed.isChecked) throw TranslationProblem("CONFIRM_PLAIN_TEXT")
         val (start, size) = range()
         return draft.begin(start, size, changed)
+    }
+    fun batchWindow(): Pair<Int,Int> {
+        if (!agreed.isChecked) throw TranslationProblem("CONFIRM_PLAIN_TEXT")
+        return range()
+    }
+    fun showBatchProgress(value: TranslationBatchCheckpoint) {
+        val oldStart=(first.text.toString().toIntOrNull() ?: 1)-1
+        val oldCount=count.text.toString().toIntOrNull() ?: 0
+        if(value.lastCount>0) {
+            writingRange=true
+            try {
+                val start=(value.lastStart+1).toString();val size=value.lastCount.toString()
+                if(first.text.toString()!=start) first.setText(start)
+                if(count.text.toString()!=size) count.setText(size)
+            } finally {writingRange=false}
+            if(oldStart>=0 && oldCount>0 && oldStart+oldCount<=draft.document.size) adapter.notifyItemRangeChanged(oldStart,oldCount)
+            adapter.notifyItemRangeChanged(value.lastStart,value.lastCount)
+            if(!table.hasFocus()) table.scrollToPosition(value.lastStart)
+        }
+        refresh(false)
     }
     private fun range(): Pair<Int, Int> {
         val start = (first.text.toString().toIntOrNull() ?: 0) - 1
@@ -142,6 +168,7 @@ internal class TranslationWorkspaceView(
         cancellable = value && canCancel
         if (value && showingReview) returnToTable()
         check.isEnabled = !value
+        preview.isEnabled = !value
         first.isEnabled = !value; count.isEnabled = !value; next.isEnabled = !value; agreed.isEnabled = !value
         refresh(false)
     }
@@ -150,6 +177,14 @@ internal class TranslationWorkspaceView(
         val progress = draft.progress()
         summary.text = activity.getString(R.string.translation_summary_progress, changed, draft.document.size, progress.confirmed, draft.outputEncoding)
         if (checkingRevision != null && checkingRevision != draft.revision) returnToTable()
+        val checkpoint=draft.batch()
+        batchRow.isVisible=checkpoint!=null;summary.isVisible=checkpoint==null
+        checkpoint?.let {
+            val state=if(batchPhase()==null && it.status in setOf(TranslationBatchStatus.QUEUED,TranslationBatchStatus.RUNNING,TranslationBatchStatus.PAUSING))
+                activity.getString(R.string.translation_batch_reason_interrupted) else activity.getString(batchStatusLabel(
+                    if(batchPhase()=="PAUSING") TranslationBatchStatus.PAUSING else it.status))
+            batchRow.bind(activity.getString(R.string.translation_batch_badge,state),activity.batchSummary(it.totals()),navigation=true) {onBatch()}
+        }
         val start = first.text.toString().toIntOrNull()
         val size = count.text.toString().toIntOrNull()
         val valid = start != null && size != null && start >= 1 && size in 1..8 && start.toLong() - 1 + size <= draft.document.size

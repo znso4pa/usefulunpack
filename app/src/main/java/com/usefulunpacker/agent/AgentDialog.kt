@@ -56,6 +56,9 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
     val drafts = mutableMapOf<String, AgentDraft>()
     var pendingReference: AgentReferenceDocument? = null
     var activeRequest: AgentRequest? = null
+    var activeBatch: TranslationBatchRunner? = null
+    var pendingBatch: TranslationBatchCommand? = null
+    var openBatch: () -> Unit = {}
     var activeApproval: AlertDialog? = null
     val conversation = agentForm()
     val scroll = UuScrollView(this).apply {
@@ -233,7 +236,7 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
         }, { exportTranslation() }, {
             returnToConversation(); prompt.requestFocus()
             (getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)?.showSoftInput(prompt, InputMethodManager.SHOW_IMPLICIT)
-        }, { stop.performClick() }).also { translationHost.addView(it, FrameLayout.LayoutParams(MATCH, MATCH)) } }
+        }, { stop.performClick() }, { openBatch() }, { activeBatch?.phase }).also { translationHost.addView(it, FrameLayout.LayoutParams(MATCH, MATCH)) } }
         if (translationView != null) showTranslation()
     }
 
@@ -748,8 +751,27 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
         activeApproval?.dismiss()
         stop.isEnabled = false
     }
+    openBatch = batchPanel@ {
+        val draft=translation ?: return@batchPanel
+        if (activeRequest!=null && activeBatch==null) {showStatus(getString(R.string.translation_busy));return@batchPanel}
+        try {
+            // Reading a saved receipt is local; consent is still checked before sending/resuming.
+            val window=draft.batch()?.plan?.let {it.start to minOf(it.size,it.end-it.start)}
+                ?: checkNotNull(translationView).batchWindow()
+            showTranslationBatchPanel(draft,window,prompt.text.toString().trim().ifEmpty {getString(R.string.translation_prompt)},
+                {activeBatch},{persistTranslation();translationView?.refresh()}) { command ->
+                if(isOpen() && translation===draft && activeRequest==null) {
+                    pendingBatch=command;prompt.setText(command.plan.instructions);send.performClick()
+                }
+            }
+        } catch(e: TranslationProblem) {
+            val failure=AppDiagnostics.begin("translation_batch_setup").fail(FailureCode.INVALID_RESULT,e.reason,notifyUser=false)
+            showStatus(getString(R.string.translation_failed,e.reason,failure.logId))
+        }
+    }
     send.setOnClickListener {
         if (activeRequest != null) return@setOnClickListener
+        val batchCommand=pendingBatch;pendingBatch=null
         val selected = session.workspace?.let(::File)
         val endpoint = agentEndpoint(session.baseUrl)
         val question = prompt.text.toString().trim()
@@ -768,9 +790,11 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
         }
         val originalSession = session
         val attachedTranslation = translation
+        var editorPin:AutoCloseable?=null
         val translationTurn = try {
             if (originalSession.translation && (attachedTranslation == null || translationView == null || claimedTranslation != originalSession.id)) throw TranslationProblem("MISSING_DRAFT")
-            translationView?.begin {
+            if(attachedTranslation!=null) editorPin=TranslationEditors.pin(originalSession.id,translationOwner)
+            if(batchCommand!=null) {translationView?.batchWindow();null} else translationView?.begin {
                 try { store.saveTranslation(originalSession.id, checkNotNull(attachedTranslation).snapshot()) }
                 finally {
                     runFeatureOnUiThread {
@@ -780,6 +804,7 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
                 }
             }
         } catch (e: Exception) {
+            editorPin?.close()
             val reason = (e as? TranslationProblem)?.reason ?: "INVALID_DRAFT"
             val failure = AppDiagnostics.begin("translation_batch").fail(FailureCode.INVALID_RESULT, reason, notifyUser = false)
             showStatus(getString(R.string.translation_failed, reason, failure.logId))
@@ -790,9 +815,22 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
         val trace = scope.trace
         trace.chain?.let { dialogChainTabs[it] = ownerTabId }
         activeRequest = request
+        val receiptTrace=if(batchCommand!=null) AppDiagnostics.begin("translation_receipt") else null
+        val batchRunner=batchCommand?.let { command -> TranslationBatchRunner(checkNotNull(attachedTranslation),command,
+            translationBatchSignature(originalSession,checkNotNull(attachedTranslation)),request,trace.id,
+            persist={snapshot -> try {store.saveTranslation(originalSession.id,snapshot)} catch(_: Exception) {
+                throw AgentClientException("session_storage",FailureCode.IO,"Batch checkpoint could not be saved")
+            }}, progress={checkpoint ->
+                receiptTrace?.event(checkpoint.totals().record())
+                runFeatureOnUiThread {
+                    if(isFinishing || isDestroyed) return@runFeatureOnUiThread
+                    if(isOpen() && activeRequest===request) translationView?.showBatchProgress(checkpoint)
+                }
+            }) }
+        activeBatch=batchRunner
         val taskControl = TaskCenterControls.register(trace.id, state = {
-            if (request.cancellationRequested) "CANCELLING" else "RUNNING"
-        }) {
+            if (request.cancellationRequested) "CANCELLING" else if(batchRunner==null) "RUNNING" else batchRunner.phase.takeUnless {it=="FINISHED"}
+        }, pause=batchRunner?.let {runner -> {runner.pause()}}) {
             request.cancel()
             if (activeRequest === request) {
                 activeApproval?.dismiss()
@@ -814,7 +852,7 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
                 var error: AppFailure? = null
                 var cancelled = false
                 var referenceDelivered = false
-                val activityHistory = AgentActivityHistory()
+                val activityHistory = AgentActivityHistory(rolling=batchRunner!=null)
                 var changes: AgentChangeCapture? = null
                 try {
                     request.checkActive()
@@ -868,9 +906,9 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
                             val tasks = McpTasks(agentFeature = running.feature, workspaceRoot = workspace.root, execute = worker::execute)
                             try {
                                 val runtime = WorkspaceSkillRuntime(workspace, tasks, prefs)
-                                val response = client.complete(
-                                    previous, safeQuestion, runtime, running.permission, running.context,
-                                    reference = reference,
+                                fun invokeModel(selectedTurn: TranslationTurn?, continuous: Boolean): String = client.complete(
+                                    if(continuous) emptyList() else previous, safeQuestion, runtime, running.permission, running.context,
+                                    reference = if(continuous) null else reference,
                                     onReferenceDelivered = { referenceDelivered = true },
                                     confirm = { approval ->
                                         approve(approval, request).also { approved -> if (approved) capture.enable(approval) }
@@ -878,8 +916,11 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
                                     deleteFile = { deleteAgentFile(workspace, it) },
                                     maxOutputTokens = running.maxOutputTokens,
                                     mode = running.taskMode,
-                                    translation = translationTurn,
+                                    translation = selectedTurn,
+                                    finishOnTranslationProposal=continuous,
+                                    beforeRequest={bytes,limit -> if(continuous) batchRunner?.beforeRequest(bytes,limit)},
                                     onUsage = { usage ->
+                                        if(continuous) batchRunner?.usage(usage)
                                         activityHistory.usage(usage)
                                         runFeatureOnUiThread {
                                             if (isFinishing || isDestroyed || !isOpen() || activeRequest !== request) {
@@ -895,10 +936,12 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
                                             if (!isOpen() || activeRequest !== request) return@runFeatureOnUiThread
                                             val follow = !scroll.canScrollVertically(1)
                                             turn.appendReasoning(reasoning)
+                                            if(continuous) turn.trimActivity()
                                             if (follow) followLatest()
                                         }
                                     },
-                                ) { event ->
+                                ) { rawEvent ->
+                                    val event=if(continuous) rawEvent.copy(callIndex=rawEvent.callIndex+(batchRunner?.toolOffset ?: 0)) else rawEvent
                                     if (!event.readOnly && (event.stage == AgentToolStage.SUCCESS ||
                                             event.stage == AgentToolStage.CANCELLED || event.failure != null)) capture.pause()
                                     activityHistory.tool(event)
@@ -907,9 +950,14 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
                                         if (!isOpen() || activeRequest !== request) return@runFeatureOnUiThread
                                         val follow = !scroll.canScrollVertically(1)
                                         turn.updateTool(event)
+                                        if(continuous) turn.trimActivity()
                                         if (follow) followLatest()
                                     }
                                 }
+                                val response=if(batchRunner!=null) {
+                                    val result=batchRunner.run {selectedTurn -> invokeModel(selectedTurn,true)}
+                                    batchReceiptText(result.totals())
+                                } else invokeModel(translationTurn,false)
                                 response
                             } finally {
                                 tasks.closeAndAwait()
@@ -933,29 +981,37 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
                     cancelled = true
                     trace.cancelled()
                 } catch (e: AgentClientException) {
-                    error = AppDiagnostics.begin(e.stage).fail(e.code, e.message.orEmpty(), notifyUser = false)
+                    val code=if(request.cancellationRequested && e.stage=="session_storage") {trace.cancelled();FailureCode.CLEANUP} else e.code
+                    error = AppDiagnostics.begin(e.stage).fail(code, e.message.orEmpty(), notifyUser = false)
+                } catch (e: TranslationProblem) {
+                    error = AppDiagnostics.begin("translation_batch").fail(FailureCode.INVALID_RESULT,e.reason,notifyUser=false)
                 } catch (e: Exception) {
                     error = AppDiagnostics.begin("agent_request").fail(FailureCode.IO,
                         "Agent request failed (${e.javaClass.simpleName})", notifyUser = false)
                 } finally {
+                    if(request.cancellationRequested) Thread.interrupted()
                     if (updated == null && persisted != null) {
                         val pending = checkNotNull(persisted)
                         updated = try {
                             val files = changes?.finish().orEmpty()
-                            store.save(pending.completeTurn(pending.turns.last().copy(activity = activityHistory.snapshot(),
+                            store.save(pending.completeTurn(pending.turns.last().copy(answer=if(batchRunner!=null) answer.orEmpty() else pending.turns.last().answer, activity = activityHistory.snapshot(),
                                 changes = files, changesIncomplete = changes?.incomplete == true)), inFlight = true)
                         } catch (_: Exception) {
                             error = recordStorageFailure(pending.feature)
                             null
                         }
                     }
+                    if(batchRunner!=null) attachedTranslation?.batch()?.let {receiptTrace?.event(it.totals().record())}
                     taskControl.close()
+                    receiptTrace?.success()
                     request.setWorker(null)
                     persisted?.let { store.finish(it.id) }
+                    editorPin?.close()
                     runFeatureOnUiThread {
                         if (isFinishing || isDestroyed) return@runFeatureOnUiThread
                         if (!isOpen() || activeRequest !== request) return@runFeatureOnUiThread
                         activeRequest = null
+                        activeBatch = null
                         activeApproval?.dismiss()
                         setBusy(false)
                         if (referenceDelivered) setReference(null)
@@ -971,7 +1027,6 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
                         if (localEngine && updated != null) turn.markLocal()
                         val failure = error
                         when {
-                            cancelled -> showStatus(getString(R.string.msg_cancelled))
                             failure != null -> showStatus(when {
                                 failure.stage == "workspace" -> getString(R.string.agent_invalid_workspace)
                                 failure.stage == "credential_read" -> getString(R.string.agent_key_read_failed, failure.logId)
@@ -981,6 +1036,7 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
                                 failure.stage == "translation_batch" -> getString(R.string.translation_failed, failure.detail, failure.logId)
                                 else -> getString(R.string.agent_failed, "${failure.code.name} · ${failure.logId}")
                             })
+                            cancelled -> showStatus(getString(R.string.msg_cancelled))
                             else -> if (translationTurn != null && !translationTurn.applied) showStatus(getString(R.string.translation_no_proposal)) else status.visibility = View.GONE
                         }
                         if (follow && replyView != null) followLatest(replyView)

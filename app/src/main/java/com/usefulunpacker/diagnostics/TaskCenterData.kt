@@ -70,19 +70,22 @@ internal fun taskOutputInStorage(root: File, path: String): File? {
 
 /** Dispatches to the owner of each task's existing queue and cancellation path. */
 internal object TaskCenterControls {
-    private data class Control(val state: () -> String?, val cancel: () -> Unit)
+    private data class Control(val state: () -> String?, val pause: (() -> Unit)?, val cancel: () -> Unit)
     private val active = ConcurrentHashMap<String, Control>()
 
-    fun register(id: String, state: () -> String?, cancel: () -> Unit): AutoCloseable {
-        val control = Control(state, cancel)
+    fun register(id: String, state: () -> String?, cancel: () -> Unit): AutoCloseable = register(id,state,null,cancel)
+    fun register(id: String, state: () -> String?, pause: (() -> Unit)?, cancel: () -> Unit): AutoCloseable {
+        val control = Control(state, pause, cancel)
         active[id] = control
         return AutoCloseable { active.remove(id, control) }
     }
 
     fun state(id: String): String? = active[id]?.state?.invoke()
-    private fun cancellable(state: String?) = state == "QUEUED" || state == "RUNNING"
+    private fun cancellable(state: String?) = state == "QUEUED" || state == "RUNNING" || state == "PAUSING"
     fun canCancel(id: String): Boolean = cancellable(state(id))
 
+    fun canPause(id: String) = active[id]?.let { it.pause != null && it.state() == "RUNNING" } == true
+    fun pause(id: String) { active[id]?.takeIf { it.state()=="RUNNING" }?.pause?.invoke() }
     fun cancel(id: String) {
         val control = active[id] ?: return
         if (cancellable(control.state())) control.cancel()

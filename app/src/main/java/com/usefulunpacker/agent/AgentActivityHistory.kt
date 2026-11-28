@@ -35,7 +35,7 @@ internal data class AgentActivityRecord(
     }
 }
 
-internal class AgentActivityHistory {
+internal class AgentActivityHistory(private val rolling: Boolean = false) {
     private val records = mutableListOf<AgentActivityRecord>()
     fun reasoning(text: String) { add(AgentActivityRecord(reasoning = text)) }
     fun usage(value: AgentModelUsage) { add(AgentActivityRecord(usage = value)) }
@@ -44,6 +44,6 @@ internal class AgentActivityHistory {
         val record = AgentActivityRecord(tool = value)
         if (at >= 0) records[at] = record else add(record)
     }
-    private fun add(record: AgentActivityRecord) { if (records.size < 96) records.add(record) }
+    private fun add(record: AgentActivityRecord) { if(records.size>=96 && rolling) records.removeAt(0);if (records.size < 96) records.add(record) }
     fun snapshot(): List<AgentActivityRecord> = records.toList()
 }

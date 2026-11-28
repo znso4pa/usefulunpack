@@ -13,13 +13,28 @@ private const val TRANSLATION_STORAGE_LIMIT = 8 * 1024 * 1024
 
 /** One live table per session. A closing table holds its lease until the final autosave finishes. */
 internal object TranslationEditors {
-    private val owners = mutableMapOf<String, Any>()
+    private data class Owner(val token: Any, var pins: Int = 0, var released: Boolean = false)
+    private val owners = mutableMapOf<String, Owner>()
     @Synchronized fun claim(id: String, owner: Any): Boolean {
-        if (owners[id]?.let { it !== owner } == true) return false
-        owners[id] = owner; return true
+        val current = owners[id]
+        if (current != null) return current.token === owner && !current.released
+        owners[id] = Owner(owner); return true
     }
-    @Synchronized fun release(id: String, owner: Any) { if (owners[id] === owner) owners.remove(id) }
-    @Synchronized fun heldByOther(id: String, owner: Any) = owners[id]?.let { it !== owner } == true
+    @Synchronized fun pin(id: String, owner: Any): AutoCloseable {
+        val current = owners[id]?.takeIf { it.token === owner && !it.released } ?: throw TranslationProblem("DRAFT_BUSY")
+        current.pins++
+        val closed = java.util.concurrent.atomic.AtomicBoolean()
+        return AutoCloseable { synchronized(this) {
+            if (closed.compareAndSet(false,true)) {
+                current.pins--
+                if (current.released && current.pins==0) owners.remove(id,current)
+            }
+        } }
+    }
+    @Synchronized fun release(id: String, owner: Any) {
+        owners[id]?.takeIf { it.token === owner }?.let { if (it.pins>0) it.released=true else owners.remove(id) }
+    }
+    @Synchronized fun heldByOther(id: String, owner: Any) = owners[id]?.let { it.token !== owner || it.released } == true
 }
 
 internal fun readTranslationSnapshot(file: File): TranslationSnapshot {

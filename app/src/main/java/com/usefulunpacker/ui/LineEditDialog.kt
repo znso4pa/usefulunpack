@@ -520,7 +520,7 @@ internal class LineEditAdapter(
         holder.source.setTextColor(activity.getColor(if (original.isEmpty()) R.color.text_hint else R.color.text_primary))
         holder.input.contentDescription = activity.getString(R.string.line_edit_row_input, position + 1)
         val current = value?.invoke(position) ?: draft[position] ?: original
-        holder.input.setText(current)
+        if(holder.input.text.toString()!=current) holder.input.setText(current)
         fun paint(value: String) {
             rowStatus?.invoke(position)?.let { state ->
                 holder.mark.isVisible = true; holder.mark.text = state.text

@@ -8,7 +8,7 @@ import android.widget.Toast
 import com.usefulunpacker.archive.OpScheduler
 import java.io.File
 
-private data class TaskCenterItem(val id: String, val feature: String, val state: String, val outputs: List<String>)
+private data class TaskCenterItem(val id: String, val feature: String, val state: String, val outputs: List<String>, val batch: TranslationBatchTotals? = null)
 
 internal fun MainActivity.showTaskCenter() {
     val tab = activeTab
@@ -32,11 +32,18 @@ internal fun MainActivity.showTaskCenter() {
             val items = store?.snapshot(includeOutputs = true).orEmpty()
                 .filter { it.id != "application" }
                 .map {
-                    val ownerState = TaskCenterControls.state(it.id) ?: it.status
+                    val control = TaskCenterControls.state(it.id)
+                    val batch = translationTaskReceipt(it.text,it.id)
+                    val stored = batch?.status?.name?.let { state -> when(state) {
+                        "COMPLETE" -> "SUCCESS"
+                        "RUNNING", "QUEUED", "PAUSING" -> "INTERRUPTED"
+                        else -> state
+                    } }
+                    val ownerState = control ?: stored ?: it.status
                     val state = if (ownerState == "RUNNING" && it.id in nativeQueue) "QUEUED" else ownerState
-                    TaskCenterItem(it.id, it.feature, state, it.outputs)
+                    TaskCenterItem(it.id, it.feature, state, it.outputs, batch)
                 }
-                .sortedBy { it.state !in setOf("QUEUED", "RUNNING", "CANCELLING") }
+                .sortedBy { it.state !in setOf("QUEUED", "RUNNING", "PAUSING", "CANCELLING") }
             val update = items to (store?.storageError != null)
             runFeatureOnUiThread {
                 if (isFinishing || isDestroyed || !dialog.isShowing) return@runFeatureOnUiThread
@@ -48,7 +55,8 @@ internal fun MainActivity.showTaskCenter() {
                     }
                     for (item in items) {
                         body.addView(UuActionRow(this).apply {
-                            bind(taskLabel(item), getString(R.string.task_center_row_detail, item.id, item.outputs.size),
+                            bind(taskLabel(item), getString(R.string.task_center_row_detail, item.id, item.outputs.size) +
+                                    item.batch?.let { "\n" + batchSummary(it) }.orEmpty(),
                                 navigation = true) { showTaskReceipt(item, tab) }
                         })
                     }
@@ -72,6 +80,7 @@ private fun MainActivity.showTaskReceipt(item: TaskCenterItem, tab: TabState) {
         setTextIsSelectable(true)
         text = getString(R.string.task_center_row_detail, item.id, item.outputs.size)
     })
+    item.batch?.let { body.addView(TextView(this).apply { UuMetrics.text(this); text = batchReceiptText(it) }) }
     body.addView(UuActionRow(this).apply {
         bind(getString(R.string.diagnostics_title), navigation = true) { showDiagnostics(item.id, ownerTabId = tab.tabId) }
     })
@@ -95,6 +104,7 @@ private fun MainActivity.showTaskReceipt(item: TaskCenterItem, tab: TabState) {
                 .show().keepTabsTappable()
         }
     }
+    if (TaskCenterControls.canPause(item.id)) builder.setPositiveButton(R.string.translation_batch_pause) { _, _ -> TaskCenterControls.pause(item.id) }
     val dialog = builder.create()
     dialog.window?.decorView?.setTag(R.id.taskCenterPanel, true)
     rootDialogToTab(dialog, tab.tabId)
@@ -131,6 +141,7 @@ private fun MainActivity.openTaskOutput(path: String, tab: TabState, anchor: Vie
 
 private fun MainActivity.taskLabel(item: TaskCenterItem): String {
     val source = when {
+        item.batch != null -> R.string.translation_batch_title
         item.feature == "text_line_edit" -> R.string.line_edit_title
         item.feature in setOf("directory_compare", "uu_dircmp", "mcp_COMPARE_DIRECTORY") -> R.string.directory_title
         item.feature in setOf("localization_check", "uu_check", "mcp_LOCALIZATION_CHECK") -> R.string.localization_title
@@ -144,6 +155,8 @@ private fun MainActivity.taskLabel(item: TaskCenterItem): String {
         "QUEUED" -> R.string.task_center_queued
         "RUNNING" -> R.string.task_center_running
         "CANCELLING" -> R.string.task_center_cancelling
+        "PAUSING" -> R.string.translation_batch_pausing
+        "PAUSED" -> R.string.translation_batch_paused
         "SUCCESS" -> R.string.task_center_success
         "PARTIAL_FAILURE" -> R.string.task_center_partial
         "FAILED" -> R.string.task_center_failed

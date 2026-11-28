@@ -845,6 +845,84 @@ class AgentClientTest {
         } finally { root.deleteRecursively() }
     }
 
+    @Test fun continuousTranslationUsesSixRequestsForThreeIndependentBatchesWithoutSummaryCalls() {
+        val root=java.nio.file.Files.createTempDirectory("continuous-wire-").toFile().canonicalFile
+        try {
+            val file=root.resolve("source.txt").apply {writeText((1..6).joinToString("\r\n",postfix="\r\n") {"Hello {name} row-$it"})}
+            val draft=TranslationDraft.open(file,"UTF-8","UTF-8");val source=file.readBytes()
+            var calls=0
+            val runtime=object:AppSkillRuntime {
+                override fun skills()=emptyList<AppSkillDefinition>()
+                override fun invokeSkill(name:String,input:JSONObject):AppSkillResult=error("No file tools allowed")
+            }
+            ModelServer { _,body ->
+                calls++
+                assertEquals(2,body.getJSONArray("tools").length())
+                val messages=body.getJSONArray("messages")
+                val input=if(calls%2==1) {
+                    assertEquals(2,messages.length())
+                    assertEquals("user",messages.getJSONObject(1).getString("role"))
+                    JSONObject()
+                } else {
+                    val read=JSONObject(messages.getJSONObject(messages.length()-1).getString("content"))
+                    val rows=read.getJSONArray("rows")
+                    assertEquals(2,rows.length())
+                    assertEquals(calls-1,rows.getJSONObject(0).getInt("line"))
+                    JSONObject().put("revision",read.getString("revision")).put("translations",JSONArray(
+                        (0 until rows.length()).map {rows.getJSONObject(it).getString("original").replace("Hello","你好")}))
+                }
+                val message=JSONObject().put("reasoning_content","Translate selected rows")
+                    .put("tool_calls",JSONArray().put(JSONObject().put("id","call$calls").put("type","function").put("function",JSONObject()
+                        .put("name",if(calls%2==1) TranslationTurn.READ else TranslationTurn.PROPOSE).put("arguments",input.toString()))))
+                Reply("200 OK",JSONObject().put("choices",JSONArray().put(JSONObject().put("message",message)))
+                    .put("usage",JSONObject().put("prompt_tokens",100).put("completion_tokens",20)
+                        .put("completion_tokens_details",JSONObject().put("reasoning_tokens",10))
+                        .put("prompt_tokens_details",JSONObject().put("cached_tokens",80))))
+            }.use {server ->
+                val request=AgentRequest();val client=AgentClient(checkNotNull(agentEndpoint("http://127.0.0.1:${server.port}/v1")),"model","",request)
+                val plan=TranslationBatchPlan(0,6,2,3,32000,"Translate")
+                val runner=TranslationBatchRunner(draft,TranslationBatchCommand(plan,false),"a".repeat(64),request,"wire",{})
+                val result=runner.run {turn ->
+                    assertEquals("",client.complete(emptyList(),plan.instructions,runtime,translation=turn,maxOutputTokens=1024,
+                        beforeRequest=runner::beforeRequest,onUsage=runner::usage,finishOnTranslationProposal=true,onTool={}))
+                }
+                assertEquals(TranslationBatchStatus.COMPLETE,result.status);assertEquals(6,calls)
+                assertEquals(720,result.spent);assertEquals(6,result.rows)
+            }
+            assertArrayEquals(source,file.readBytes());assertTrue(draft.preview().startsWith("你好 {name} row-1"))
+        } finally {root.deleteRecursively()}
+    }
+
+    @Test fun continuousBudgetAndMissingUsageBlockTheNextHttpRequest() {
+        for(missing in listOf(false,true)) {
+            val root=java.nio.file.Files.createTempDirectory("continuous-budget-").toFile().canonicalFile
+            try {
+                val draft=TranslationDraft.open(root.resolve("source.txt").apply {writeText("Hello")},"UTF-8","UTF-8")
+                var calls=0
+                val runtime=object:AppSkillRuntime {
+                    override fun skills()=emptyList<AppSkillDefinition>()
+                    override fun invokeSkill(name:String,input:JSONObject):AppSkillResult=error("No file tools")
+                }
+                ModelServer { _,_ ->
+                    calls++
+                    val body=JSONObject().put("choices",JSONArray().put(JSONObject().put("message",JSONObject().put("tool_calls",JSONArray().put(
+                        JSONObject().put("id","read").put("type","function").put("function",JSONObject().put("name",TranslationTurn.READ).put("arguments","{}")))))))
+                    if(!missing) body.put("usage",JSONObject().put("prompt_tokens",9000).put("completion_tokens",100))
+                    Reply("200 OK",body)
+                }.use {server ->
+                    val request=AgentRequest();val client=AgentClient(checkNotNull(agentEndpoint("http://127.0.0.1:${server.port}/v1")),"model","",request)
+                    val plan=TranslationBatchPlan(0,1,budget=10000,instructions="Translate")
+                    val runner=TranslationBatchRunner(draft,TranslationBatchCommand(plan,false),"a".repeat(64),request,"budget",{})
+                    val result=runner.run {turn ->client.complete(emptyList(),"Translate",runtime,translation=turn,maxOutputTokens=1024,
+                        beforeRequest=runner::beforeRequest,onUsage=runner::usage,finishOnTranslationProposal=true,onTool={})}
+                    assertEquals(1,calls);assertEquals(0,draft.changedCount())
+                    assertEquals(if(missing) TranslationBatchReason.USAGE_UNKNOWN else TranslationBatchReason.BUDGET,result.reason)
+                    if(missing) assertTrue(result.estimated>0) else assertEquals(9100,result.spent)
+                }
+            } finally {root.deleteRecursively()}
+        }
+    }
+
     private data class Reply(val status: String, val body: JSONObject? = null, val location: String? = null)
 
     private class ModelServer(reply: (String, JSONObject) -> Reply) : AutoCloseable {

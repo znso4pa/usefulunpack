@@ -254,6 +254,8 @@ internal class AgentClient(
         onUsage: (AgentModelUsage) -> Unit = {},
         mode: AgentTaskMode = AgentTaskMode.GENERAL,
         translation: TranslationTurn? = null,
+        beforeRequest: (Int, Int) -> Unit = { _, _ -> },
+        finishOnTranslationProposal: Boolean = false,
         onTool: (AgentToolEvent) -> Unit,
     ): String {
         require(maxOutputTokens in AGENT_OUTPUT_TOKEN_RANGE)
@@ -288,7 +290,7 @@ internal class AgentClient(
         var referenceReply: JSONObject? = null
         val returnedReads = mutableMapOf<Pair<String, String>, String>()
         repeat(MAX_ROUNDS) { round ->
-            val reply = send(messages, schemas, maxTokens = maxOutputTokens, onUsage = onUsage)
+            val reply = send(messages, schemas, maxTokens = maxOutputTokens, onUsage = onUsage, beforeRequest = beforeRequest)
             request.checkActive()
             val calls = reply.optJSONArray("tool_calls")
             if (calls == null && !reply.isNull("tool_calls")) throw invalidResponse()
@@ -386,6 +388,7 @@ internal class AgentClient(
                 .put("reasoning_content", reasoning?.let(::redact))
                 .put("tool_calls", assistantCalls))
             for (index in 0 until toolReplies.length()) messages.put(toolReplies.getJSONObject(index))
+            if (finishOnTranslationProposal && translation?.applied == true) return ""
         }
         throw AgentClientException("model_rounds", FailureCode.INVALID_RESULT, "The model reached the tool round limit")
     }
@@ -521,7 +524,8 @@ internal class AgentClient(
     }
 
     private fun send(messages: JSONArray, tools: JSONArray? = null, maxTokens: Int,
-        readTimeoutMs: Int = 30_000, onUsage: ((AgentModelUsage) -> Unit)? = null): JSONObject {
+        readTimeoutMs: Int = 30_000, onUsage: ((AgentModelUsage) -> Unit)? = null,
+        beforeRequest: (Int, Int) -> Unit = { _, _ -> }): JSONObject {
         val tokenField = if (endpoint.host.equals("api.openai.com", ignoreCase = true) ||
             OPENAI_REASONING_MODEL.containsMatchIn(model.substringAfterLast('/'))) "max_completion_tokens" else "max_tokens"
         val data = JSONObject().put("model", model).put("messages", messages).put("tools", tools)
@@ -529,6 +533,7 @@ internal class AgentClient(
         if (data.size > MAX_REQUEST_BYTES) {
             throw AgentClientException("model_budget", FailureCode.INVALID_RESULT, "The conversation reached its request size limit")
         }
+        beforeRequest(data.size, maxTokens)
         val started = System.nanoTime()
         val connection = request.connect(endpoint)
         try {

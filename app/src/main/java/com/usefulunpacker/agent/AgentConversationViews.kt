@@ -40,6 +40,7 @@ internal class AgentTurnCard(private val context: Context, question: String, pri
             bind(context.agentChangeLabel(file), navigation = true) { onChange(file) }
         })
     }
+    private val truncated=line(R.dimen.text_sm,R.color.text_secondary).apply {setText(R.string.translation_batch_activity_limit);isVisible=false}
     private val toolRows = mutableMapOf<Int, AgentActivityEntry>()
     private val timeline = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private val usageRows = mutableListOf<String>()
@@ -69,6 +70,7 @@ internal class AgentTurnCard(private val context: Context, question: String, pri
             text = question
             setTextIsSelectable(true)
         })
+        addView(truncated)
         addView(timeline)
         addView(disclosure, LinearLayout.LayoutParams(WRAP, WRAP))
         addView(usageDetails)
@@ -124,6 +126,10 @@ internal class AgentTurnCard(private val context: Context, question: String, pri
         row.render(label, details, event.failure != null)
     }
 
+    fun trimActivity() {
+        while(timeline.childCount>96) {timeline.removeViewAt(0);truncated.isVisible=true}
+        toolRows.entries.removeAll {it.value.view.parent==null}
+    }
     private fun refreshDetails() {
         if (usageRows.isEmpty()) return
         usageDetails.visibility = if (expanded) View.VISIBLE else View.GONE

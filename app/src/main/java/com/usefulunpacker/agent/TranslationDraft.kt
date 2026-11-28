@@ -21,16 +21,18 @@ internal data class TranslationEdit(val before: Map<Int, String?>, val after: Ma
     val afterStates: Map<Int, TranslationRowState?> = after.mapValues { if (it.value == null) null else TranslationRowState.DRAFT })
 internal data class TranslationSnapshot(val source: String, val bytes: ByteArray, val sourceEncoding: String,
     val outputEncoding: String, val revision: Long, val edits: Map<Int, String>, val undo: List<TranslationEdit>,
-    val rowStates: Map<Int, TranslationRowState> = edits.mapValues { TranslationRowState.DRAFT }, val profile: String = "encoding") {
+    val rowStates: Map<Int, TranslationRowState> = edits.mapValues { TranslationRowState.DRAFT }, val profile: String = "encoding",
+    val batch: TranslationBatchCheckpoint? = null) {
     fun json() = JSONObject().put("p", source).put("b", Base64.getEncoder().encodeToString(bytes))
         .put("s", sourceEncoding).put("e", outputEncoding).put("r", revision)
         .put("d", JSONObject().apply { edits.forEach { (row, text) -> put(row.toString(), text) } })
-        .put("q", rowStates.mapValues { it.value.name }.jsonRows()).put("f", profile)
+        .put("q", rowStates.mapValues { it.value.name }.jsonRows()).put("f", profile).put("g", batch?.json())
         .put("u", JSONArray(undo.map { edit -> JSONObject().put("a", edit.before.jsonRows()).put("b", edit.after.jsonRows()).put("h", edit.human)
             .put("c", edit.beforeStates.mapValues { it.value?.name }.jsonRows()).put("d", edit.afterStates.mapValues { it.value?.name }.jsonRows()) }))
 
     companion object {
         fun read(data: JSONObject): TranslationSnapshot {
+            if(data.has("g") && !data.isNull("g") && data.optJSONObject("g")==null) throw TranslationProblem("INVALID_BATCH_CHECKPOINT")
             fun rows(value: JSONObject): Map<Int, String?> = value.keys().asSequence().associate { key ->
                 key.toInt() to (value.opt(key) as? String)
             }
@@ -48,7 +50,7 @@ internal data class TranslationSnapshot(val source: String, val bytes: ByteArray
                         if (edit.has("c")) states(edit.getJSONObject("c")) else before.mapValues { if (it.value == null) null else TranslationRowState.DRAFT },
                         if (edit.has("d")) states(edit.getJSONObject("d")) else after.mapValues { if (it.value == null) null else TranslationRowState.DRAFT })
                 } }, if (data.has("q")) states(data.getJSONObject("q")).mapValues { checkNotNull(it.value) }
-                    else edits.mapValues { TranslationRowState.DRAFT }, data.optString("f", "encoding"))
+                    else edits.mapValues { TranslationRowState.DRAFT }, data.optString("f", "encoding"), data.optJSONObject("g")?.let(TranslationBatchCheckpoint::read))
         }
     }
 }
@@ -68,6 +70,7 @@ internal class TranslationDraft(snapshot: TranslationSnapshot) {
     private val rowStates = snapshot.rowStates.filterValues { it != TranslationRowState.UNPROCESSED }.toMutableMap()
     var profile = snapshot.profile; private set
     private lateinit var validator: TranslationValidator
+    private var batch = snapshot.batch
     private val versions: LongArray
     @Volatile var revision = snapshot.revision; private set
     init {
@@ -75,7 +78,7 @@ internal class TranslationDraft(snapshot: TranslationSnapshot) {
         val text = decode(bytes, sourceEncoding)
         document = LineEditDocument(text)
         if (document.size !in 1..20000 || (0 until document.size).any { document.original(it).length > 65536 } || edits.keys.any { it !in 0 until document.size } ||
-            rowStates.keys.any { it !in 0 until document.size } || profile !in setOf("encoding", "named", "printf") ||
+            rowStates.keys.any { it !in 0 until document.size } || (batch?.plan?.end ?: 0) > document.size || profile !in setOf("encoding", "named", "printf") ||
             history.any { it.before.keys != it.after.keys || it.before.keys != it.beforeStates.keys || it.after.keys != it.afterStates.keys ||
                 it.before.keys.any { row -> row !in 0 until document.size } }) {
             throw TranslationProblem("DRAFT_LIMIT")
@@ -88,7 +91,19 @@ internal class TranslationDraft(snapshot: TranslationSnapshot) {
     @Synchronized fun value(row: Int) = edits[row] ?: document.original(row)
     @Synchronized fun changedCount() = edits.size
     @Synchronized fun canUndo() = history.isNotEmpty()
-    @Synchronized fun snapshot() = TranslationSnapshot(source.path, bytes.copyOf(), sourceEncoding, outputEncoding, revision, edits.toMap(), history.toList(), rowStates.toMap(), profile)
+    @Synchronized fun snapshot() = TranslationSnapshot(source.path, bytes.copyOf(), sourceEncoding, outputEncoding, revision, edits.toMap(), history.toList(), rowStates.toMap(), profile, batch)
+    @Synchronized fun batch() = batch
+    @Synchronized fun setBatch(value: TranslationBatchCheckpoint?) {
+        if(value!=null && value.plan.end>document.size) throw TranslationProblem("INVALID_BATCH_PLAN")
+        batch = value; revision++
+    }
+    @Synchronized fun batchBytes(start: Int, count: Int): Int = (start until start+count).sumOf {
+        document.original(it).toByteArray(Charsets.UTF_8).size + if (value(it)==document.original(it)) 0 else value(it).toByteArray(Charsets.UTF_8).size
+    }
+    @Synchronized fun beginUnprocessed(start: Int, count: Int, changed: () -> Unit): TranslationTurn {
+        if ((start until start+count).any { state(it)!=TranslationRowState.UNPROCESSED }) throw TranslationProblem("STALE_DRAFT")
+        return begin(start,count,changed)
+    }
     @Synchronized fun state(row: Int) = rowStates[row] ?: TranslationRowState.UNPROCESSED
     @Synchronized fun rowVersion(row: Int) = versions[row]
     @Synchronized fun reviewRow(row: Int) = validator.check(row, value(row))

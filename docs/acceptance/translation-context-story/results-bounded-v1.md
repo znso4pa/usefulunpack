@@ -62,7 +62,7 @@
 
 ## 复跑
 
-沿用[同签名 Release 与显式授权要求](results.md#复跑)，仅替换场景参数：
+本报告对应提示基线提交 `2edc2ba`。沿用[同签名 Release 与显式授权要求](results.md#复跑)，仅替换场景参数；重新执行只保证采用当前源码中的提示，不能保证重现旧译文：
 
 ```bash
 ./gradlew -PtranslationBatchAcceptance :app:assembleReleaseAndroidTest

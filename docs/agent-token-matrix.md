@@ -298,3 +298,9 @@ adb uninstall com.usefulunpacker.translationbatch.test
 耗时 95.03s，比原全文 B 更长，不承诺提速。输入参考本身会增加 Token，组合优化不保证所有文本总量下降。只有一次新增样本，并同时改变参考范围和读取轮次；原 A 的请求协议由回归保持，没有为重跑基线增加模型费用。
 
 [精简 B 的策略、译文、逐请求用量与复跑方法](acceptance/translation-context-story/results-bounded-v1.md)。界面默认保留 A，用户可显式开启；旧任务不自动扩大原文发送范围。
+
+## Prompt 去重：三轮独立实验
+
+系统改写的两个会话分别在 0/8 行时超时，未知用量保留估算；只压缩前缀的完整会话为 7,401 输入 + 7,264 输出 = 14,665 Token，较有限上下文基线少约 2.3%，但出现人物性别与昵称主体错误，未采用。生产恢复原提示。全轮 10 请求中已报告用量 19,750，另 2 请求实际用量未知，不能声称全轮省钱。
+
+[完整候选、译文、评分门槛、逐请求数据与失败用量](acceptance/translation-context-story/results-prompt-experiments.md)一并保留，只公开模型代号 dsv4.1f。

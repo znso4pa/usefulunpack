@@ -47,6 +47,7 @@ internal object TranslationContextAcceptance {
                 val history=AgentActivityHistory(rolling=true)
                 val usage=JSONArray();val wireBytes=JSONArray();val contextBytes=JSONArray();val seen=mutableListOf<Int>();var toolFailures=0
                 val record=JSONObject().put("condition",condition).put("modelAlias","dsv4.1f").put("usage",usage).put("wireBytes",wireBytes).put("contextBytes",contextBytes)
+                if(bounded) record.put("promptVariant","baseline-v1")
                 results.put(record)
                 val receipt=AppDiagnostics.begin("translation_receipt")
                 try {
@@ -87,6 +88,14 @@ internal object TranslationContextAcceptance {
                     }
                 } catch(e:Exception) {
                     scope.trace.fail(FailureCode.INVALID_RESULT,"CONTEXT_ACCEPTANCE_FAILED",notifyUser=false)
+                    // A timeout can still be billable. Preserve the checkpoint's conservative
+                    // reservation accounting even when no provider usage was returned.
+                    draft.batch()?.let {c->
+                        record.put("checkpointStatus",c.status.name).put("requests",c.requests)
+                            .put("input",c.input).put("output",c.output).put("estimated",c.estimated)
+                            .put("reserved",c.reserved).put("submittedRows",c.rows)
+                    }
+                    record.put("toolFailures",toolFailures).put("sourceUnchanged",source.readBytes().contentEquals(original))
                     record.put("state","FAILED").put("error",when(e) {
                         is AgentClientException->"${e.stage}:${e.code}"
                         is TranslationProblem->e.reason

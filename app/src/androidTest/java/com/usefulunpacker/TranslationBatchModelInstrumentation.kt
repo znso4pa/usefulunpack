@@ -13,10 +13,14 @@ import java.util.UUID
 class TranslationBatchModelInstrumentation : Instrumentation() {
     private var allowed=false
     private var contextStory=false
+    private var boundedContext=false
+    private var invalidScenario=false
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         allowed=arguments?.getString("allowConfiguredModel")=="synthetic"
-        contextStory=arguments?.getString("scenario")=="context_story"
+        contextStory=arguments?.getString("scenario")=="context_story" || arguments?.getString("scenario")=="bounded_context"
+        boundedContext=arguments?.getString("scenario")=="bounded_context"
+        invalidScenario=arguments?.getString("scenario")?.let {it !in setOf("context_story","bounded_context")} ?: false
         start()
     }
     override fun onStart() {
@@ -25,7 +29,11 @@ class TranslationBatchModelInstrumentation : Instrumentation() {
             result.putString("model_acceptance","explicit_opt_in_required")
             finish(Activity.RESULT_CANCELED,result);return
         }
-        if(contextStory) {TranslationContextAcceptance.run(this);return}
+        if(invalidScenario) {
+            result.putString("model_acceptance","invalid_scenario")
+            finish(Activity.RESULT_CANCELED,result);return
+        }
+        if(contextStory) {TranslationContextAcceptance.run(this,boundedContext);return}
         var stage="configuration"
         var session:AgentSession?=null
         var sessions:AgentSessionStore?=null

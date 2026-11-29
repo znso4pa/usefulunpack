@@ -1242,4 +1242,6 @@
     <string name="translation_batch_review_summary">確認済み %1$d/%2$d · 確認待ち %3$d · Token %4$d/%5$d</string>
     <string name="translation_locate_batch">このバッチに移動</string>
     <string name="translation_batch_location">%1$d–%2$d 行目</string>
+    <string name="translation_context_enable">限定原文コンテキスト（入力 Token 増加）</string>
+    <string name="translation_context_notice">有効にすると、選択範囲外を含む、このファイルの冒頭と前後の原文を同じモデルへ参考として送ります（UTF-8 で最大 2,304 バイト、長い行は省略）。各リクエストの入力 Token が増え、累計予算に含まれます。対象行は端末側で準備し、読み取りだけのモデル要求を省きます。人物や用語の指定は会話コンテキストに記入できます。再開時は変更できず、新規タスクが必要です。</string>
 </resources>

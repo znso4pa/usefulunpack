@@ -41,6 +41,7 @@ internal fun MainActivity.showTranslationBatchPanel(draft: TranslationDraft, win
     val size=number((owner?.plan?.size ?: window.second).toLong(),R.string.translation_count)
     val count=number((owner?.plan?.maxBatches ?: 3).toLong(),R.string.translation_batch_limit)
     val budget=number(owner?.plan?.budget ?: 32_000,R.string.translation_batch_budget)
+    val context=UuSwitch(this).apply {isChecked=owner?.plan?.contextMode==TranslationContextMode.BOUNDED_V1}
     val prompt=UuTextField(this).apply {
         inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
         maxLines=3; filters=arrayOf(android.text.InputFilter.LengthFilter(4096))
@@ -59,6 +60,12 @@ internal fun MainActivity.showTranslationBatchPanel(draft: TranslationDraft, win
     pair(field(R.string.translation_start_short,from),field(R.string.translation_batch_end,end))
     pair(field(R.string.translation_count_short,size),field(R.string.translation_batch_limit,count))
     body.addView(field(R.string.translation_batch_budget,budget))
+    body.addView(UuToggleRow(this).apply {bind(getString(R.string.translation_context_enable),context)})
+    val contextNotice=lineLabel(this,getString(R.string.translation_context_notice),R.color.text_secondary).apply {
+        visibility=if(context.isChecked) android.view.View.VISIBLE else android.view.View.GONE
+    }
+    body.addView(contextNotice)
+    context.setOnCheckedChangeListener {_,enabled->contextNotice.visibility=if(enabled) android.view.View.VISIBLE else android.view.View.GONE}
     body.addView(field(R.string.translation_instructions,prompt))
     body.addView(lineLabel(this,getString(R.string.translation_batch_policy),R.color.text_secondary))
     body.addView(error)
@@ -85,6 +92,7 @@ internal fun MainActivity.showTranslationBatchPanel(draft: TranslationDraft, win
         }
         for (input in listOf(from,end,size,prompt)) input.isEnabled=owner==null && run==null
         count.isEnabled=run==null;budget.isEnabled=run==null
+        context.isEnabled=owner==null && run==null
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).apply {
             setText(if(run!=null) R.string.translation_batch_pause else if(owner!=null) R.string.translation_batch_resume else R.string.translation_batch_start)
             isEnabled=run?.phase!="PAUSING" && display?.status!=TranslationBatchStatus.COMPLETE && display?.reason!=TranslationBatchReason.USAGE_UNKNOWN
@@ -101,7 +109,8 @@ internal fun MainActivity.showTranslationBatchPanel(draft: TranslationDraft, win
             if(run!=null) {run.pause();render();return@setOnClickListener}
             try {
                 val plan=TranslationBatchPlan((from.text.toString().toIntOrNull() ?: 0)-1,end.text.toString().toIntOrNull() ?: 0,
-                    size.text.toString().toIntOrNull() ?: 0,count.text.toString().toIntOrNull() ?: 0,budget.text.toString().toLongOrNull() ?: 0,prompt.text.toString().trim())
+                    size.text.toString().toIntOrNull() ?: 0,count.text.toString().toIntOrNull() ?: 0,budget.text.toString().toLongOrNull() ?: 0,prompt.text.toString().trim(),
+                    if(context.isChecked) TranslationContextMode.BOUNDED_V1 else TranslationContextMode.ISOLATED)
                 if(plan.end>draft.document.size) throw TranslationProblem("INVALID_BATCH_PLAN")
                 val current=draft.batch()
                 if(owner?.id!=current?.id) throw TranslationProblem("STALE_DRAFT")

@@ -923,6 +923,72 @@ class AgentClientTest {
         }
     }
 
+    @Test fun boundedTranslationPreparesSourceLocallyAndSendsOnlyProposalTool() {
+        for(stale in listOf(false,true)) {
+            val root=java.nio.file.Files.createTempDirectory("prepared-translation-").toFile().canonicalFile
+            try {
+                val file=root.resolve("text.txt").apply {writeText("Opening character fact\nHello {name}\nFollowing row")}
+                val d=TranslationDraft.open(file,"UTF-8","UTF-8");val turn=d.begin(1,1)
+                val events=mutableListOf<AgentToolEvent>();var calls=0
+                val runtime=object:AppSkillRuntime {
+                    override fun skills()=emptyList<AppSkillDefinition>()
+                    override fun invokeSkill(name:String,input:JSONObject):AppSkillResult=error("No file tools")
+                }
+                ModelServer {_,body->
+                    calls++
+                    assertEquals(1,body.getJSONArray("tools").length())
+                    assertEquals(TranslationTurn.PROPOSE,body.getJSONArray("tools").getJSONObject(0).getJSONObject("function").getString("name"))
+                    assertFalse(body.toString().contains(file.path))
+                    val messages=body.getJSONArray("messages")
+                    val prepared=JSONObject(messages.getJSONObject(messages.length()-1).getString("content").substringAfter('\n'))
+                    assertEquals("Hello {name}",prepared.getJSONObject("batch").getJSONArray("rows").getJSONObject(0).getString("original"))
+                    if(stale) d.edit(1,"Manual {name}")
+                    val args=JSONObject().put("revision",prepared.getJSONObject("batch").getString("revision")).put("translations",JSONArray(listOf("你好 {name}")))
+                    Reply("200 OK",JSONObject().put("choices",JSONArray().put(JSONObject().put("message",JSONObject().put("tool_calls",JSONArray().put(
+                        JSONObject().put("id","p").put("type","function").put("function",JSONObject().put("name",TranslationTurn.PROPOSE).put("arguments",args.toString()))))))))
+                }.use {server->
+                    val client=AgentClient(checkNotNull(agentEndpoint("http://127.0.0.1:${server.port}/v1")),"model","",AgentRequest())
+                    fun run()=client.complete(emptyList(),"Translate",runtime,permission=AgentPermission.FULL_LOCAL,translation=turn,
+                        finishOnTranslationProposal=true,translationReference=TranslationContext.build(d.document,turn.rows),onTool=events::add)
+                    if(stale) assertEquals("translation_batch",assertThrows(AgentClientException::class.java) {run()}.stage)
+                    else assertEquals("",run())
+                }
+                assertEquals(1,calls);assertEquals(if(stale) "Manual {name}" else "你好 {name}",d.value(1))
+                assertEquals(listOf(TranslationTurn.READ,TranslationTurn.READ,TranslationTurn.PROPOSE),events.take(3).map {it.name})
+                assertEquals("Opening character fact\nHello {name}\nFollowing row",file.readText())
+            } finally {root.deleteRecursively()}
+        }
+    }
+
+    @Test fun preparedContextStillStopsBeforeNetworkOnBudgetCancellationOrInvalidReference() {
+        for(stop in listOf("budget","cancel","large","invalid")) {
+            val root=java.nio.file.Files.createTempDirectory("context-admission-").toFile().canonicalFile
+            try {
+                val d=TranslationDraft.open(root.resolve("text.txt").apply {writeText("Original")},"UTF-8","UTF-8")
+                val turn=d.begin(0,1);val request=AgentRequest();val events=mutableListOf<AgentToolEvent>();var calls=0
+                if(stop=="cancel") request.cancel()
+                val runtime=object:AppSkillRuntime {
+                    override fun skills()=emptyList<AppSkillDefinition>()
+                    override fun invokeSkill(name:String,input:JSONObject):AppSkillResult=error("No tools")
+                }
+                ModelServer {_,_->calls++;Reply("500 Error")}.use {server->
+                    val client=AgentClient(checkNotNull(agentEndpoint("http://127.0.0.1:${server.port}/v1")),"model","",request)
+                    val reference=when(stop) {"large"->"x".repeat(TranslationContext.MAX_BYTES+1);"invalid"->"invalid-json";else->TranslationContext.build(d.document,turn.rows)}
+                    val error=assertThrows(Exception::class.java) {
+                        client.complete(emptyList(),"Translate",runtime,translation=turn,finishOnTranslationProposal=true,translationReference=reference,
+                            beforeRequest={_,_->throw TranslationBatchStop(TranslationBatchReason.BUDGET)},onTool=events::add)
+                    }
+                    when(stop) {
+                        "budget"->assertTrue(error is TranslationBatchStop)
+                        "cancel"-> {assertTrue(error is java.util.concurrent.CancellationException);assertEquals(AgentToolStage.CANCELLED,events.last().stage)}
+                        else->assertEquals("translation_context",(error as AgentClientException).stage)
+                    }
+                }
+                assertEquals(0,calls);assertEquals(TranslationRowState.UNPROCESSED,d.state(0));assertEquals("Original",d.value(0))
+            } finally {root.deleteRecursively()}
+        }
+    }
+
     private data class Reply(val status: String, val body: JSONObject? = null, val location: String? = null)
 
     private class ModelServer(reply: (String, JSONObject) -> Reply) : AutoCloseable {

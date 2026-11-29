@@ -1250,4 +1250,6 @@
     <string name="translation_batch_review_summary">Confirmed %1$d/%2$d · Awaiting review %3$d · Token %4$d/%5$d</string>
     <string name="translation_locate_batch">Locate this batch</string>
     <string name="translation_batch_location">Rows %1$d–%2$d</string>
+    <string name="translation_context_enable">Bounded source context (extra input tokens)</string>
+    <string name="translation_context_notice">When enabled, opening and nearby original rows from this file, including rows outside the selected range, are sent to the same model as reference (up to 2,304 UTF-8 bytes; long rows may be omitted). This adds input tokens to each request and counts toward your budget. Selected rows are prepared locally to avoid a separate model read request. You can put stable character and term notes in the session context. This option stays fixed when resuming; start a new task to change it.</string>
 </resources>

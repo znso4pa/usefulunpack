@@ -223,7 +223,23 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                 check(find(panel) {it is UuTextField && it.contentDescription==targetContext.getString(R.string.translation_batch_budget)}!=null)
                 checkNotNull(dialog).getButton(AlertDialog.BUTTON_POSITIVE).performClick()
             }
-            check(selectedCommand?.plan?.let {it.start==0 && it.end==6 && it.size==2 && it.maxBatches==3 && it.budget==32000L}==true);checks++
+            check(selectedCommand?.plan?.let {it.start==0 && it.end==6 && it.size==2 && it.maxBatches==3 && it.budget==32000L && it.contextMode==TranslationContextMode.ISOLATED}==true);checks++
+            waitForIdleSync()
+            stage="translation-context-option"
+            onMain {
+                checkNotNull(activity).showTranslationBatchPanel(TranslationDraft.open(continuousSource,"UTF-8","UTF-8"),0 to 2,
+                    "Translate selected rows",{null},{},start={selectedCommand=it})
+                dialog=checkNotNull(activity).rootedDialogs.last().dlg as AlertDialog
+            }
+            waitForIdleSync()
+            onMain {
+                val panel=checkNotNull(dialog?.window?.decorView)
+                val option=find(panel) {it is UuSwitch && it.contentDescription==targetContext.getString(R.string.translation_context_enable)} as UuSwitch
+                check(!option.isChecked);option.performClick()
+                check(option.isChecked && find(panel) {it is TextView && it.isShown && it.text.toString()==targetContext.getString(R.string.translation_context_notice)}!=null)
+                checkNotNull(dialog).getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            }
+            check(selectedCommand?.plan?.contextMode==TranslationContextMode.BOUNDED_V1);checks++
             waitForIdleSync()
             stage="translation-panel-cancel-isolation"
             var panelTrace:OperationTrace?=null

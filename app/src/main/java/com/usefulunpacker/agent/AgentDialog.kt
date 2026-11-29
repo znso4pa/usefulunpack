@@ -926,6 +926,8 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
                                     mode = running.taskMode,
                                     translation = selectedTurn,
                                     finishOnTranslationProposal=continuous,
+                                    translationReference=if(continuous && batchCommand?.plan?.contextMode==TranslationContextMode.BOUNDED_V1)
+                                        TranslationContext.build(checkNotNull(attachedTranslation).document,checkNotNull(selectedTurn).rows) else null,
                                     beforeRequest={bytes,limit -> if(continuous) batchRunner?.beforeRequest(bytes,limit)},
                                     onUsage = { usage ->
                                         if(continuous) batchRunner?.usage(usage)

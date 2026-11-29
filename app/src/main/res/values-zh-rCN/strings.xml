@@ -1247,4 +1247,6 @@
     <string name="translation_batch_review_summary">已确认 %1$d/%2$d · 待确认 %3$d · Token %4$d/%5$d</string>
     <string name="translation_locate_batch">定位本批</string>
     <string name="translation_batch_location">第 %1$d–%2$d 行</string>
+    <string name="translation_context_enable">有限原文上下文（增加输入 Token）</string>
+    <string name="translation_context_notice">开启后，会把该文件开头与附近原文（包括所选范围外的行）发送到同一模型作为参考，最多 2,304 UTF-8 字节，过长行可能略过。这会增加每次请求的输入 Token，并计入累计预算。本批原文由本地准备，减少一次模型读取请求。稳定的人物与术语要求可写入会话上下文。续接时不能更改此开关，需新建任务。</string>
 </resources>

@@ -7,14 +7,16 @@ import java.util.UUID
 internal enum class TranslationBatchStatus { QUEUED, RUNNING, PAUSING, PAUSED, COMPLETE, CANCELLED }
 internal enum class TranslationBatchReason { NONE, USER, BUDGET, BATCH_LIMIT, REVIEW, NO_PROPOSAL, INTERRUPTED, USAGE_UNKNOWN, ERROR }
 internal data class TranslationBatchPlan(val start: Int, val end: Int, val size: Int = 4,
-    val maxBatches: Int = 3, val budget: Long = 32_000, val instructions: String) {
+    val maxBatches: Int = 3, val budget: Long = 32_000, val instructions: String,
+    val contextMode: TranslationContextMode = TranslationContextMode.ISOLATED) {
     init {
         if (start < 0 || end <= start || end > 20_000 || size !in 1..8 || maxBatches !in 1..50 ||
             budget !in 1_000..1_000_000 || instructions.isBlank() || instructions.length > 4096) throw TranslationProblem("INVALID_BATCH_PLAN")
     }
-    fun json() = JSONObject().put("s", start).put("e", end).put("z", size).put("n", maxBatches).put("b", budget).put("i", instructions)
+    fun json() = JSONObject().put("s", start).put("e", end).put("z", size).put("n", maxBatches).put("b", budget).put("i", instructions).put("c",contextMode.name)
     companion object {
-        fun read(j: JSONObject) = TranslationBatchPlan(j.getInt("s"), j.getInt("e"), j.getInt("z"), j.getInt("n"), j.getLong("b"), j.getString("i"))
+        fun read(j: JSONObject) = TranslationBatchPlan(j.getInt("s"), j.getInt("e"), j.getInt("z"), j.getInt("n"), j.getLong("b"), j.getString("i"),
+            if(j.has("c")) TranslationContextMode.valueOf(j.getString("c")) else TranslationContextMode.ISOLATED)
     }
 }
 internal data class TranslationBatchCheckpoint(val plan: TranslationBatchPlan, val id: String = UUID.randomUUID().toString().replace("-", ""),

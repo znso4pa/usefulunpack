@@ -11,7 +11,7 @@ import java.util.UUID
 
 /** Only the committed original passage is sent. Rubrics and reviewer notes never enter requests. */
 internal object TranslationContextAcceptance {
-    fun run(instrument:Instrumentation) {
+    fun run(instrument:Instrumentation,bounded:Boolean=false) {
         val ctx=instrument.targetContext
         val results=JSONArray()
         var stage="configuration"
@@ -31,12 +31,12 @@ internal object TranslationContextAcceptance {
                 "UU-Context-Acceptance-${UUID.randomUUID().toString().take(8)}").canonicalFile.apply {check(mkdir())}
             val store=AgentSessionStore(File(ctx.noBackupFilesDir,"agent-sessions"))
             val instruction="Translate the selected Japanese rows into Simplified Chinese as part of one continuous visual-novel passage. Preserve character voice, references, recurring phrases and physical row order. Do not add explanations or invent missing facts. Read and propose with the draft tools."
-            for(condition in listOf("isolated","full_source_context")) {
+            for(condition in if(bounded) listOf("bounded_source_context_v1") else listOf("isolated","full_source_context")) {
                 stage=condition
                 val directory=root.resolve(condition).apply {check(mkdir())}
                 val source=directory.resolve("source-ja.txt").apply {writeBytes(original)}
                 val draft=TranslationDraft.open(source,"UTF-8","UTF-8")
-                val context=if(condition=="isolated") "" else
+                val context=if(condition!="full_source_context") "" else
                     "以下是同一篇完整原文，仅作为理解上下文的只读参考。只翻译本批选中的行，不提前补写情节，不输出其余行。\n<source>\n$passage</source>"
                 check(context.length<=AGENT_CONTEXT_LIMIT)
                 val session=store.save(AgentSession(workspace=directory.path,baseUrl=prefs.getString("agent_base_url","").orEmpty(),
@@ -45,8 +45,8 @@ internal object TranslationContextAcceptance {
                 val scope=AppDiagnostics.enterIntent(session.feature,listOf(key),newChain=true)
                 val request=AgentRequest();request.setWorker(Thread.currentThread())
                 val history=AgentActivityHistory(rolling=true)
-                val usage=JSONArray();val wireBytes=JSONArray();val seen=mutableListOf<Int>()
-                val record=JSONObject().put("condition",condition).put("modelAlias","dsv4.1f").put("usage",usage).put("wireBytes",wireBytes)
+                val usage=JSONArray();val wireBytes=JSONArray();val contextBytes=JSONArray();val seen=mutableListOf<Int>();var toolFailures=0
+                val record=JSONObject().put("condition",condition).put("modelAlias","dsv4.1f").put("usage",usage).put("wireBytes",wireBytes).put("contextBytes",contextBytes)
                 results.put(record)
                 val receipt=AppDiagnostics.begin("translation_receipt")
                 try {
@@ -56,22 +56,25 @@ internal object TranslationContextAcceptance {
                     McpTasks(agentFeature=running.feature,workspaceRoot=directory,execute=worker::execute).use {tasks->
                         val runtime=WorkspaceSkillRuntime(workspace,tasks,prefs)
                         val client=AgentClient(endpoint,model,key,request)
-                        val plan=TranslationBatchPlan(0,24,4,6,64000,instruction)
+                        val plan=TranslationBatchPlan(0,24,4,6,64000,instruction,if(bounded) TranslationContextMode.BOUNDED_V1 else TranslationContextMode.ISOLATED)
                         val runner=TranslationBatchRunner(draft,TranslationBatchCommand(plan,false),translationBatchSignature(running,draft),request,
                             scope.trace.id,{store.saveTranslation(running.id,it)},{receipt.event(it.totals().record())})
                         val outcome=runner.run {turn->
                             seen+=turn.rows
+                            val localReference=if(bounded) TranslationContext.build(draft.document,turn.rows) else null
+                            contextBytes.put(localReference?.toByteArray(Charsets.UTF_8)?.size ?: 0)
                             client.complete(emptyList(),instruction,runtime,running.permission,context,confirm={false},
                                 deleteFile={error("Unexpected deletion")},mode=running.taskMode,translation=turn,maxOutputTokens=4096,
-                                finishOnTranslationProposal=true,beforeRequest={bytes,limit->runner.beforeRequest(bytes,limit);wireBytes.put(bytes)},
+                                finishOnTranslationProposal=true,
+                                translationReference=localReference,beforeRequest={bytes,limit->runner.beforeRequest(bytes,limit);wireBytes.put(bytes)},
                                 onUsage={u->
                                     runner.usage(u);history.usage(u)
                                     usage.put(JSONObject().put("input",u.input).put("output",u.output).put("reasoning",u.reasoning)
                                         .put("cached",u.cachedInput).put("elapsedMs",u.elapsedMs))
-                                },onReasoning=history::reasoning,onTool={history.tool(it.copy(callIndex=it.callIndex+runner.toolOffset))})
+                                },onReasoning=history::reasoning,onTool={if(it.failure!=null) toolFailures++;history.tool(it.copy(callIndex=it.callIndex+runner.toolOffset))})
                         }
                         record.put("state",outcome.status.name).put("reason",outcome.reason.name).put("requests",outcome.requests)
-                            .put("input",outcome.input).put("output",outcome.output).put("estimated",outcome.estimated)
+                            .put("input",outcome.input).put("output",outcome.output).put("estimated",outcome.estimated).put("toolFailures",toolFailures)
                         store.save(running.completeTurn(AgentExchange(instruction,ctx.batchReceiptText(outcome.totals()),history.snapshot())),inFlight=true)
                         check(outcome.status==TranslationBatchStatus.COMPLETE && seen==(0 until 24).toList())
                         check((0 until 24).all {draft.state(it)==TranslationRowState.AI_DRAFT && draft.reviewRow(it).isEmpty()})

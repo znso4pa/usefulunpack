@@ -52,4 +52,4 @@ A 若缺少前文，错误首先说明上下文交付不足。A 和 B 都给足�
 
 可选的[精简 B 实测](results-bounded-v1.md)保留原 A / 全文 B 对照，包含新的逐请求用量和剩余问题。
 
-[进一步 Prompt 精简的三轮实验](results-prompt-experiments.md)保留超时、未知费用与质量问题；候选未采用，生产继续使用原有限上下文提示。
+[Prompt 实验与测试总记录](results-prompt-experiments.md)集中保留历史索引、全部候选、主机/设备检查及未知费用。第二轮参考优先提示在本篇完成 6 请求、14,337 Token；第一轮失败记录完整保留。

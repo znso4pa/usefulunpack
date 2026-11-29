@@ -130,6 +130,7 @@ Download the RPG Maker files with `curl` from `raw.githubusercontent.com/uuksu/R
 4. If a format or codec was touched, run the real-file corpora above — synthetic round-trips are necessary, not sufficient. `crates/*/testdata` fixtures and `app/src/main/jniLibs/*.so` are **not in git** (copyright / build output): with them absent the affected tests print `SKIP …` and CI goes green without running a single real-file assertion, so the local corpus run is the real gate
 5. Behavioral checklist for UI-sensitive changes: rotation survival, cancel mid-op cleanup, parallel smoke (different formats overlap; same format queues; queued-cancel isolates), Honor scrollbar avoidance
 6. Four-locale string set comparison (same key set in all four `strings.xml`, and every `help_tutorials` item has a `Title\nBody` split)
+7. Agent / Prompt / Token acceptance runs must be appended to `docs/acceptance/translation-context-story/results-prompt-experiments.md`. Register the plan before paid calls; retain every success, failure, cancellation and unknown-usage request, plus host/static/device checks and the final adoption or rollback. Link sanitized raw data, never publish endpoints, keys, device/session identifiers or real user paths. Do not report only the cheapest successful run.
 
 ## Shared UI and diagnostics (refactor contract)
 

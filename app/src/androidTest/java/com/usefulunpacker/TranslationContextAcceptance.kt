@@ -31,7 +31,7 @@ internal object TranslationContextAcceptance {
                 "UU-Context-Acceptance-${UUID.randomUUID().toString().take(8)}").canonicalFile.apply {check(mkdir())}
             val store=AgentSessionStore(File(ctx.noBackupFilesDir,"agent-sessions"))
             val instruction="Translate the selected Japanese rows into Simplified Chinese as part of one continuous visual-novel passage. Preserve character voice, references, recurring phrases and physical row order. Do not add explanations or invent missing facts. Read and propose with the draft tools."
-            for(condition in if(bounded) listOf("bounded_source_context_v1") else listOf("isolated","full_source_context")) {
+            for(condition in if(bounded) listOf("bounded_source_context_reference_first_v4") else listOf("isolated","full_source_context")) {
                 stage=condition
                 val directory=root.resolve(condition).apply {check(mkdir())}
                 val source=directory.resolve("source-ja.txt").apply {writeBytes(original)}
@@ -47,7 +47,7 @@ internal object TranslationContextAcceptance {
                 val history=AgentActivityHistory(rolling=true)
                 val usage=JSONArray();val wireBytes=JSONArray();val contextBytes=JSONArray();val seen=mutableListOf<Int>();var toolFailures=0
                 val record=JSONObject().put("condition",condition).put("modelAlias","dsv4.1f").put("usage",usage).put("wireBytes",wireBytes).put("contextBytes",contextBytes)
-                if(bounded) record.put("promptVariant","baseline-v1")
+                if(bounded) record.put("promptVariant","reference-first-v4")
                 results.put(record)
                 val receipt=AppDiagnostics.begin("translation_receipt")
                 try {
@@ -73,6 +73,10 @@ internal object TranslationContextAcceptance {
                                     usage.put(JSONObject().put("input",u.input).put("output",u.output).put("reasoning",u.reasoning)
                                         .put("cached",u.cachedInput).put("elapsedMs",u.elapsedMs))
                                 },onReasoning=history::reasoning,onTool={if(it.failure!=null) toolFailures++;history.tool(it.copy(callIndex=it.callIndex+runner.toolOffset))})
+                            instrument.sendStatus(0,Bundle().apply {
+                                putInt("context_submitted_rows",checkNotNull(draft.batch()).rows)
+                                putInt("context_requests",checkNotNull(draft.batch()).requests)
+                            })
                         }
                         record.put("state",outcome.status.name).put("reason",outcome.reason.name).put("requests",outcome.requests)
                             .put("input",outcome.input).put("output",outcome.output).put("estimated",outcome.estimated).put("toolFailures",toolFailures)
@@ -96,11 +100,20 @@ internal object TranslationContextAcceptance {
                             .put("reserved",c.reserved).put("submittedRows",c.rows)
                     }
                     record.put("toolFailures",toolFailures).put("sourceUnchanged",source.readBytes().contentEquals(original))
+                    record.put("submittedTranslations",JSONArray((0 until draft.document.size)
+                        .filter {draft.state(it)!=TranslationRowState.UNPROCESSED}
+                        .map {JSONObject().put("line",it+1).put("translation",draft.value(it))}))
                     record.put("state","FAILED").put("error",when(e) {
                         is AgentClientException->"${e.stage}:${e.code}"
                         is TranslationProblem->e.reason
                         else->e.javaClass.simpleName
                     })
+                    try {directory.resolve("acceptance.json").writeText(record.toString(2))}
+                    catch(receiptError:Exception) {
+                        e.addSuppressed(receiptError)
+                        record.put("receiptError",receiptError.javaClass.simpleName)
+                        AppDiagnostics.begin("context_acceptance_receipt").fail(FailureCode.IO,"RECEIPT_WRITE_FAILED",notifyUser=false)
+                    }
                     throw e
                 } finally {
                     receipt.success();request.setWorker(null);store.finish(session.id);AppDiagnostics.leaveIntent(scope)

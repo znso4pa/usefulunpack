@@ -1261,4 +1261,19 @@
     <string name="agent_stage_deadline">请求总时限</string>
     <string name="agent_stage_format">响应格式/流式兼容性</string>
     <string name="agent_transport_failed">%1$s失败：%2$s\n日志：%3$s</string>
+    <string name="translation_project_title">项目术语与人物卡</string>
+    <string name="translation_project_enable">翻译选中行时附带命中规则</string>
+    <string name="translation_project_notice">规则仅作用于本工作台。每批只附带精确命中的条目，最多 1,536 UTF-8 字节，会增加输入 Token；不会自动改写。保存的项目规则需手动载入。</string>
+    <string name="translation_term_add">添加术语</string>
+    <string name="translation_term_source">原文术语（区分大小写）</string>
+    <string name="translation_term_target">推荐译法</string>
+    <string name="translation_character_add">添加人物卡</string>
+    <string name="translation_character_name">姓名或原文称呼</string>
+    <string name="translation_character_notes">已确认的性格、关系和语气</string>
+    <string name="translation_project_load">载入此目录的项目规则</string>
+    <string name="translation_project_save">保存为此目录的项目规则</string>
+    <string name="translation_project_replace">替换此目录保存的规则？其他工作台保留当前规则，直到手动重新载入。</string>
+    <string name="translation_project_saved">已保存到本地</string>
+    <string name="translation_rules_invalid">请检查空字段、重复项或长度上限。</string>
+    <string name="translation_term_hint">检查术语建议</string>
 </resources>

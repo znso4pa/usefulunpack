@@ -87,6 +87,7 @@ internal fun TranslationFindingCode.label(): Int = when (this) {
     TranslationFindingCode.NOT_TEXT -> R.string.translation_not_text
     TranslationFindingCode.ARGUMENTS_CHANGED -> R.string.localization_rule_placeholders
     TranslationFindingCode.UNSUPPORTED_GRAMMAR -> R.string.translation_unsupported
+    TranslationFindingCode.PROJECT_TERM -> R.string.translation_term_hint
 }
 private fun profileLabel(profile: String): Int = when (profile) {
     "named" -> R.string.translation_rules_named

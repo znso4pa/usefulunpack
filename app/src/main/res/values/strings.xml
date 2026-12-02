@@ -1264,4 +1264,19 @@
     <string name="agent_stage_deadline">Total request deadline</string>
     <string name="agent_stage_format">Response format / streaming compatibility</string>
     <string name="agent_transport_failed">%1$s failed: %2$s\nLog: %3$s</string>
+    <string name="translation_project_title">Project terms and characters</string>
+    <string name="translation_project_enable">Attach matching rules to selected translation rows</string>
+    <string name="translation_project_notice">Local rules for this workbench. Only exact matches are attached, at most 1,536 UTF-8 bytes per batch; input tokens may increase. No automatic rewrite. Saved project rules are loaded only by your choice.</string>
+    <string name="translation_term_add">Add preferred term</string>
+    <string name="translation_term_source">Source term (exact case)</string>
+    <string name="translation_term_target">Preferred translation</string>
+    <string name="translation_character_add">Add character card</string>
+    <string name="translation_character_name">Name or exact source alias</string>
+    <string name="translation_character_notes">Confirmed traits, relationships and voice</string>
+    <string name="translation_project_load">Load saved rules for this directory</string>
+    <string name="translation_project_save">Save as directory project rules</string>
+    <string name="translation_project_replace">Replace the saved rules for this exact directory? Other workbenches keep their current rules until you load again.</string>
+    <string name="translation_project_saved">Saved locally</string>
+    <string name="translation_rules_invalid">Check empty fields, duplicates or size limits.</string>
+    <string name="translation_term_hint">Review preferred term</string>
 </resources>

@@ -51,6 +51,6 @@ internal class TranslationBatchStop(val reason: TranslationBatchReason) : Runtim
 /** No endpoint, key, path or user context is stored in the batch receipt. */
 internal fun translationBatchSignature(session: AgentSession, draft: TranslationDraft): String {
     val data = org.json.JSONArray(listOf(agentEndpoint(session.baseUrl)?.toExternalForm().orEmpty(), session.model,
-        session.context, session.maxOutputTokens.toString(), draft.profile, draft.outputEncoding)).apply { if(session.streaming) put("stream-v1") }.toString()
+        session.context, session.maxOutputTokens.toString(), draft.profile, draft.outputEncoding)).apply { if(session.streaming) put("stream-v1"); draft.rules.signature().takeIf { it.isNotEmpty() }?.let { put("rules-v1:$it") } }.toString()
     return MessageDigest.getInstance("SHA-256").digest(data.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
 }

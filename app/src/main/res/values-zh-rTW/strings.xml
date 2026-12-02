@@ -1256,4 +1256,19 @@
     <string name="agent_stage_deadline">請求總時限</string>
     <string name="agent_stage_format">回應格式/串流相容性</string>
     <string name="agent_transport_failed">%1$s失敗：%2$s\n日誌：%3$s</string>
+    <string name="translation_project_title">專案術語與人物卡</string>
+    <string name="translation_project_enable">翻譯選取行時附帶命中規則</string>
+    <string name="translation_project_notice">規則僅作用於本工作台。每批只附帶精確命中的條目，最多 1,536 UTF-8 位元組，會增加輸入 Token；不會自動改寫。儲存的專案規則需手動載入。</string>
+    <string name="translation_term_add">新增術語</string>
+    <string name="translation_term_source">原文術語（區分大小寫）</string>
+    <string name="translation_term_target">建議譯法</string>
+    <string name="translation_character_add">新增人物卡</string>
+    <string name="translation_character_name">姓名或原文稱呼</string>
+    <string name="translation_character_notes">已確認的性格、關係和語氣</string>
+    <string name="translation_project_load">載入此目錄的專案規則</string>
+    <string name="translation_project_save">儲存為此目錄的專案規則</string>
+    <string name="translation_project_replace">取代此目錄儲存的規則？其他工作台保留目前規則，直到手動重新載入。</string>
+    <string name="translation_project_saved">已儲存至本機</string>
+    <string name="translation_rules_invalid">請檢查空欄位、重複項或長度上限。</string>
+    <string name="translation_term_hint">檢查術語建議</string>
 </resources>

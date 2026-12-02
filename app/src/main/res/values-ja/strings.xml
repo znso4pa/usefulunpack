@@ -1256,4 +1256,19 @@
     <string name="agent_stage_deadline">リクエスト全体の制限時間</string>
     <string name="agent_stage_format">応答形式/ストリーム互換性</string>
     <string name="agent_transport_failed">%1$sで失敗：%2$s\nログ：%3$s</string>
+    <string name="translation_project_title">プロジェクト用語・人物カード</string>
+    <string name="translation_project_enable">選択行の翻訳に一致するルールを添付</string>
+    <string name="translation_project_notice">この作業台だけに適用。完全一致した項目のみ、各バッチ最大 1,536 UTF-8 バイトを添付し、入力トークンが増えます。自動書き換えはしません。保存済みルールは手動で読み込みます。</string>
+    <string name="translation_term_add">用語を追加</string>
+    <string name="translation_term_source">原語（大文字小文字を区別）</string>
+    <string name="translation_term_target">推奨訳</string>
+    <string name="translation_character_add">人物カードを追加</string>
+    <string name="translation_character_name">名前・原文での呼称</string>
+    <string name="translation_character_notes">確認済みの性格・関係・口調</string>
+    <string name="translation_project_load">このフォルダーのルールを読み込む</string>
+    <string name="translation_project_save">このフォルダーのルールとして保存</string>
+    <string name="translation_project_replace">このフォルダーの保存済みルールを置き換えますか？他の作業台は再読み込みまで変更されません。</string>
+    <string name="translation_project_saved">ローカルに保存しました</string>
+    <string name="translation_rules_invalid">空欄・重複・文字数上限を確認してください。</string>
+    <string name="translation_term_hint">推奨用語を確認</string>
 </resources>

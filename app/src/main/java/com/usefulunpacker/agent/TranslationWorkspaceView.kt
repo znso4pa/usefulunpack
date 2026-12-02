@@ -87,6 +87,7 @@ internal class TranslationWorkspaceView(
             action(2, R.string.translation_batch_title, canOpenBatch()) { onBatch() }
             action(3, R.string.translation_next_review, !generating) { navigate(TranslationRowTarget.NEEDS_REVIEW) }
             action(4, R.string.translation_next_unprocessed, !generating) { navigate(TranslationRowTarget.UNPROCESSED) }
+            action(5, R.string.translation_project_title, !generating) { activity.showTranslationRules(draft, {isAttachedToWindow && !generating}) {changed()} }
             action(0, R.string.translation_instructions) { onInstructions() }
             action(1, R.string.translation_reset_all, canEdit() && (draft.progress().unprocessed != draft.document.size || draft.changedCount() > 0)) { resetAll() }
         }.show() }
@@ -261,12 +262,17 @@ internal class TranslationWorkspaceView(
             else -> R.color.text_secondary
         }
         val text = activity.getString(label) + findings.firstOrNull()?.let { " · " + activity.getString(it.label()) }.orEmpty()
-        return LineEditRowStatus(text, color, state == TranslationRowState.CONFIRMED, findings.isEmpty(), state != TranslationRowState.UNPROCESSED, version)
+        return LineEditRowStatus(text, color, state == TranslationRowState.CONFIRMED, findings.all {it==TranslationFindingCode.PROJECT_TERM}, state != TranslationRowState.UNPROCESSED, version)
     }
     private fun showRowActions(row: Int, anchor: View) {
         if(!canEdit()) return
         val state = rowStatus(row)
         UuPopupMenu(activity, anchor).apply {
+            action(3, R.string.translation_term_hint, draft.rules.hints(draft.document.original(row),draft.value(row)).isNotEmpty()) {
+                UuDialogBuilder(activity,keepChainOpen=false).setTitle(R.string.translation_term_hint)
+                    .setMessage(draft.rules.hints(draft.document.original(row),draft.value(row)).joinToString("\n") { "${it.source} → ${it.target}" })
+                    .setPositiveButton(R.string.action_close,null).show()
+            }
             action(2, R.string.translation_confirm_next, !generating && !state.confirmed && state.canConfirm) {
                 if(!generating) safely { draft.confirm(row,true,state.version);changed();navigate(TranslationRowTarget.NEEDS_REVIEW,row) }
             }

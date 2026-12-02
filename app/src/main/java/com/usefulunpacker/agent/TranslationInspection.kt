@@ -3,7 +3,7 @@ package com.usefulunpacker
 /** Findings contain metadata only; no document text enters diagnostics or a model request. */
 internal enum class TranslationFindingCode(val blocking: Boolean) {
     LINE_BREAK(true), PROTECTED_TEXT_CHANGED(true), TARGET_UNMAPPABLE(true), NOT_TEXT(true),
-    ARGUMENTS_CHANGED(false), UNSUPPORTED_GRAMMAR(false),
+    ARGUMENTS_CHANGED(false), UNSUPPORTED_GRAMMAR(false), PROJECT_TERM(false),
 }
 internal data class TranslationFinding(val row: Int, val code: TranslationFindingCode)
 internal enum class TranslationRowTarget {

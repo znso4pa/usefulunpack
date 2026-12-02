@@ -106,8 +106,8 @@ internal enum class AgentReadTool(
         setOf("path"), "matches", setOf("engine", "confidence", "evidence")),
     VN_INSPECT("Plan VN localization from engine markers, script source candidates, compiled data and archives. Use . for the workspace root. Does not read or change file contents.",
         setOf("path"), "candidates", setOf("path", "kind", "format")),
-    LOCALIZATION_CHECK("Local text checks. Defaults: profile=encoding, sourceEncoding/translationEncoding=auto (BOM or valid UTF-8 only), targetEncoding=translation. Explicit encodings: UTF-8, SHIFT-JIS, CP932, GBK, GB18030, UTF-16, UTF-16LE, UTF-16BE. Use named/printf only after confirming Python format/POSIX printf grammar and physical-line correspondence. No translation-quality or engine verdict. Unknown grammar skips the line. Returns bounded metadata and coverage, never script text.",
-        setOf("source", "translation", "sourceEncoding", "translationEncoding", "targetEncoding", "profile", "after"), "issues", setOf("code", "severity", "line"),
+    LOCALIZATION_CHECK("Local text checks. Defaults: profile=encoding, sourceEncoding/translationEncoding=auto (BOM or valid UTF-8 only), targetEncoding=translation. Explicit encodings: UTF-8, SHIFT-JIS, CP932, GBK, GB18030, UTF-16, UTF-16LE, UTF-16BE. Use named/printf only after confirming Python format/POSIX printf grammar and physical-line correspondence. No translation-quality or engine verdict. Unknown grammar skips the line. Returns bounded metadata and coverage, never script text. scope=project checks relative text paths in two directories.",
+        setOf("source", "translation", "sourceEncoding", "translationEncoding", "targetEncoding", "profile", "scope", "after"), "issues", setOf("code", "severity", "line", "path", "status", "reason", "errors", "warnings", "checkedLines", "skippedLines", "aligned"),
         taskModes = setOf(AgentTaskMode.LOCALIZATION)),
     REFERENCE_SEARCH("Find at most eight local guide titles when the user asks or a specific format, encoding or tool issue is unresolved. No guide text is returned.",
         setOf("query"), "documents", setOf("documentId", "title")),
@@ -147,7 +147,7 @@ internal enum class AgentReadTool(
                 }
                 LOCALIZATION_CHECK -> {
                     for (key in listOf("status", "profile", "aligned", "lineChecks", "skippedLines", "checkedLines", "placeholderLines", "sourceLines", "translationLines", "sourceEncoding",
-                        "translationEncoding", "targetEncoding", "totalIssues", "errors", "warnings", "limited", "nextAfter")) {
+                        "translationEncoding", "targetEncoding", "totalIssues", "errors", "warnings", "limited", "nextAfter", "scope", "complete", "files", "checkedFiles", "ignoredFiles", "bytesRead", "extensions")) {
                         if (data.has(key)) put(key, data.get(key))
                     }
                     val skipped = data.optJSONArray("skippedExamples") ?: JSONArray()

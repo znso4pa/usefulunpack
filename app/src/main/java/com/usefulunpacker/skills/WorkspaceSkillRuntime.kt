@@ -148,6 +148,17 @@ internal class WorkspaceSkillRuntime(
                 val offset = if (after.isEmpty()) 0 else after.toIntOrNull()?.takeIf { it in 0..1000 }
                     ?: throw mcpInputError("Invalid localization issue cursor")
                 val limit = if (args.has("limit")) intArgument(args, "limit", 1, 50) else 20
+                val scope=if(args.has("scope")) argument("scope") else "file"
+                if(scope !in setOf("file","project")) throw mcpInputError("Invalid localization scope")
+                if(scope=="project") {
+                    val report=try {LocalizationProject.check(workspace.resolve(argument(),allowRoot=true),workspace.resolve(argument("translation"),allowRoot=true),
+                        if(args.has("sourceEncoding")) argument("sourceEncoding") else "auto",
+                        if(args.has("translationEncoding")) argument("translationEncoding") else "auto",
+                        if(args.has("targetEncoding")) argument("targetEncoding") else "translation",
+                        if(args.has("profile")) argument("profile") else "encoding",maxDurationMs=5000)} catch(e:LocalizationCheckException) {throw mcpInputError("LOCALIZATION_${e.reason}")}
+                    if(!report.complete) AppDiagnostics.begin("localization_project").fail(FailureCode.PARTIAL_FAILURE,"PROJECT_CHECK_INCOMPLETE",notifyUser=false)
+                    return report.json(offset,limit)
+                }
                 val report = try {
                     LocalizationChecker.check(workspace.resolve(argument()), workspace.resolve(argument("translation")),
                         if (args.has("sourceEncoding")) argument("sourceEncoding") else "auto",

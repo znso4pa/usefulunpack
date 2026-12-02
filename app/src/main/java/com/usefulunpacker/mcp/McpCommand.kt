@@ -207,7 +207,8 @@ internal data class McpCommand(
             "sed" -> setOf("-i", "--bytes")
             "b64" -> setOf("-d")
             "run" -> setOf("-k")
-            "dircmp", "check" -> setOf("-j")
+            "dircmp" -> setOf("-j")
+            "check" -> setOf("-j", "--project")
             else -> emptySet()
         }
 

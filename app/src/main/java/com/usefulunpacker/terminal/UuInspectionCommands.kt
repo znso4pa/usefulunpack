@@ -10,7 +10,7 @@ internal val LOCALIZATION_VALUE_FLAGS = INSPECTION_VALUE_FLAGS + listOf("--profi
 /** Conventional exits: 0 no findings, 1 differences/review, 2 incomplete/input error. */
 internal fun UuCommands.inspect(args: List<String>, ctx: Ctx, localization: Boolean): Result {
     val name = if (localization) "check" else "dircmp"
-    val parsed = splitFlags(args, if (localization) LOCALIZATION_VALUE_FLAGS else INSPECTION_VALUE_FLAGS, listOf("-j"))
+    val parsed = splitFlags(args, if (localization) LOCALIZATION_VALUE_FLAGS else INSPECTION_VALUE_FLAGS, if(localization) listOf("-j","--project") else listOf("-j"))
     if (parsed.missingValue != null || parsed.pos.size != 2 || parsed.pos.any { it.startsWith('-') }) return Result(usageFor(name), 2)
     val offset = parsed.values["--after"]?.toIntOrNull() ?: if ("--after" !in parsed.values) 0 else -1
     val limit = parsed.values["--limit"]?.toIntOrNull() ?: if ("--limit" !in parsed.values) 20 else -1
@@ -22,6 +22,16 @@ internal fun UuCommands.inspect(args: List<String>, ctx: Ctx, localization: Bool
         val a = UuText.resolve(ctx.cwd, parsed.pos[0])
         val b = UuText.resolve(ctx.cwd, parsed.pos[1])
         if (localization) {
+            if("--project" in parsed.bools) {
+                val report=LocalizationProject.check(a.canonicalFile,b.canonicalFile,parsed.values["--source-encoding"] ?: "auto",
+                    parsed.values["--translation-encoding"] ?: "auto",parsed.values["--target-encoding"] ?: "translation",
+                    parsed.values["--profile"] ?: "encoding",::active)
+                val text=if("-j" in parsed.bools) report.json(offset,limit).toString() else buildString {
+                    append(report.status).append('\n')
+                    for(row in report.entries.drop(offset).take(limit)) append("${visibleAgentText(row.path)}\t${row.status}\t${row.reason}\n")
+                }.trimEnd()
+                return Result(text,if(!report.complete) 2 else if(report.status!="NO_FINDINGS") 1 else 0)
+            }
             val report = LocalizationChecker.check(a, b, parsed.values["--source-encoding"] ?: "auto",
                 parsed.values["--translation-encoding"] ?: "auto", parsed.values["--target-encoding"] ?: "translation",
                 parsed.values["--profile"] ?: "encoding", ::active)

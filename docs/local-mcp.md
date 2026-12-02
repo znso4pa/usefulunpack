@@ -81,3 +81,7 @@ end
 ```
 
 MCP 端完整支持 **全部 39 条 `uu` 命令**（`fmt / help / docs / info / l / cat / hash / grep / cp / mv / rn / rm / mkdir / tree / du / stat / x / c / set / scan / cso / audio / video / enc / mvdec / rmd / add / find / diff / hex / dd / cmp / strings / sed / tr / guess / img / fd / b64`）与 **`uu run`**，以及完整的 **UUT 脚本语言**（`set` 变量、`$(...)` 命令捕获、整数算术、`if / elif / else / end`、`if [not] exist`、`for ... in <通配 | 1..N | $(...)> ... end`、`while ... end`、`break / continue / return`、`$1..$n / $argc / $args / $?`、`&& / || / ;` 串联、`| grep/head/tail/wc/sort` 管道、`> / >>` 重定向，以及 `uu / ls / cd / pwd / help / echo` 内建命令）。所有路径均在工作区沙箱内解析，禁止符号链接越界和任意系统 shell 命令。
+
+### 项目汉化检查
+
+既有只读 `LOCALIZATION_CHECK` 增加可选 `scope`：默认 `file`，`project` 对两棵工作区内目录按精确相对文本路径检查。编码/规则/分页参数不变，直接调用最多5秒，范围和预算见[项目交付说明](agent-translation.md#项目汉化交付检查)。结果包含 `complete` / `limited` 与逐文件覆盖状态；`INCOMPLETE` 不能视为无问题。UU/UUT 对应 `check --project`。该接口不会自动读取应用私有的人物卡或译文记忆，不增加工具名；术语由翻译工作台用户确认，记忆复用完全在本地界面进行。

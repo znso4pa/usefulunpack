@@ -74,3 +74,5 @@ adb uninstall com.usefulunpacker.inspectionsmoke.test
 
 验收仅使用应用私有缓存中的合成文件，测试实际字节读取、行差异、UU/UUT、编码、沙箱、设备自身的 MCP 回环端口及窗口打开/关闭。
 不读取模型密钥，不调用模型接口，不修改已有游戏文件；测试 APK 独立于正式 APK。
+
+项目文本交付检查：目录对比设置页 →「项目汉化交付检查」，或 `uu check original translated --project --profile named -j`。按原相对路径配对，不猜测改名，不扫描所有二进制资源。默认仅编码检查；`named` / `printf` 需确认实际语法。报告与缺失/额外/覆盖状态见[项目交付说明](agent-translation.md#项目汉化交付检查)。

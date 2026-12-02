@@ -3,6 +3,7 @@ package com.usefulunpacker
 import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
+import java.nio.file.Files
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
 import java.util.concurrent.CancellationException
@@ -151,10 +152,11 @@ internal object LocalizationChecker {
 
     private fun read(file: File, selected: String, active: () -> Unit): Text {
         active()
+        if (Files.isSymbolicLink(file.toPath())) throw LocalizationCheckException("SYMLINK")
         if (!file.isFile) throw LocalizationCheckException("NOT_A_FILE")
-        val initial = java.nio.file.Files.readAttributes(file.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java)
+        val initial = java.nio.file.Files.readAttributes(file.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java,java.nio.file.LinkOption.NOFOLLOW_LINKS)
         if (initial.size() > MAX_BYTES) throw LocalizationCheckException("FILE_TOO_LARGE")
-        val bytes = file.inputStream().use { input ->
+        val bytes = java.nio.channels.Channels.newInputStream(Files.newByteChannel(file.toPath(),setOf(java.nio.file.StandardOpenOption.READ,java.nio.file.LinkOption.NOFOLLOW_LINKS))).use { input ->
             val result = java.io.ByteArrayOutputStream()
             val buffer = ByteArray(8192)
             while (true) {
@@ -166,7 +168,7 @@ internal object LocalizationChecker {
             }
             result.toByteArray()
         }
-        val current = java.nio.file.Files.readAttributes(file.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java)
+        val current = java.nio.file.Files.readAttributes(file.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java,java.nio.file.LinkOption.NOFOLLOW_LINKS)
         if (initial.size() != bytes.size.toLong() || current.size() != initial.size() ||
             current.lastModifiedTime() != initial.lastModifiedTime() || current.fileKey() != initial.fileKey()) {
             throw LocalizationCheckException("FILE_CHANGED")

@@ -61,6 +61,11 @@ private class DirectoryComparisonDialog(private val activity: AppCompatActivity,
             orientation = LinearLayout.VERTICAL
             addView(label(activity.getString(R.string.directory_hint)))
             addView(UuActionRow(activity).apply {
+                bind(activity.getString(R.string.localization_project_title),navigation=true) {
+                    if(!busy) showLocalizationProject(activity,source,target)
+                }
+            })
+            addView(UuActionRow(activity).apply {
                 bind(activity.getString(R.string.localization_source, ""), visibleAgentText(source.path), navigation = true) {
                     pick(source) { source = it; setup() }
                 }

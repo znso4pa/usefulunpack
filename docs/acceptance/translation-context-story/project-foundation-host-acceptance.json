@@ -78,6 +78,28 @@
       "deviceApkCompiled": true,
       "releaseSignatureVerified": true,
       "releaseSha256": "6a5521680ed37a90de86fd856bd55dd41bec73b54340d159ddc2d9245367ba54"
+    },
+    {
+      "id": "snapshot-boundary-red",
+      "tests": 1,
+      "failures": 1,
+      "elapsedSeconds": 13,
+      "reason": "validated snapshot and later reread hash disagree after same-size mutation with restored mtime"
+    },
+    {
+      "id": "release-boundaries-final",
+      "tests": 504,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "lintErrors": 0,
+      "lintWarnings": 298,
+      "elapsedSeconds": 226,
+      "releaseAssembled": true,
+      "deviceApkCompiled": true,
+      "deviceExecuted": false,
+      "releaseSignatureVerified": true,
+      "releaseSha256": "87d6132de5d371a13bc18613cf1a1fa59cb63fe8c869a9594970ec6bff97993f"
     }
   ],
   "matrices": {
@@ -183,6 +205,25 @@
     "additionalToolNames": 0,
     "memoryAddedPromptBytes": 0,
     "rulesReferenceCapUtf8Bytes": 1536,
-    "networkPermissionsAdded": 0
+    "networkPermissionsAdded": 0,
+    "hashUsesValidatedSnapshotBytes": true,
+    "extraDiskHashPasses": 0
+  },
+  "boundaryMatrices": {
+    "snapshot": [
+      "same_size_mutation_restored_mtime"
+    ],
+    "delayedUiPublication": [
+      "success_then_cancel_before_ui",
+      "failure_then_cancel_before_ui",
+      "partial_then_cancel_before_ui"
+    ],
+    "committedResult": [
+      "late_cancel_does_not_reverse_publication"
+    ],
+    "crossThreadOrder": [
+      "cancel_then_publish",
+      "publish_then_cancel"
+    ]
   }
 }

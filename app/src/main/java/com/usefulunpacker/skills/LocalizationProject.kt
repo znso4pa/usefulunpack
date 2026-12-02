@@ -7,7 +7,6 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.attribute.BasicFileAttributes
-import java.security.MessageDigest
 import java.util.concurrent.CancellationException
 
 internal data class LocalizationProjectEntry(val path: String, val status: String, val reason: String = "",
@@ -94,14 +93,6 @@ internal object LocalizationProject {
             return result
         }
         fun stable(file:File, stamp:ComparedFileStamp)=file.canonicalFile==file && !Files.isSymbolicLink(file.toPath()) && ComparedFileStamp.of(attributes(file))==stamp
-        fun hash(file:File):String {
-            val digest=MessageDigest.getInstance("SHA-256")
-            java.nio.channels.Channels.newInputStream(Files.newByteChannel(file.toPath(),setOf(java.nio.file.StandardOpenOption.READ,NOFOLLOW_LINKS))).use {input ->
-                val buffer=ByteArray(8192)
-                while(true) {active();val n=input.read(buffer);if(n<0) break;bytes+=n;if(bytes>maxBytes) throw Limit();digest.update(buffer,0,n)}
-            }
-            return digest.digest().joinToString("") {"%02x".format(it.toInt() and 255)}
-        }
         try {
             val a=inventory(source);val b=inventory(translation)
             for(path in (a.keys+b.keys).sorted()) {
@@ -111,11 +102,10 @@ internal object LocalizationProject {
                     val x=DirectoryComparator.safeFile(source,path);val y=DirectoryComparator.safeFile(translation,path)
                     if(!stable(x,left) || !stable(y,right)) throw LocalizationCheckException("FILE_CHANGED")
                     if(left.size>2*1024*1024 || right.size>2*1024*1024) throw LocalizationCheckException("FILE_TOO_LARGE")
-                    if(bytes+2*(left.size+right.size)>maxBytes) throw Limit()
-                    // Account for the checker read and the independent hash read; neither is free work.
+                    if(bytes+left.size+right.size>maxBytes) throw Limit()
+                    // Reserve one bounded snapshot read per file; the checker hashes those same bytes.
                     bytes+=left.size+right.size
                     val report=LocalizationChecker.check(x,y,sourceEncoding,translationEncoding,targetEncoding,profile,{active();false})
-                    val ah=hash(x);val bh=hash(y)
                     if(!stable(x,left) || !stable(y,right)) throw LocalizationCheckException("FILE_CHANGED")
                     val state=when {
                         !report.aligned || report.skippedLines>0 || report.limited -> "INCOMPLETE"
@@ -123,7 +113,7 @@ internal object LocalizationProject {
                         report.totalIssues>0 -> "REVIEW_REQUIRED"
                         else -> "NO_FINDINGS"
                     }
-                    entries+=LocalizationProjectEntry(path,state,report=report.copy(issues=emptyList(),skippedExamples=emptyList()),sourceHash=ah,translationHash=bh)
+                    entries+=LocalizationProjectEntry(path,state,report=report.copy(issues=emptyList(),skippedExamples=emptyList()),sourceHash=report.sourceSha256,translationHash=report.translationSha256)
                 } catch(e:LocalizationCheckException) {entries+=LocalizationProjectEntry(path,"NOT_COVERED",e.reason)}
                 catch(_:IOException) {entries+=LocalizationProjectEntry(path,"UNREADABLE","IO")}
                 catch(_:SecurityException) {entries+=LocalizationProjectEntry(path,"UNREADABLE","ACCESS_DENIED")}
@@ -133,6 +123,7 @@ internal object LocalizationProject {
         catch(e:LocalizationCheckException) {entries+=LocalizationProjectEntry(".","NOT_COVERED",e.reason)}
         catch(_:IOException) {entries+=LocalizationProjectEntry(".","UNREADABLE","IO")}
         catch(_:SecurityException) {entries+=LocalizationProjectEntry(".","UNREADABLE","ACCESS_DENIED")}
+        if(cancelled() || Thread.currentThread().isInterrupted) throw CancellationException()
         return LocalizationProjectReport(entries,limited,ignored,bytes,profile)
     }
 }

@@ -56,8 +56,8 @@ internal fun writeTranslationSnapshot(file: File, snapshot: TranslationSnapshot)
     val bytes = snapshot.json().toString().toByteArray(Charsets.UTF_8)
     if (bytes.size > TRANSLATION_STORAGE_LIMIT) throw IOException("Translation draft exceeds limit")
     val temp = File(file.parentFile, "${file.name}.tmp")
-    try {
+    withPrivateTemporary(temp) {
         GZIPOutputStream(temp.outputStream()).use { it.write(bytes) }
         Files.move(temp.toPath(), file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
-    } finally { Files.deleteIfExists(temp.toPath()) }
+    }
 }

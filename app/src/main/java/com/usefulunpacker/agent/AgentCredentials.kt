@@ -71,15 +71,13 @@ internal class AgentCredentials(
         check(nonce.size == NONCE_SIZE)
         val plaintext = value.toByteArray(Charsets.UTF_8)
         val ciphertext = try { cipher.doFinal(plaintext) } finally { plaintext.fill(0) }
-        try {
+        withPrivateTemporary(temp) {
             temp.outputStream().use {
                 it.write(FORMAT.toInt())
                 it.write(nonce)
                 it.write(ciphertext)
             }
             Files.move(temp.toPath(), file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
-        } finally {
-            Files.deleteIfExists(temp.toPath())
         }
         Unit
     }

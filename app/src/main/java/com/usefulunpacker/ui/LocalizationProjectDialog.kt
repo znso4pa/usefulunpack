@@ -10,7 +10,6 @@ import android.view.ViewGroup
 import androidx.appcompat.app.AppCompatActivity
 import java.io.File
 import java.util.concurrent.CancellationException
-import java.util.concurrent.atomic.AtomicBoolean
 
 internal fun showLocalizationProject(activity: AppCompatActivity, initialSource: File, initialTarget: File?=null) {
     val scope=AppDiagnostics.enterIntent("localization_project_setup",newChain=true)
@@ -24,7 +23,7 @@ private fun createLocalizationProject(activity: AppCompatActivity, initialSource
     var source=initialSource.canonicalFile;var target=initialTarget?.canonicalFile
     var sourceEncoding="auto";var translationEncoding="auto";var targetEncoding="translation";var profile="encoding"
     var closed=false;var busy=false;var exporting=false;var result: LocalizationProjectReport?=null
-    val cancelled=AtomicBoolean()
+    var activeRun:LocalInspectionRun?=null
     val body=LinearLayout(activity).apply {orientation=LinearLayout.VERTICAL}
     val setup=LinearLayout(activity).apply {orientation=LinearLayout.VERTICAL}
     val list=ListView(activity).apply {isVerticalScrollBarEnabled=false;isHorizontalScrollBarEnabled=false;visibility=View.GONE}
@@ -70,7 +69,7 @@ private fun createLocalizationProject(activity: AppCompatActivity, initialSource
     }
     fun buttons() {
         settings.isEnabled=!busy
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).apply {setText(if(exporting) R.string.msg_loading else if(busy) R.string.action_cancel else R.string.localization_run);isEnabled=!exporting && (!cancelled.get() || !busy)}
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).apply {setText(if(exporting) R.string.msg_loading else if(busy) R.string.action_cancel else R.string.localization_run);isEnabled=!exporting && (activeRun?.isCancelled()!=true || !busy)}
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).isEnabled=!busy && result!=null
     }
     fun renderResult(report:LocalizationProjectReport) {
@@ -94,33 +93,38 @@ private fun createLocalizationProject(activity: AppCompatActivity, initialSource
         }
     }
     fun run() {
-        if(busy) {cancelled.set(true);buttons();return}
+        if(busy) {activeRun?.cancel();buttons();return}
         val right=target ?: run {status.setText(R.string.localization_choose);return}
         val left=source;val se=sourceEncoding;val te=translationEncoding;val output=targetEncoding;val grammar=profile
-        busy=true;cancelled.set(false);result=null;status.setText(R.string.msg_loading);list.adapter=null;setupScroll.visibility=View.GONE;list.visibility=View.VISIBLE
+        val request=LocalInspectionRun();activeRun=request
+        busy=true;result=null;status.setText(R.string.msg_loading);list.adapter=null;setupScroll.visibility=View.GONE;list.visibility=View.VISIBLE
         buttons()
         val scope=AppDiagnostics.enterIntent("localization_project",newChain=true)
         executeFeature(TranslationProjectIo.executor) {
+            fun deliver(report:LocalizationProjectReport?=null, reason:String?=null) {
+                activity.runFeatureOnUiThread(onUnavailable={request.cancel();scope.trace.cancelled()}) {
+                    if(activity.isFinishing || activity.isDestroyed) return@runFeatureOnUiThread
+                    if(closed || activeRun!==request) {request.cancel();scope.trace.cancelled();return@runFeatureOnUiThread}
+                    busy=false
+                    if(!request.publish()) {
+                        scope.trace.cancelled();status.setText(R.string.msg_cancelled)
+                    } else if(reason!=null) {
+                        val f=scope.trace.fail(FailureCode.IO,reason,notifyUser=false)
+                        status.text=activity.getString(R.string.translation_failed,reason,f.logId)
+                    } else {
+                        val value=checkNotNull(report)
+                        if(!value.complete) scope.trace.fail(FailureCode.PARTIAL_FAILURE,"PROJECT_CHECK_INCOMPLETE",notifyUser=false) else scope.trace.success()
+                        result=value;renderResult(value)
+                    }
+                    buttons()
+                }
+            }
             try {
-                val report=LocalizationProject.check(left,right,se,te,output,grammar,cancelled::get)
-                if(!report.complete) scope.trace.fail(FailureCode.PARTIAL_FAILURE,"PROJECT_CHECK_INCOMPLETE",notifyUser=false) else scope.trace.success()
-                activity.runFeatureOnUiThread {
-                    if(activity.isFinishing || activity.isDestroyed || closed) return@runFeatureOnUiThread
-                    busy=false;result=report;renderResult(report);buttons()
-                }
+                deliver(LocalizationProject.check(left,right,se,te,output,grammar,request::isCancelled))
             } catch(_:CancellationException) {
-                scope.trace.cancelled()
-                activity.runFeatureOnUiThread {
-                    if(activity.isFinishing || activity.isDestroyed || closed) return@runFeatureOnUiThread
-                    busy=false;status.setText(R.string.msg_cancelled);buttons()
-                }
+                request.cancel();deliver()
             } catch(e:Exception) {
-                val reason=(e as? LocalizationCheckException)?.reason ?: "PROJECT_CHECK_IO"
-                val f=scope.trace.fail(FailureCode.IO,reason,notifyUser=false)
-                activity.runFeatureOnUiThread {
-                    if(activity.isFinishing || activity.isDestroyed || closed) return@runFeatureOnUiThread
-                    busy=false;status.text=activity.getString(R.string.translation_failed,reason,f.logId);buttons()
-                }
+                deliver(reason=(e as? LocalizationCheckException)?.reason ?: "PROJECT_CHECK_IO")
             }
         }
         AppDiagnostics.leaveIntent(scope)
@@ -139,7 +143,7 @@ private fun createLocalizationProject(activity: AppCompatActivity, initialSource
         .setView(body).setPositiveButton(R.string.localization_run,null)
         .setNeutralButton(R.string.localization_project_export,null).setNegativeButton(R.string.action_close,null).create()
     dialog.belowTabs(fillViewport=true)
-    dialog.setOnDismissListener {closed=true;cancelled.set(true)}
+    dialog.setOnDismissListener {closed=true;activeRun?.cancel()}
     dialog.setOnShowListener {
         buttons()
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {run()}

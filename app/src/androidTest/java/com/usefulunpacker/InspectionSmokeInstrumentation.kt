@@ -264,6 +264,23 @@ class InspectionSmokeInstrumentation : Instrumentation() {
             repeat(80) {if(!exported) {exported=root.resolve("localization-report.json").isFile;if(!exported) Thread.sleep(50)}}
             check(exported && JSONObject(root.resolve("localization-report.json").readText()).getString("status")=="NO_FINDINGS")
             onMain {dialog?.dismiss()};checks++
+            stage="project-cancel-before-ui-delivery"
+            onMain {
+                showLocalizationProject(checkNotNull(activity),projectA,projectB)
+                dialog=checkNotNull(activity).rootedDialogs.last().dlg as AlertDialog
+                checkNotNull(dialog).getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+                val computed=java.util.concurrent.CountDownLatch(1)
+                // Queue behind the real check, while holding its pending UI callback deliberately.
+                TranslationProjectIo.executor.execute {computed.countDown()}
+                check(computed.await(5,java.util.concurrent.TimeUnit.SECONDS))
+                checkNotNull(dialog).getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            }
+            waitForIdleSync()
+            onMain {
+                check(!checkNotNull(dialog).getButton(AlertDialog.BUTTON_NEUTRAL).isEnabled)
+                check(find(checkNotNull(dialog?.window?.decorView)) {it is TextView && it.text==targetContext.getString(R.string.msg_cancelled)}!=null)
+                dialog?.dismiss()
+            };checks++
             check(original.contentEquals(a.resolve("script.txt").readBytes()));checks++
             stage="translation-continuous-offline"
             val continuousSource=a.resolve("continuous.txt").apply {

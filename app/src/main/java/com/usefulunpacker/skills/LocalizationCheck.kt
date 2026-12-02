@@ -37,6 +37,7 @@ internal data class LocalizationReport(
     val issues: List<LocalizationIssue>, val totalIssues: Int, val errors: Int,
     val profile: String, val skippedLines: Int,
     val checkedLines: Int, val placeholderLines: Int, val skippedExamples: List<LocalizationSkip>,
+    val sourceSha256: String = "", val translationSha256: String = "",
 ) {
     val aligned: Boolean get() = sourceLines == translationLines
     val limited: Boolean get() = totalIssues > issues.size
@@ -146,8 +147,13 @@ internal object LocalizationChecker {
             if (row.placeholders) placeholderLines++
         }
         active()
+        fun fingerprint(bytes: ByteArray) = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") {"%02x".format(it.toInt() and 255)}
+        // Fingerprints describe the exact decoded snapshots, never a later re-read of live files.
+        val sourceHash=fingerprint(before.bytes);val translationHash=fingerprint(after.bytes)
+        active()
         return LocalizationReport(before.document.size, after.document.size, before.encoding, after.encoding,
-            output, issues, total, errors, profile, skipped, checked, placeholderLines, skippedExamples)
+            output, issues, total, errors, profile, skipped, checked, placeholderLines, skippedExamples,sourceHash,translationHash)
     }
 
     private fun read(file: File, selected: String, active: () -> Unit): Text {

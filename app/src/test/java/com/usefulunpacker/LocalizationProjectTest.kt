@@ -15,9 +15,24 @@ class LocalizationProjectTest {
         val (a,b)=dirs();a.resolve("script.txt").writeText("abc");b.resolve("script.txt").writeText("abc")
         val report=LocalizationProject.check(a,b);assertTrue(report.complete);assertEquals("NO_FINDINGS",report.status)
         assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",report.entries.single().sourceHash)
-        assertEquals(12L,report.bytesRead)
+        assertEquals(6L,report.bytesRead)
         val json=report.deliveryJson().toString();assertFalse(json.contains(a.path));assertFalse(json.contains("abc"))
         assertEquals("uu-localization-project-v1",report.deliveryJson().getString("schema"))
+    }
+    @Test fun reportHashDescribesValidatedSnapshotEvenIfSameSizeFileChangesWithRestoredMetadata() {
+        val(a,b)=dirs();val file=a.resolve("script.txt").apply {writeText("abc")};b.resolve("script.txt").writeText("abc")
+        val modified=Files.getLastModifiedTime(file.toPath());var changed=false
+        val report=LocalizationProject.check(a,b,cancelled={
+            // Fault injection at the shared row-validation boundary, after snapshots were read.
+            // Restoring mtime deliberately defeats an attributes-only re-read check.
+            if(!changed && Thread.currentThread().stackTrace.any {it.className==LocalizationChecker::class.java.name && it.methodName=="checkRow"}) {
+                file.writeText("XYZ");Files.setLastModifiedTime(file.toPath(),modified);changed=true
+            }
+            false
+        })
+        assertTrue("mutation phase must run",changed);assertEquals("XYZ",file.readText())
+        assertEquals(modified,Files.getLastModifiedTime(file.toPath()))
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",report.entries.single().sourceHash)
     }
     @Test fun siblingDeliveryReportCannotPolluteTheNextScanAndNestedRootsAreRejected() {
         val(a,b)=dirs();a.resolve("script.txt").writeText("abc");b.resolve("script.txt").writeText("abc")
@@ -51,7 +66,7 @@ class LocalizationProjectTest {
     }
     @Test fun limitsAndCancellationCannotBecomeNoFindings() {
         val(a,b)=dirs();a.resolve("a.txt").writeText("abc");b.resolve("a.txt").writeText("abc")
-        listOf(LocalizationProject.check(a,b,maxBytes=11),LocalizationProject.check(a,b,maxDurationMs=0)).forEach {assertTrue(it.limited);assertFalse(it.complete)}
+        listOf(LocalizationProject.check(a,b,maxBytes=5),LocalizationProject.check(a,b,maxDurationMs=0)).forEach {assertTrue(it.limited);assertFalse(it.complete)}
         a.resolve("b.txt").writeText("x");assertTrue(LocalizationProject.check(a,b,maxFiles=1).limited)
         try {LocalizationProject.check(a,b,cancelled={true});fail("cancel")} catch(_:CancellationException) {}
     }

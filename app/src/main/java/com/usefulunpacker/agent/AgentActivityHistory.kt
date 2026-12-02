@@ -8,9 +8,11 @@ internal data class AgentActivityRecord(
     val reasoning: String? = null,
     val tool: AgentToolEvent? = null,
     val usage: AgentModelUsage? = null,
+    val stream: AgentStreamText? = null,
 ) {
     fun json(): JSONObject = JSONObject().apply {
         reasoning?.let { put("r", it.take(8192)) }
+        stream?.let { put("s", it.json()) }
         tool?.let {
             put("t", JSONArray().put(it.callIndex).put(it.name.take(64)).put(it.path.take(1024))
                 .put(it.failure?.take(256)).put(it.readOnly).put(it.stage.name)
@@ -30,7 +32,7 @@ internal data class AgentActivityRecord(
                 AgentModelUsage((it.opt(0) as? Number)?.toLong(), (it.opt(1) as? Number)?.toLong(),
                     (it.opt(2) as? Number)?.toLong(), (it.opt(3) as? Number)?.toLong(), it.getLong(4))
             }
-            return AgentActivityRecord(data.opt("r") as? String, tool, usage)
+            return AgentActivityRecord(data.opt("r") as? String, tool, usage, data.optJSONArray("s")?.let(AgentStreamText::read))
         }
     }
 }
@@ -39,6 +41,11 @@ internal class AgentActivityHistory(private val rolling: Boolean = false) {
     private val records = mutableListOf<AgentActivityRecord>()
     fun reasoning(text: String) { add(AgentActivityRecord(reasoning = text)) }
     fun usage(value: AgentModelUsage) { add(AgentActivityRecord(usage = value)) }
+    fun stream(value: AgentStreamText) {
+        val at=records.indexOfFirst {it.stream?.id==value.id}
+        val record=AgentActivityRecord(stream=value)
+        if(at>=0) records[at]=record else add(record)
+    }
     fun tool(value: AgentToolEvent) {
         val at = records.indexOfFirst { it.tool?.callIndex == value.callIndex }
         val record = AgentActivityRecord(tool = value)

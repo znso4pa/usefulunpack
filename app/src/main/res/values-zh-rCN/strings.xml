@@ -1249,4 +1249,16 @@
     <string name="translation_batch_location">第 %1$d–%2$d 行</string>
     <string name="translation_context_enable">有限原文上下文（增加输入 Token）</string>
     <string name="translation_context_notice">开启后，会把该文件开头与附近原文（包括所选范围外的行）发送到同一模型作为参考，最多 2,304 UTF-8 字节，过长行可能略过。这会增加每次请求的输入 Token，并计入累计预算。本批原文由本地准备，减少一次模型读取请求。稳定的人物与术语要求可写入会话上下文。续接时不能更改此开关，需新建任务。</string>
+    <string name="agent_stream_enable">流式接收（需接口支持）</string>
+    <string name="agent_stream_hint">默认关闭。边接收边显示思考和正文，工具参数收全且校验通过后才执行。仅访问同一 Base URL。不支持或中断时不会自动重发；未完成文字保留标记，缺少最终用量按未知/预留处理。手动切换模式再发送可能再次计费。</string>
+    <string name="agent_response">正文</string>
+    <string name="agent_stream_partial">未完成</string>
+    <string name="agent_stream_truncated">显示前段</string>
+    <string name="agent_stage_connect">建立连接</string>
+    <string name="agent_stage_send">发送请求</string>
+    <string name="agent_stage_first_response">等待首个响应</string>
+    <string name="agent_stage_receive">接收响应</string>
+    <string name="agent_stage_deadline">请求总时限</string>
+    <string name="agent_stage_format">响应格式/流式兼容性</string>
+    <string name="agent_transport_failed">%1$s失败：%2$s\n日志：%3$s</string>
 </resources>

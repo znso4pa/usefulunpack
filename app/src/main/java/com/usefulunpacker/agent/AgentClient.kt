@@ -10,7 +10,6 @@ import java.net.URI
 import java.net.URL
 import java.util.concurrent.CancellationException
 
-private const val MAX_RESPONSE_CHARS = 512 * 1024
 private const val MAX_REQUEST_BYTES = 96 * 1024
 private const val MAX_HISTORY_BYTES = 12 * 1024
 internal const val DEFAULT_AGENT_OUTPUT_TOKENS = 4096
@@ -230,10 +229,12 @@ internal class AgentClient(
 ) {
     private val secrets = (additionalSecrets + apiKey).filter(String::isNotEmpty).distinct().sortedByDescending(String::length)
 
-    fun testConnection(): Long {
+    fun testConnection(streaming: Boolean = false, onUsage: (AgentModelUsage) -> Unit = {},
+        onText: (AgentStreamText) -> Unit = {}, beforeRequest: (Int,Int) -> Unit = {_,_->}): Long {
         val started = System.nanoTime()
         val reply = send(JSONArray().put(message("user", "Reply only OK.")),
-            maxTokens = PROBE_COMPLETION_TOKENS, readTimeoutMs = 20_000)
+            maxTokens = PROBE_COMPLETION_TOKENS, readTimeoutMs = 20_000, streaming = streaming,
+            onUsage=onUsage,onText=onText,beforeRequest=beforeRequest)
         request.checkActive()
         if ((reply.opt("content") as? String).isNullOrBlank()) throw invalidResponse()
         return (System.nanoTime() - started) / 1_000_000
@@ -257,6 +258,8 @@ internal class AgentClient(
         beforeRequest: (Int, Int) -> Unit = { _, _ -> },
         finishOnTranslationProposal: Boolean = false,
         translationReference: String? = null,
+        streaming: Boolean = false,
+        onText: (AgentStreamText) -> Unit = {},
         onTool: (AgentToolEvent) -> Unit,
     ): String {
         require(maxOutputTokens in AGENT_OUTPUT_TOKEN_RANGE)
@@ -321,7 +324,7 @@ internal class AgentClient(
         var referenceReply: JSONObject? = null
         val returnedReads = mutableMapOf<Pair<String, String>, String>()
         repeat(MAX_ROUNDS) { round ->
-            val reply = send(messages, schemas, maxTokens = maxOutputTokens, onUsage = onUsage, beforeRequest = beforeRequest)
+            val reply = send(messages, schemas, maxTokens = maxOutputTokens, onUsage = onUsage, beforeRequest = beforeRequest, streaming = streaming, onText = onText)
             request.checkActive()
             val calls = reply.optJSONArray("tool_calls")
             if (calls == null && !reply.isNull("tool_calls")) throw invalidResponse()
@@ -340,7 +343,7 @@ internal class AgentClient(
             }
             referenceReply = null
             val reasoning = (reply.opt("reasoning_content") as? String)?.takeIf { it.isNotBlank() }
-            reasoning?.let { onReasoning(displayText(it, 8192)) }
+            if (!streaming) reasoning?.let { onReasoning(displayText(it, 8192)) }
             if (batch.isEmpty() && answer != null) return redact(answer)
             if (round == MAX_ROUNDS - 1) {
                 throw AgentClientException("model_rounds", FailureCode.INVALID_RESULT, "The model reached the tool round limit")
@@ -461,6 +464,7 @@ internal class AgentClient(
                 (parser.nextValue() as? JSONObject)?.takeIf { parser.nextClean() == '\u0000' }
             } catch (_: org.json.JSONException) { null }
               catch (_: StackOverflowError) { null }
+            if(input!=null && !validAgentUnicode(input)) throw AgentClientException("model_response",FailureCode.INVALID_RESULT,"INVALID_TOOL_DATA")
             ModelToolCall(id, name, raw, input)
         }
     }
@@ -556,72 +560,37 @@ internal class AgentClient(
 
     private fun send(messages: JSONArray, tools: JSONArray? = null, maxTokens: Int,
         readTimeoutMs: Int = 30_000, onUsage: ((AgentModelUsage) -> Unit)? = null,
-        beforeRequest: (Int, Int) -> Unit = { _, _ -> }): JSONObject {
+        beforeRequest: (Int, Int) -> Unit = { _, _ -> }, streaming: Boolean = false,
+        onText: (AgentStreamText) -> Unit = {}, timeouts: AgentTransportTimeouts = AgentTransportTimeouts(firstMs=readTimeoutMs,idleMs=readTimeoutMs)): JSONObject {
         val tokenField = if (endpoint.host.equals("api.openai.com", ignoreCase = true) ||
             OPENAI_REASONING_MODEL.containsMatchIn(model.substringAfterLast('/'))) "max_completion_tokens" else "max_tokens"
         val data = JSONObject().put("model", model).put("messages", messages).put("tools", tools)
-            .put(tokenField, maxTokens).put("stream", false).toString().toByteArray(Charsets.UTF_8)
+            .put(tokenField, maxTokens).put("stream", streaming)
+            .apply { if(streaming) put("stream_options",JSONObject().put("include_usage",true)) }
+            .toString().toByteArray(Charsets.UTF_8)
         if (data.size > MAX_REQUEST_BYTES) {
             throw AgentClientException("model_budget", FailureCode.INVALID_RESULT, "The conversation reached its request size limit")
         }
         beforeRequest(data.size, maxTokens)
         val started = System.nanoTime()
-        val connection = request.connect(endpoint)
-        try {
-            connection.requestMethod = "POST"
-            connection.instanceFollowRedirects = false
-            connection.useCaches = false
-            connection.connectTimeout = 10_000
-            connection.readTimeout = readTimeoutMs
-            connection.doOutput = true
-            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            connection.setRequestProperty("Accept", "application/json")
-            connection.setRequestProperty("Cache-Control", "no-store")
-            if (apiKey.isNotEmpty()) connection.setRequestProperty("Authorization", "Bearer $apiKey")
-            request.checkActive()
-            connection.setFixedLengthStreamingMode(data.size)
-            connection.outputStream.use { it.write(data) }
-            val status = connection.responseCode
-            if (status !in 200..299) {
-                throw AgentClientException("model_http", FailureCode.IO, "Model endpoint returned HTTP $status", status)
+        val response=AgentTransport.receive(endpoint,apiKey,data,request,streaming,secrets,onText,timeouts)
+        request.checkActive()
+        return try {
+            val choice = response.optJSONArray("choices")?.optJSONObject(0) ?: throw invalidResponse()
+            if (onUsage != null) {
+                val usage = AgentModelUsage.fromResponse(response, (System.nanoTime() - started) / 1_000_000)
+                AppDiagnostics.currentTrace()?.note("model_usage limit=$maxTokens input=${usage.input} output=${usage.output} " +
+                    "reasoning=${usage.reasoning} cached=${usage.cachedInput} duration_ms=${usage.elapsedMs} " +
+                    "request_bytes=${data.size} tools=${tools?.length() ?: 0} streaming=$streaming")
+                onUsage(usage)
             }
-            val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
-                val buffer = CharArray(4096)
-                buildString {
-                    while (true) {
-                        request.checkActive()
-                        val count = reader.read(buffer)
-                        if (count < 0) break
-                        if (length + count > MAX_RESPONSE_CHARS) throw invalidResponse()
-                        append(buffer, 0, count)
-                    }
-                }
-            }
-            return try {
-                val response = JSONObject(body)
-                val choice = response.optJSONArray("choices")?.optJSONObject(0) ?: throw invalidResponse()
-                if (onUsage != null) {
-                    val usage = AgentModelUsage.fromResponse(response, (System.nanoTime() - started) / 1_000_000)
-                    AppDiagnostics.currentTrace()?.note("model_usage limit=$maxTokens input=${usage.input} output=${usage.output} " +
-                        "reasoning=${usage.reasoning} cached=${usage.cachedInput} duration_ms=${usage.elapsedMs} " +
-                        "request_bytes=${data.size} tools=${tools?.length() ?: 0}")
-                    onUsage(usage)
-                }
-                if (choice.optString("finish_reason") == "length") {
-                    throw AgentClientException("model_budget", FailureCode.INVALID_RESULT, "The model reached its generation or context limit")
-                }
-                choice.optJSONObject("message") ?: throw invalidResponse()
-            } catch (_: org.json.JSONException) {
-                throw invalidResponse()
-            } catch (_: StackOverflowError) {
-                throw invalidResponse()
-            }
-        } catch (e: IOException) {
-            request.checkActive()
-            throw e
-        } finally {
-            request.close(connection)
-        }
+            if (choice.optString("finish_reason") == "length")
+                throw AgentClientException("model_budget", FailureCode.INVALID_RESULT, "The model reached its generation or context limit")
+            if (choice.optString("finish_reason") == "content_filter")
+                throw AgentClientException("model_response", FailureCode.INVALID_RESULT, "MODEL_CONTENT_FILTER")
+            choice.optJSONObject("message") ?: throw invalidResponse()
+        } catch (_: org.json.JSONException) { throw invalidResponse() }
+        catch (_: StackOverflowError) { throw invalidResponse() }
     }
 
     companion object {

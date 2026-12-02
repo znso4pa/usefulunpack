@@ -9,6 +9,33 @@ import java.io.IOException
 class AgentSessionStoreTest {
     @get:Rule val tmp = TemporaryFolder()
 
+    @Test fun streamSettingsAndPartialTimelineStayLocalAndRoundTrip() {
+        val store=AgentSessionStore(tmp.newFolder())
+        val history=AgentActivityHistory()
+        history.stream(AgentStreamText("request:0",true,"first"))
+        history.stream(AgentStreamText("request:0",true,"first second"))
+        history.stream(AgentStreamText("request:1",false,"partial answer"))
+        history.tool(AgentToolEvent(0,"WORKSPACE_LIST","."))
+        val session=store.save(AgentSession(streaming=true,turns=listOf(AgentExchange("question","",history.snapshot()))))
+        assertEquals(session,store.open(session.id));assertEquals(3,session.turns.single().activity.size)
+        assertEquals("first second",session.turns.single().activity.first().stream?.text)
+        assertTrue(session.turns.single().activity[1].stream?.incomplete==true)
+        assertTrue(session.historyWindow().isEmpty())
+        assertFalse(store.open(store.save(AgentSession()).id).streaming)
+        val changed=session.withModelSettings("https://model.example/v1","model",stream=false)
+        assertFalse(changed.streaming)
+    }
+
+    @Test fun streamModeIsPartOfBatchFingerprintButLegacyFingerprintIsUnchanged() {
+        val file=tmp.newFile().canonicalFile.apply {writeText("source")};val draft=TranslationDraft.open(file,"UTF-8","UTF-8")
+        val session=AgentSession(baseUrl="https://model.example/v1",model="model")
+        val data=org.json.JSONArray(listOf(agentEndpoint(session.baseUrl)?.toExternalForm().orEmpty(),session.model,
+            session.context,session.maxOutputTokens.toString(),draft.profile,draft.outputEncoding)).toString()
+        val expected=java.security.MessageDigest.getInstance("SHA-256").digest(data.toByteArray(Charsets.UTF_8)).joinToString("") {"%02x".format(it.toInt() and 255)}
+        assertEquals(expected,translationBatchSignature(session,draft))
+        assertNotEquals(expected,translationBatchSignature(session.copy(streaming=true),draft))
+    }
+
     @Test fun activityHistoryRestoresChronologyWithoutEnteringModelHistory() {
         val history = AgentActivityHistory()
         history.reasoning("Inspect the local folder")

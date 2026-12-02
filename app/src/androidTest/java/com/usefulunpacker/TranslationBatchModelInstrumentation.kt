@@ -15,12 +15,14 @@ class TranslationBatchModelInstrumentation : Instrumentation() {
     private var contextStory=false
     private var boundedContext=false
     private var invalidScenario=false
+    private var streamingSmoke=false
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         allowed=arguments?.getString("allowConfiguredModel")=="synthetic"
         contextStory=arguments?.getString("scenario")=="context_story" || arguments?.getString("scenario")=="bounded_context"
         boundedContext=arguments?.getString("scenario")=="bounded_context"
-        invalidScenario=arguments?.getString("scenario")?.let {it !in setOf("context_story","bounded_context")} ?: false
+        streamingSmoke=arguments?.getString("scenario")=="streaming_smoke"
+        invalidScenario=arguments?.getString("scenario")?.let {it !in setOf("context_story","bounded_context","streaming_smoke")} ?: false
         start()
     }
     override fun onStart() {
@@ -33,6 +35,7 @@ class TranslationBatchModelInstrumentation : Instrumentation() {
             result.putString("model_acceptance","invalid_scenario")
             finish(Activity.RESULT_CANCELED,result);return
         }
+        if(streamingSmoke) {AgentStreamingAcceptance.run(this);return}
         if(contextStory) {TranslationContextAcceptance.run(this,boundedContext);return}
         var stage="configuration"
         var session:AgentSession?=null

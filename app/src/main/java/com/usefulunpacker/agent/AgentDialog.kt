@@ -26,6 +26,7 @@ import org.json.JSONObject
 private const val PREF_AGENT_BASE_URL = "agent_base_url"
 private const val PREF_AGENT_MODEL = "agent_model"
 private const val PREF_AGENT_OUTPUT_TOKENS = "agent_output_tokens"
+private const val PREF_AGENT_STREAMING = "agent_streaming"
 private const val MAX_PROMPT_CHARS = 4096
 
 private data class AgentDraft(val text: String, val unsavedSession: AgentSession?)
@@ -39,6 +40,7 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
     fun newSession() = AgentSession(
         baseUrl = prefs.getString(PREF_AGENT_BASE_URL, "").orEmpty(),
         model = prefs.getString(PREF_AGENT_MODEL, "").orEmpty(),
+        streaming = prefs.getBoolean(PREF_AGENT_STREAMING, false),
         maxOutputTokens = prefs.getInt(PREF_AGENT_OUTPUT_TOKENS, DEFAULT_AGENT_OUTPUT_TOKENS)
             .takeIf { it in AGENT_OUTPUT_TOKEN_RANGE } ?: DEFAULT_AGENT_OUTPUT_TOKENS,
     )
@@ -384,6 +386,7 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
                 setAnswer(turn.answer)
                 turn.activity.forEach { event ->
                     event.reasoning?.let(::appendReasoning)
+                    event.stream?.let(::updateStream)
                     event.tool?.let(::updateTool)
                     event.usage?.let(::appendUsage)
                 }
@@ -573,7 +576,7 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
             if (session.workspace != chosen.path) {
                 val next = if (session.turns.isEmpty()) session.copy(workspace = chosen.path)
                     else AgentSession(workspace = chosen.path, baseUrl = session.baseUrl, model = session.model,
-                        context = session.context, maxOutputTokens = session.maxOutputTokens, taskMode = session.taskMode)
+                        context = session.context, maxOutputTokens = session.maxOutputTokens, taskMode = session.taskMode, streaming = session.streaming)
                 saveSettings(next, saved = { loadSession(it, clearDraft = false) })
             }
         }
@@ -626,18 +629,18 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
         else showFolderPickerDialog(this, initialDir, onPick = ::checkEngine)
     })
     modelRow.bind(getString(R.string.agent_model_settings), navigation = true, onClick = {
-        showAgentModelSettings(session.baseUrl, session.model, session.maxOutputTokens, credentials) { url, modelName, limit, completed ->
-            val changed = session.baseUrl != url || session.model != modelName || session.maxOutputTokens != limit
+        showAgentModelSettings(session.baseUrl, session.model, session.maxOutputTokens, credentials, session.streaming) { url, modelName, limit, streaming, completed ->
+            val changed = session.baseUrl != url || session.model != modelName || session.maxOutputTokens != limit || session.streaming != streaming
             if (!changed) {
                 completed(null)
             } else {
                 val clearDraft = session.changesModelEndpoint(url)
-                val next = session.withModelSettings(url, modelName, limit)
+                val next = session.withModelSettings(url, modelName, limit, streaming)
                 val reload = next.id != session.id
                 saveSettings(next, saved = {
                     if (reload) loadSession(it, clearDraft)
                     prefs.edit().putString(PREF_AGENT_BASE_URL, url).putString(PREF_AGENT_MODEL, modelName)
-                        .putInt(PREF_AGENT_OUTPUT_TOKENS, limit).apply()
+                        .putInt(PREF_AGENT_OUTPUT_TOKENS, limit).putBoolean(PREF_AGENT_STREAMING, streaming).apply()
                     completed(null)
                 }, failed = completed)
             }
@@ -923,6 +926,17 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
                                     },
                                     deleteFile = { deleteAgentFile(workspace, it) },
                                     maxOutputTokens = running.maxOutputTokens,
+                                    streaming = running.streaming,
+                                    onText = { text ->
+                                        activityHistory.stream(text)
+                                        runFeatureOnUiThread {
+                                            if (isFinishing || isDestroyed || !isOpen() || activeRequest !== request) return@runFeatureOnUiThread
+                                            val follow = !scroll.canScrollVertically(1)
+                                            turn.updateStream(text)
+                                            turn.trimActivity()
+                                            if(follow) followLatest()
+                                        }
+                                    },
                                     mode = running.taskMode,
                                     translation = selectedTurn,
                                     finishOnTranslationProposal=continuous,
@@ -1043,6 +1057,8 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
                                 failure.stage == "session_storage" -> getString(R.string.agent_storage_failed, failure.logId)
                                 failure.stage == "detect_game_engine" -> getString(R.string.agent_engine_failed, failure.logId)
                                 failure.stage == "model_budget" -> getString(R.string.agent_budget_failed, failure.logId)
+                                agentTransportStageLabel(failure.stage) != null -> getString(R.string.agent_transport_failed,
+                                    getString(checkNotNull(agentTransportStageLabel(failure.stage))),failure.detail,failure.logId)
                                 failure.stage == "translation_batch" -> getString(R.string.translation_failed, failure.detail, failure.logId)
                                 else -> getString(R.string.agent_failed, "${failure.code.name} · ${failure.logId}")
                             })

@@ -1,0 +1,167 @@
+{
+  "date": "2026-12-02",
+  "feature": "optional-streaming",
+  "modelRequests": 0,
+  "paidModelUsage": null,
+  "hostRuns": [
+    {
+      "tests": 477,
+      "failures": 1,
+      "cause": "New fingerprint fixture used a noncanonical temporary path; existing SYMLINK protection rejected it."
+    },
+    {
+      "tests": 478,
+      "failures": 0,
+      "lintErrors": 0,
+      "lintWarnings": 299,
+      "followUp": "Changed periodic deadline watcher to fixed delay to avoid cached-process callback bursts."
+    },
+    {
+      "tests": 479,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "lintErrors": 0,
+      "lintWarnings": 298
+    }
+  ],
+  "protocolVectors": {
+    "lineEndingByByteSplit": 15,
+    "secretBoundaryByKind": 36,
+    "toolCommitTerminalPaths": 6,
+    "networkDeadlinePaths": 5,
+    "publishedWireLayout": "pass",
+    "escapedUnicodeAndDepthLimits": "pass"
+  },
+  "suites": [
+    {
+      "suite": "AgentStreamTest",
+      "tests": 13,
+      "cases": [
+        {
+          "name": "toolFragmentsMergeByIndexAndRemainUnexecutedDuringReception",
+          "status": "pass"
+        },
+        {
+          "name": "multilineDataCommentsAndUnknownEventFieldsAreFramedByBlankLines",
+          "status": "pass"
+        },
+        {
+          "name": "unsupportedStreamDoesNotRetryAsJsonOrExecuteTools",
+          "status": "pass"
+        },
+        {
+          "name": "incompleteSecretsAndGenerationLimitStayMarkedPartial",
+          "status": "pass"
+        },
+        {
+          "name": "clientWaitsForProtocolEndBeforeProposalAndPreservesBudgetOnEveryTerminalPath",
+          "status": "pass"
+        },
+        {
+          "name": "escapedSurrogateChunksAreJoinedButMalformedFinalTextAndToolDataAreRejected",
+          "status": "pass"
+        },
+        {
+          "name": "missingDoneOrUnterminatedLastEventKeepsPartialTextAndRejectsReply",
+          "status": "pass"
+        },
+        {
+          "name": "transportStagesIdleHeartbeatAndTotalDeadlinesAreBoundedWithoutRetries",
+          "status": "pass"
+        },
+        {
+          "name": "publishedChatChunkLayoutIsAcceptedWithoutTheFixtureBuilder",
+          "status": "pass"
+        },
+        {
+          "name": "secretSplitAcrossEveryBoundaryAndTextKindsNeverReachesPresentation",
+          "status": "pass"
+        },
+        {
+          "name": "cancellationWhileReadingDoesNotReturnACompleteReply",
+          "status": "pass"
+        },
+        {
+          "name": "invalidSchemaAndResourceLimitsFailClosed",
+          "status": "pass"
+        },
+        {
+          "name": "fragmentedUtf8AndAllSseLineEndingsPreserveTextAndUsage",
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "suite": "AgentSessionStoreTest",
+      "tests": 15,
+      "cases": [
+        {
+          "name": "customNameSurvivesSavingAndBlankRestoresTheOriginalTitle",
+          "status": "pass"
+        },
+        {
+          "name": "streamSettingsAndPartialTimelineStayLocalAndRoundTrip",
+          "status": "pass"
+        },
+        {
+          "name": "legacyTwoFieldExchangeStillLoadsWithEmptyActivity",
+          "status": "pass"
+        },
+        {
+          "name": "oldSessionViewCannotDeleteNewerRevision",
+          "status": "pass"
+        },
+        {
+          "name": "changingModelAddressDoesNotCarryConversationContextOrPermissionsAcross",
+          "status": "pass"
+        },
+        {
+          "name": "beginningTurnPersistsAndReservesTheSessionTogether",
+          "status": "pass"
+        },
+        {
+          "name": "streamModeIsPartOfBatchFingerprintButLegacyFingerprintIsUnchanged",
+          "status": "pass"
+        },
+        {
+          "name": "activityHistoryRestoresChronologyWithoutEnteringModelHistory",
+          "status": "pass"
+        },
+        {
+          "name": "contextWindowOnlyAdvancesWhenAChunkIsCompacted",
+          "status": "pass"
+        },
+        {
+          "name": "catalogKeepsHealthySessionsVisibleAndRefreshesAfterRenameOrDelete",
+          "status": "pass"
+        },
+        {
+          "name": "deletesCompressedSessionAndOnlyItsDiagnosticFiles",
+          "status": "pass"
+        },
+        {
+          "name": "changingOutputBudgetKeepsExistingSessionAndPersistsTheOverride",
+          "status": "pass"
+        },
+        {
+          "name": "sessionCanBeNamedBeforeTheFirstMessage",
+          "status": "pass"
+        },
+        {
+          "name": "taskModeIsSavedPerSessionAndDefaultsToGeneral",
+          "status": "pass"
+        },
+        {
+          "name": "engineQuestionRoutesLocallyOnlyWithUnambiguousNewSessionInputs",
+          "status": "pass"
+        }
+      ]
+    }
+  ],
+  "releaseBuild": "pass",
+  "androidTestCompilation": "pass",
+  "deviceAcceptance": "deferred_by_user",
+  "realProviderAcceptance": "not_run",
+  "safety": "No model/provider calls were made. Host socket endpoints are loopback synthetic peers. Device checks are compiled only, not scored as passed."
+}

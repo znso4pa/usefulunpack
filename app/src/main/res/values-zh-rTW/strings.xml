@@ -1244,4 +1244,16 @@
     <string name="translation_batch_location">第 %1$d–%2$d 行</string>
     <string name="translation_context_enable">有限原文上下文（增加輸入 Token）</string>
     <string name="translation_context_notice">開啟後，會把該檔案開頭與附近原文（含所選範圍外的行）傳送至同一模型作參考，最多 2,304 UTF-8 位元組，過長行可能略過。這會增加每次請求的輸入 Token，並計入累計預算。本批原文由本機準備，減少一次模型讀取請求。穩定的人物與術語要求可寫入對話上下文。接續時不能變更此開關，需建立新任務。</string>
+    <string name="agent_stream_enable">串流接收（需介面支援）</string>
+    <string name="agent_stream_hint">預設關閉。接收時顯示思考與正文，工具參數收齊且驗證通過後才執行。僅存取同一 Base URL。不支援或中斷時不會自動重送；未完成文字保留標記，缺少最終用量按未知/預留處理。手動切換模式再傳送可能再次計費。</string>
+    <string name="agent_response">正文</string>
+    <string name="agent_stream_partial">未完成</string>
+    <string name="agent_stream_truncated">顯示前段</string>
+    <string name="agent_stage_connect">建立連線</string>
+    <string name="agent_stage_send">傳送請求</string>
+    <string name="agent_stage_first_response">等待首個回應</string>
+    <string name="agent_stage_receive">接收回應</string>
+    <string name="agent_stage_deadline">請求總時限</string>
+    <string name="agent_stage_format">回應格式/串流相容性</string>
+    <string name="agent_transport_failed">%1$s失敗：%2$s\n日誌：%3$s</string>
 </resources>

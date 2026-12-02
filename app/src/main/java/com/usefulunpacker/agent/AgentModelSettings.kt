@@ -10,14 +10,26 @@ import android.widget.TextView
 import androidx.core.widget.doAfterTextChanged
 import java.util.concurrent.CancellationException
 
+internal fun agentTransportStageLabel(stage: String): Int? = when(stage) {
+    "model_connect" -> R.string.agent_stage_connect
+    "model_send" -> R.string.agent_stage_send
+    "model_first_response" -> R.string.agent_stage_first_response
+    "model_receive", "model_stream_incomplete" -> R.string.agent_stage_receive
+    "model_deadline" -> R.string.agent_stage_deadline
+    "model_stream_format", "model_response" -> R.string.agent_stage_format
+    else -> null
+}
+
 internal fun MainActivity.showAgentModelSettings(
     baseUrl: String,
     model: String,
     maxOutputTokens: Int,
     credentials: AgentCredentials,
-    save: (String, String, Int, (AppFailure?) -> Unit) -> Unit,
+    streaming: Boolean = false,
+    save: (String, String, Int, Boolean, (AppFailure?) -> Unit) -> Unit,
 ) {
     val body = agentForm()
+    val streamSwitch=UuSwitch(this).apply {isChecked=streaming}
     val urlInput = agentField(R.string.agent_base_url, 1024, baseUrl).apply {
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
     }
@@ -101,6 +113,8 @@ internal fun MainActivity.showAgentModelSettings(
     }, R.dimen.space_md)
     body.addView(tokenInput)
     body.addView(tokenHint)
+    body.addSpaced(UuToggleRow(this).apply {bind(getString(R.string.agent_stream_enable),streamSwitch)},R.dimen.space_md)
+    body.addView(TextView(this).apply {UuMetrics.text(this);setText(R.string.agent_stream_hint)})
     val scroll = UuScrollView(this).apply { addView(body) }
     val dialog = UuDialogBuilder(this).setTitle(R.string.agent_model_settings)
         .setMessage(R.string.agent_key_storage_notice)
@@ -129,6 +143,7 @@ internal fun MainActivity.showAgentModelSettings(
         urlInput.isEnabled = editing
         modelInput.isEnabled = editing
         tokenInput.isEnabled = editing
+        streamSwitch.isEnabled = editing
         keyInput.isEnabled = editing && !readingKey
         reveal.isEnabled = editing && !readingKey
         clearing.isEnabled = editing && !readingKey
@@ -200,6 +215,7 @@ internal fun MainActivity.showAgentModelSettings(
             scroll.smoothScrollTo(0, 0)
             return@onUserIntent
         }
+        val useStream=streamSwitch.isChecked
         val request = AgentRequest()
         connectionTest = request
         reveal.isChecked = false
@@ -214,7 +230,7 @@ internal fun MainActivity.showAgentModelSettings(
                 val secret = typedSecret ?: try { credentials.read(destination).orEmpty() } catch (_: Exception) {
                     throw AgentClientException("credential_read", FailureCode.IO, "Agent API key could not be read")
                 }
-                val elapsed = AgentClient(destination, modelName, secret, request).testConnection()
+                val elapsed = AgentClient(destination, modelName, secret, request).testConnection(useStream)
                 step.success()
                 getString(R.string.agent_connection_success, elapsed)
             } catch (_: CancellationException) {
@@ -231,7 +247,9 @@ internal fun MainActivity.showAgentModelSettings(
                         else -> R.string.agent_connection_provider
                     }
                     getString(R.string.agent_connection_http, http, getString(detail), failure.logId)
-                } else getString(
+                } else if(agentTransportStageLabel(e.stage)!=null) getString(R.string.agent_transport_failed,
+                    getString(checkNotNull(agentTransportStageLabel(e.stage))),e.message.orEmpty(),failure.logId)
+                else getString(
                     if (e.stage == "credential_read") R.string.agent_key_read_failed else R.string.agent_connection_format,
                     failure.logId,
                 )
@@ -280,7 +298,7 @@ internal fun MainActivity.showAgentModelSettings(
         saving = true
         checkControls()
         fun saveModel() {
-            save(url, modelName, limit) { failure ->
+            save(url, modelName, limit, streamSwitch.isChecked) { failure ->
                 if (dialog.window?.decorView?.isAttachedToWindow != true) return@save
                 saving = false
                 checkControls()

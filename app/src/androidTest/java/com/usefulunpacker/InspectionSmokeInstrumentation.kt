@@ -180,6 +180,42 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                     .hideSoftInputFromWindow(checkNotNull(input).windowToken,0)
                 dialog?.dismiss()
             };checks++
+            stage="streaming-timeline"
+            onMain {
+                val card=AgentTurnCard(checkNotNull(activity),"Synthetic stream",{})
+                card.setAnswer("Hello")
+                card.updateStream(AgentStreamText("fixture:0",true,"first"))
+                card.updateStream(AgentStreamText("fixture:0",true,"first second",false))
+                card.updateStream(AgentStreamText("fixture:1",false,"Hello",false))
+                var bodies=0
+                fun count(view:View) {
+                    if(view is TextView && view.text.toString()=="Hello" && view.visibility==View.VISIBLE) bodies++
+                    if(view is ViewGroup) for(i in 0 until view.childCount) count(view.getChildAt(i))
+                }
+                count(card.view);check(bodies==1)
+                val reason=checkNotNull(find(card.view) {it is UuActionRow && it.contentDescription?.toString()?.startsWith(targetContext.getString(R.string.agent_reasoning))==true})
+                reason.performClick()
+                check(find(card.view) {it is TextView && it.text.toString()=="first second" && it.visibility==View.VISIBLE}!=null)
+                card.setAnswer("")
+                card.updateStream(AgentStreamText("fixture:1",false,"Partial"))
+                check(find(card.view) {it is UuActionRow && it.contentDescription?.toString()?.contains(targetContext.getString(R.string.agent_stream_partial))==true}!=null)
+            };checks++
+            stage="streaming-settings"
+            var savedStream=false
+            onMain {
+                checkNotNull(activity).showAgentModelSettings("https://model.example/v1","fixture",4096,
+                    AgentCredentials(root.resolve("unused-credentials")),false) {_,_,_,stream,complete->savedStream=stream;complete(null)}
+                dialog=checkNotNull(activity).rootedDialogs.last().dlg as AlertDialog
+            }
+            var ready=false
+            repeat(60) {if(!ready) {onMain {ready=dialog?.getButton(AlertDialog.BUTTON_POSITIVE)?.isEnabled==true};if(!ready) Thread.sleep(50)}}
+            check(ready)
+            onMain {
+                val option=find(checkNotNull(dialog?.window?.decorView)) {it is UuSwitch && it.contentDescription==targetContext.getString(R.string.agent_stream_enable)} as UuSwitch
+                check(!option.isChecked);option.performClick();check(option.isChecked)
+                checkNotNull(dialog).getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            }
+            check(savedStream);checks++
             check(original.contentEquals(a.resolve("script.txt").readBytes()));checks++
             stage="translation-continuous-offline"
             val continuousSource=a.resolve("continuous.txt").apply {

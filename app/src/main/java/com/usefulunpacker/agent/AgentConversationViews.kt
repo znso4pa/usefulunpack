@@ -42,6 +42,8 @@ internal class AgentTurnCard(private val context: Context, question: String, pri
     }
     private val truncated=line(R.dimen.text_sm,R.color.text_secondary).apply {setText(R.string.translation_batch_activity_limit);isVisible=false}
     private val toolRows = mutableMapOf<Int, AgentActivityEntry>()
+    private val streamRows = linkedMapOf<String, Pair<AgentStreamText,AgentActivityEntry>>()
+    private var finalAnswer=""
     private val timeline = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private val usageRows = mutableListOf<String>()
     private var expanded = false
@@ -79,8 +81,32 @@ internal class AgentTurnCard(private val context: Context, question: String, pri
     }
 
     fun setAnswer(value: String): View = answer.apply {
+        finalAnswer=value
         text = value
-        visibility = if (value.isEmpty()) View.GONE else View.VISIBLE
+        refreshStreamAnswer()
+    }
+
+    fun updateStream(value: AgentStreamText) {
+        val entry=streamRows[value.id]?.second ?: AgentActivityEntry(context,
+            if(value.reasoning) R.color.agent_reasoning_accent else R.color.text_primary,
+            initiallyExpanded=!value.reasoning,largeText=!value.reasoning).also { timeline.addSpaced(it.view,R.dimen.space_xs) }
+        streamRows[value.id]=value to entry
+        val title=context.getString(if(value.reasoning) R.string.agent_reasoning else R.string.agent_response)
+        val notes=listOfNotNull(if(value.incomplete) context.getString(R.string.agent_stream_partial) else null,
+            if(value.truncated) context.getString(R.string.agent_stream_truncated) else null)
+        entry.render((listOf(title)+notes).joinToString(" · "),value.text)
+        refreshStreamAnswer()
+    }
+
+    private fun refreshStreamAnswer() {
+        // A completed final reply is shown once. Keep earlier commentary in its original place.
+        val bodies=streamRows.values.filter {!it.first.reasoning}
+        val lastScope=bodies.lastOrNull()?.first?.id?.substringBefore(':')
+        val finalParts=bodies.filter {it.first.id.substringBefore(':')==lastScope}
+        val preview=finalParts.joinToString("") {it.first.text}
+        val identical=finalAnswer.isNotEmpty() && preview==finalAnswer && finalParts.all {!it.first.incomplete}
+        answer.visibility=if(finalAnswer.isEmpty() || identical) View.GONE else View.VISIBLE
+        finalParts.forEach { (value,entry) -> entry.view.isVisible=!(finalAnswer.isNotEmpty() && value.truncated && finalAnswer.startsWith(preview)) }
     }
 
     fun appendReasoning(value: String) {
@@ -129,6 +155,7 @@ internal class AgentTurnCard(private val context: Context, question: String, pri
     fun trimActivity() {
         while(timeline.childCount>96) {timeline.removeViewAt(0);truncated.isVisible=true}
         toolRows.entries.removeAll {it.value.view.parent==null}
+        streamRows.entries.removeAll {it.value.second.view.parent==null}
     }
     private fun refreshDetails() {
         if (usageRows.isEmpty()) return
@@ -142,17 +169,18 @@ internal class AgentTurnCard(private val context: Context, question: String, pri
     }
 }
 
-private class AgentActivityEntry(private val context: Context, private val accent: Int) {
+private class AgentActivityEntry(private val context: Context, private val accent: Int,
+    initiallyExpanded: Boolean = false, largeText: Boolean = false) {
     private val header = UuActionRow(context)
     private val body = TextView(context).apply {
-        setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.text_sm))
-        setTextColor(context.getColor(R.color.text_secondary))
+        setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, resources.getDimension(if(largeText) R.dimen.text_lg else R.dimen.text_sm))
+        setTextColor(context.getColor(if(largeText) R.color.text_primary else R.color.text_secondary))
         setTextIsSelectable(true)
         val inset = context.dp(16)
         setPadding(inset, 0, inset, context.dp(12))
         visibility = View.GONE
     }
-    private var expanded = false
+    private var expanded = initiallyExpanded
 
     val view = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL

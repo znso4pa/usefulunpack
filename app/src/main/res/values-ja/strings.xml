@@ -1244,4 +1244,16 @@
     <string name="translation_batch_location">%1$d–%2$d 行目</string>
     <string name="translation_context_enable">限定原文コンテキスト（入力 Token 増加）</string>
     <string name="translation_context_notice">有効にすると、選択範囲外を含む、このファイルの冒頭と前後の原文を同じモデルへ参考として送ります（UTF-8 で最大 2,304 バイト、長い行は省略）。各リクエストの入力 Token が増え、累計予算に含まれます。対象行は端末側で準備し、読み取りだけのモデル要求を省きます。人物や用語の指定は会話コンテキストに記入できます。再開時は変更できず、新規タスクが必要です。</string>
+    <string name="agent_stream_enable">ストリーム受信（接続先の対応が必要）</string>
+    <string name="agent_stream_hint">既定は無効です。思考と本文を受信しながら表示し、引数をすべて受信・検証してからツールを実行します。同じ Base URL のみを使用します。未対応・中断時に自動再送しません。未完の表示を残し、最終使用量がなければ不明/予約として扱います。設定を変えて再送すると再度課金される場合があります。</string>
+    <string name="agent_response">本文</string>
+    <string name="agent_stream_partial">未完了</string>
+    <string name="agent_stream_truncated">表示を省略</string>
+    <string name="agent_stage_connect">接続</string>
+    <string name="agent_stage_send">リクエスト送信</string>
+    <string name="agent_stage_first_response">最初の応答待ち</string>
+    <string name="agent_stage_receive">応答受信</string>
+    <string name="agent_stage_deadline">リクエスト全体の制限時間</string>
+    <string name="agent_stage_format">応答形式/ストリーム互換性</string>
+    <string name="agent_transport_failed">%1$sで失敗：%2$s\nログ：%3$s</string>
 </resources>

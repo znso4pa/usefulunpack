@@ -1252,4 +1252,16 @@
     <string name="translation_batch_location">Rows %1$d–%2$d</string>
     <string name="translation_context_enable">Bounded source context (extra input tokens)</string>
     <string name="translation_context_notice">When enabled, opening and nearby original rows from this file, including rows outside the selected range, are sent to the same model as reference (up to 2,304 UTF-8 bytes; long rows may be omitted). This adds input tokens to each request and counts toward your budget. Selected rows are prepared locally to avoid a separate model read request. You can put stable character and term notes in the session context. This option stays fixed when resuming; start a new task to change it.</string>
+    <string name="agent_stream_enable">Stream responses (endpoint support required)</string>
+    <string name="agent_stream_hint">Off by default. Show reasoning and text as they arrive; tools run only after complete, validated arguments. Uses the same Base URL. Unsupported or interrupted streams are not retried automatically. Partial text stays marked; missing final usage remains unknown/reserved. Switching modes and resending may be billed again.</string>
+    <string name="agent_response">Response</string>
+    <string name="agent_stream_partial">Incomplete</string>
+    <string name="agent_stream_truncated">Preview truncated</string>
+    <string name="agent_stage_connect">Connecting</string>
+    <string name="agent_stage_send">Sending request</string>
+    <string name="agent_stage_first_response">Waiting for first response</string>
+    <string name="agent_stage_receive">Receiving response</string>
+    <string name="agent_stage_deadline">Total request deadline</string>
+    <string name="agent_stage_format">Response format / streaming compatibility</string>
+    <string name="agent_transport_failed">%1$s failed: %2$s\nLog: %3$s</string>
 </resources>

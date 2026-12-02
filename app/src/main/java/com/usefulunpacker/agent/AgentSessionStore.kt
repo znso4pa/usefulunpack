@@ -55,6 +55,7 @@ internal data class AgentSession(
     val maxOutputTokens: Int = DEFAULT_AGENT_OUTPUT_TOKENS,
     val taskMode: AgentTaskMode = AgentTaskMode.GENERAL,
     val translation: Boolean = false,
+    val streaming: Boolean = false,
 ) {
     val title: String get() = customName ?: turns.firstOrNull()?.question?.lineSequence()?.firstOrNull().orEmpty().take(70)
     val feature: String get() = "agent_session_$id"
@@ -79,18 +80,18 @@ internal data class AgentSession(
         return previousEndpoint != agentEndpoint(url)?.toExternalForm()
     }
 
-    fun withModelSettings(url: String, modelName: String, outputTokens: Int = maxOutputTokens): AgentSession {
+    fun withModelSettings(url: String, modelName: String, outputTokens: Int = maxOutputTokens, stream: Boolean = streaming): AgentSession {
         require(outputTokens in AGENT_OUTPUT_TOKEN_RANGE)
-        if (baseUrl == url && model == modelName) return copy(maxOutputTokens = outputTokens)
+        if (baseUrl == url && model == modelName) return copy(maxOutputTokens = outputTokens, streaming = stream)
         if (changesModelEndpoint(url)) {
-            return AgentSession(baseUrl = url, model = modelName, maxOutputTokens = outputTokens,
+            return AgentSession(baseUrl = url, model = modelName, maxOutputTokens = outputTokens, streaming = stream,
                 translation = translation, workspace = workspace.takeIf { translation }, taskMode = if (translation) AgentTaskMode.LOCALIZATION else AgentTaskMode.GENERAL)
         }
         if (turns.isNotEmpty()) {
             return AgentSession(workspace = workspace, context = context, baseUrl = url, model = modelName,
-                maxOutputTokens = outputTokens, taskMode = taskMode, translation = translation)
+                maxOutputTokens = outputTokens, taskMode = taskMode, translation = translation, streaming = stream)
         }
-        return copy(baseUrl = url, model = modelName, maxOutputTokens = outputTokens)
+        return copy(baseUrl = url, model = modelName, maxOutputTokens = outputTokens, streaming = stream)
     }
 }
 
@@ -153,6 +154,7 @@ internal class AgentSessionStore(private val directory: File) {
             .put("b", saved.maxOutputTokens.takeUnless { it == DEFAULT_AGENT_OUTPUT_TOKENS })
             .put("j", saved.taskMode.name.takeUnless { saved.taskMode == AgentTaskMode.GENERAL })
             .put("x", saved.translation.takeIf { it })
+            .put("s", saved.streaming.takeIf { it })
             .toString().toByteArray(Charsets.UTF_8)
         if (data.size > SESSION_LIMIT) throw IOException("Agent session exceeds the storage limit")
         if (!directory.isDirectory && !directory.mkdirs()) throw IOException("Cannot create Agent session directory")
@@ -249,6 +251,7 @@ internal class AgentSessionStore(private val directory: File) {
                 .takeIf { it in AGENT_OUTPUT_TOKEN_RANGE } ?: DEFAULT_AGENT_OUTPUT_TOKENS,
             taskMode = AgentTaskMode.entries.firstOrNull { it.name == data.optString("j") } ?: AgentTaskMode.GENERAL,
             translation = data.optBoolean("x", false),
+            streaming = data.opt("s") as? Boolean ?: false,
         )
     }
 

@@ -455,6 +455,9 @@
         <item>翻訳チェック\nテキストのプレビューから翻訳チェックを開き、原文と訳文を選択します。標準では厳密な文字コードのみ確認します。BOM・改行・文字コードの変更だけでは問題としません。Python のフィールドや POSIX printf の規則は、構文と行対応が確かな場合のみ有効にしてください。未対応の構文は行ごと省略します。ファイルは変更せず、翻訳品質やエンジン互換性の判定は行いません。</item>
         <item>フォルダー比較と UU チェック\nフォルダーを長押し → 別のフォルダーと比較。開いているタブからも選べます。実際のバイトを読み取り専用で比較し、追加・削除・変更を表示します。不明な結果は未完了とします。テキストを選ぶと同じウィンドウで行差分や翻訳チェックへ進めます。UU/UUT：uu dircmp a b -j、uu check a.txt b.txt --profile named -j。終了値 0 は問題なし、1 は差分・要確認、2 は未完了・エラー。スクリプトでは || や uu run -k で差分を処理できます。</item>
         <item>Agent 翻訳ワークスペース\nテキストプレビューから起動し、出力文字コードと物理行ごとのプレーンテキストを確認します。開始行と 1–8 行の範囲を指定すると AI が右側の下書きに訳文を入力します。説明やツール履歴は会話に表示。取り消し、行の復元、プレビューに対応し、第 3 段階の権限でコピーを確認保存できます。下書きは会話と再開され、会話削除時に消去します。 ローカル検査はモデルを呼ばず、項目から該当行に戻れます。未処理、AI 下書き、確認待ち、確認済みを記録し、編集で確認を解除、取り消しで文字と状態を復元します。書式構文は明示的に選択してください。 翻訳メニューの連続バッチで行範囲、試行回数、Token 予算を設定できます。一時停止・再開とタスク一覧の結果表示に対応。既存の下書きと確認済み行を除外し、失敗を自動再試行せず、ファイルのコピーも自動保存しません。 翻訳メニューで確認待ち・未処理の行へ移動できます。行メニューで現在の一行を確認して次へ進めます。保存・読み込み中は表を一時的に読み取り専用にします。</item>
+        <item>プロジェクト用語・人物カード\n翻訳作業台のメニューから開きます。明示的に有効化した確認済みルールのうち、選択原文に完全一致する項目だけを添付。各バッチ最大 1,536 UTF-8 バイトで入力トークンが増えます。ファイルの自動書き換えなし。保存済みルールは手動で読み込みます。</item>
+        <item>確認済み訳文メモリ\n作業台メニューから、ユーザー確認済み行を明示的に収集。選択原文の完全一致をプレビューして1行ずつ適用。異なる訳を分離し、古い行を上書きしません。適用後は未確認で、取り消し可能。モデル呼び出しなし。フォルダーのメモリは会話とは独立しており、パネルで消去できます。</item>
+        <item>プロジェクト翻訳納品チェック\nフォルダー長押し → フォルダー比較から起動。宣言済み拡張子の相対パス完全一致で読み取り専用検査。エンジン解析・品質判定はしません。欠落・余分・未対応・上限到達は未完了。本文なしの件数とハッシュをローカル JSON に手動出力。UU/UUT のプロジェクトオプションは uu help を参照。MCP: LOCALIZATION_CHECK の scope=project。</item>
     </string-array>
 
 
@@ -1283,4 +1286,20 @@
     <string name="translation_memory_row">%1$d 行目 · 保存済み訳を表示</string>
     <string name="translation_memory_apply">下書き行に適用</string>
     <string name="translation_memory_apply_notice">原文と保存済み訳を確認し、この下書き行を置き換えますか？適用後は未確認となり、表で元に戻せます。</string>
+    <string name="localization_project_title">プロジェクト翻訳納品チェック</string>
+    <string name="localization_project_notice">相対パスの完全一致で読み取り専用比較。対象：txt、ks、rpy、csv、tsv、json、po。物理行のみで、エンジン解析や翻訳品質判定はしません。named/printf は構文確認後のみ選択。欠落・未対応・上限到達は未完了。各側最大 200 文書、合計 64 MiB 読み取り、15 秒。レポートは検査時点のスナップショットです。 レポートは訳文フォルダーの親に出力。入れ子のツリーは選択できません。</string>
+    <string name="localization_project_source_encoding">原文エンコーディング</string>
+    <string name="localization_project_translation_encoding">訳文エンコーディング</string>
+    <string name="localization_project_target_encoding">納品エンコーディング</string>
+    <string name="localization_project_profile">確認済みプレースホルダー構文</string>
+    <string name="localization_project_export">レポートを書き出す</string>
+    <string name="localization_project_exported">選択した訳文フォルダーの親フォルダーにレポートを保存しました。</string>
+    <string name="localization_project_summary">%1$s · 記録 %2$d · 対象外リソース %3$d</string>
+    <string name="localization_project_clean">選択範囲に問題なし</string>
+    <string name="localization_project_missing">訳文ファイルがありません</string>
+    <string name="localization_project_extra">原文に対応しない訳文ファイル</string>
+    <string name="localization_project_not_covered">対象外・未検査</string>
+    <string name="localization_project_incomplete">未完了</string>
+    <string name="localization_project_scope">検査対象と制限</string>
+    <string name="localization_project_scope_short">対訳テキストの読み取り専用検査</string>
 </resources>

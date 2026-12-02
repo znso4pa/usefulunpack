@@ -1,0 +1,188 @@
+{
+  "date": "2026-12-02",
+  "scope": "project_translation_foundation",
+  "paidModelRequests": 0,
+  "deviceExecuted": false,
+  "modelAlias": "dsv4.1f",
+  "runs": [
+    {
+      "id": "rules-initial",
+      "tests": 486,
+      "failures": 1,
+      "reason": "incorrect substring overlap elimination"
+    },
+    {
+      "id": "rules-fixed",
+      "tests": 486,
+      "failures": 0,
+      "lintErrors": 0,
+      "lintWarnings": 298
+    },
+    {
+      "id": "memory-initial",
+      "tests": 493,
+      "failures": 0,
+      "lintErrors": 0,
+      "lintWarnings": 299,
+      "reason": "new English count label triggered PluralsCandidate"
+    },
+    {
+      "id": "memory-lint-fixed",
+      "lintErrors": 0,
+      "lintWarnings": 298
+    },
+    {
+      "id": "project-initial",
+      "tests": 499,
+      "failures": 26,
+      "reason": "overly strict canonical path precondition and missing flag help"
+    },
+    {
+      "id": "project-fixed",
+      "tests": 499,
+      "failures": 0,
+      "deviceApkCompiled": true
+    },
+    {
+      "id": "low-load-ui",
+      "tests": 499,
+      "failures": 0,
+      "elapsedSeconds": 223,
+      "deviceApkCompiled": true,
+      "parameters": {
+        "workers": 1,
+        "activeProcessorHint": 1,
+        "heapMiB": 768,
+        "metaspaceMiB": 480,
+        "nice": 19
+      }
+    },
+    {
+      "id": "delivery-fixed",
+      "tests": 500,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "lintErrors": 0,
+      "lintWarnings": 302,
+      "reason": "new help CLI examples triggered four typography warnings",
+      "elapsedSeconds": 236,
+      "deviceApkCompiled": true
+    },
+    {
+      "id": "resources-final",
+      "lintErrors": 0,
+      "lintWarnings": 298,
+      "elapsedSeconds": 170,
+      "releaseAssembled": true,
+      "deviceApkCompiled": true,
+      "releaseSignatureVerified": true,
+      "releaseSha256": "6a5521680ed37a90de86fd856bd55dd41bec73b54340d159ddc2d9245367ba54"
+    }
+  ],
+  "matrices": {
+    "term_word_boundary": {
+      "test": "TranslationRulesTest.exactBoundaryMatrixAndNoImplicitCaseFolding",
+      "positive": [
+        "Ann",
+        "Ann.",
+        "(Ann)",
+        "Ann さん",
+        " Ann ",
+        "Ann-chan"
+      ],
+      "negative": [
+        "Anne",
+        "JoAnn",
+        "ANN",
+        "ann",
+        "Ann2",
+        "Ann_"
+      ],
+      "cjkPositive": [
+        "日向",
+        "日向さん",
+        "小日向"
+      ]
+    },
+    "rules_validation": {
+      "test": "TranslationRulesTest.rejectsInvalidUserRulesInsteadOfSilentlyDroppingThem",
+      "rejected": [
+        "empty",
+        "whitespace",
+        "physical newline",
+        "NUL",
+        "unpaired surrogate",
+        "duplicate source term",
+        "33 character cards",
+        "nonboolean enable"
+      ]
+    },
+    "memory_exactness": {
+      "test": "TranslationMemoryTest.exactMatchMatrixDoesNotNormalizePunctuationCaseOrSpacing",
+      "matched": "Hello",
+      "notMatched": [
+        "hello",
+        "HELLO",
+        "Hello ",
+        " Hello",
+        "Hello!",
+        "Hello world",
+        "Ｈｅｌｌｏ"
+      ]
+    },
+    "memory_validation": {
+      "test": "TranslationMemoryTest.rejectsOversizeAndPoisonedPairsInsteadOfSilentlyTruncating",
+      "rejected": [
+        "empty source",
+        "whitespace source",
+        "LF source",
+        "CR source",
+        "NUL source",
+        "unpaired surrogate",
+        "4001 pairs",
+        "9 variants",
+        "duplicate pair"
+      ]
+    },
+    "project_paths": {
+      "test": "LocalizationProjectTest",
+      "cases": [
+        "known independent abc SHA256",
+        "missing source peer",
+        "extra target peer",
+        "outside-scope binary assets",
+        "no text candidates",
+        "placeholder mismatch",
+        "unequal rows",
+        "invalid encoding",
+        "symbolic file",
+        "symbolic root",
+        "byte budget",
+        "time budget",
+        "file budget",
+        "cancellation",
+        "CLI project scope",
+        "MCP project scope",
+        "read-only Agent permission",
+        "general mode excludes tool",
+        "UUT flag validation",
+        "outside workspace rejection",
+        "unknown scope rejection",
+        "nested roots rejection",
+        "sibling report does not pollute repeat scan"
+      ]
+    }
+  },
+  "notes": [
+    "Vector cases are not additional JUnit method totals.",
+    "Final delivery run is appended after completion; prior failures are retained.",
+    "No endpoints, keys, device/session identifiers, real user paths or document payloads are published."
+  ],
+  "staticInvariants": {
+    "additionalToolNames": 0,
+    "memoryAddedPromptBytes": 0,
+    "rulesReferenceCapUtf8Bytes": 1536,
+    "networkPermissionsAdded": 0
+  }
+}

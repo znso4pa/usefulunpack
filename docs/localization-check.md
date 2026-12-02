@@ -104,3 +104,7 @@ UU_LOCALIZATION_ORACLE=/tmp/uu-localization-oracle.json ./gradlew :app:testDebug
 `--check-printf` 需要 Clang，独立验证 16 组格式/参数类型（32 次编译）。不加该参数时只需 Python 标准库。
 没有 Oracle 文件时只跳过独立 Python 对照测试，常规算法、只读、边界和沙箱测试继续执行。
 真机验收仍应包含 Tab 切换、旋转、关闭检查、超长路径和小横屏配置页滚动。
+
+## 项目交付范围
+
+目录对比的设置页新增「项目汉化交付检查」，选择两棵目录后按精确相对路径检查声明的文本后缀。`uu check source translation --project -j` 与 `LOCALIZATION_CHECK` 的 `scope: "project"` 使用相同算法，仍需按实际格式选择编码与物理行占位符规则。缺失/额外、未覆盖、读中变化与预算耗尽明确保留；报告仅含相对路径、状态、覆盖计数与当时 SHA-256，用户点击后才导出本地 JSON。不是引擎启动测试或语言质量评分。[完整范围、预算与使用入口](agent-translation.md#项目汉化交付检查)。

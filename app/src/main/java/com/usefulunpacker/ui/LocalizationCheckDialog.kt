@@ -13,9 +13,10 @@ import java.io.File
 import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicBoolean
 
-internal fun showLocalizationCheck(activity: AppCompatActivity, source: File, translation: File? = null) {
+internal fun showLocalizationCheck(activity: AppCompatActivity, source: File, translation: File? = null, sourceEncoding: String = "auto", translationEncoding: String = "auto",
+    targetEncoding: String = "translation", profile: String = "encoding") {
     val scope = AppDiagnostics.enterIntent("localization_check", newChain = true)
-    try { LocalizationCheckDialog(activity, source, translation).show() }
+    try { LocalizationCheckDialog(activity, source, translation,sourceEncoding,translationEncoding,targetEncoding,profile).show() }
     catch (e: Exception) {
         scope.trace.fail(FailureCode.UNEXPECTED, "Cannot open localization check (${e.javaClass.simpleName})")
         UuNotice.failure(activity, activity.getString(R.string.localization_failed), Toast.LENGTH_LONG).show()
@@ -23,13 +24,14 @@ internal fun showLocalizationCheck(activity: AppCompatActivity, source: File, tr
 }
 
 /** One tab-owned sheet switches between setup and a bounded finding list. Files are never changed. */
-private class LocalizationCheckDialog(private val activity: AppCompatActivity, source: File, translation: File?) {
+private class LocalizationCheckDialog(private val activity: AppCompatActivity, source: File, translation: File?, initialSourceEncoding: String, initialTranslationEncoding: String,
+    initialTargetEncoding: String, initialProfile: String) {
     private var original = source
     private var translated: File? = translation
-    private var sourceEncoding = "auto"
-    private var translationEncoding = "auto"
-    private var targetEncoding = "translation"
-    private var profile = "encoding"
+    private var sourceEncoding = initialSourceEncoding
+    private var translationEncoding = initialTranslationEncoding
+    private var targetEncoding = initialTargetEncoding
+    private var profile = initialProfile
     private var running = false
     private var closed = false
     private var cancellation = AtomicBoolean()

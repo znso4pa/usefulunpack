@@ -477,6 +477,9 @@
         <item>Localization check\nOpen a text preview and choose Localization check. Select source and translation files. Default: strict encoding only; BOM/newline/encoding changes are not errors. Enable Python format-field or POSIX printf rules only for known grammar and matching physical lines. Unknown grammar skips the line. Results show coverage and read-only excerpts; files are never changed. This does not grade translation quality or guarantee engine compatibility.</item>
         <item>Directory comparison and UU checks\nLong-press a folder → Compare with another directory. Choose another open tab or browse for a directory. Read-only byte comparison reports added, removed, modified and type changes; skipped/unreadable or changing files remain incomplete. Click a text entry for in-window line differences or Localization check. UU/UUT: uu dircmp a b -j; uu check a.txt b.txt --profile named -j. Exit 0 = no findings, 1 = differences/review, 2 = incomplete/error; use || or uu run -k when a script must handle differences.</item>
         <item>Agent translation workbench\nText preview → Agent translation workbench. Choose output encoding, confirm plain-text rows, then set the start line and a batch of 1–8 rows. AI fills only the right-hand draft; chat keeps explanations and tool activity. Undo, restore a row and preview before saving a copy. Saving requires the third permission level. Drafts resume with their sessions; deleting a session deletes its draft. Local Check lists issues and jumps to their rows without calling a model. Rows track unprocessed, AI draft and user-confirmed states; editing clears confirmation, and undo restores it. Placeholder grammar checks require explicit selection. Continuous batches in the translation menu support a row range, attempt and Token budgets, pause/resume and Task Center receipts. Existing drafts and manual confirmations are skipped; failures do not retry automatically. No file is saved without your action. Use the translation menu to locate rows awaiting review or unprocessed rows. The row menu can confirm one row and move to the next. Saving and loading temporarily make the table read-only.</item>
+        <item>Project terms and characters\nWorkbench menu → Project terms and characters. User-confirmed preferred terms and character facts attach only when enabled and exactly matched in selected source rows. At most 1,536 UTF-8 bytes per batch; tokens may increase. Hints do not rewrite files. Project rules are saved and loaded by your choice.</item>
+        <item>Confirmed translation memory\nWorkbench menu → Confirmed translation memory. Explicitly collect human-confirmed rows, then preview exact matches for selected rows and apply individually. Variants stay separate; stale rows cannot be overwritten. Results remain unconfirmed and support undo. No model calls. Per-directory memory is independent of sessions; clear it in this panel.</item>
+        <item>Project localization delivery check\nFolder comparison → Project localization check. Read-only exact relative-path pairing for declared text suffixes; no engine or quality verdict. Missing/extra files, unknown encoding/grammar and limits remain incomplete. Export a local JSON snapshot with counts and hashes, no body text. UU/UUT project options: see uu help. MCP: LOCALIZATION_CHECK with scope=project.</item>
     </string-array>
 
 
@@ -1291,4 +1294,20 @@
     <string name="translation_memory_row">Line %1$d · view saved translation</string>
     <string name="translation_memory_apply">Apply to draft row</string>
     <string name="translation_memory_apply_notice">Replace this draft row after reviewing the source and saved translation? The result remains unconfirmed and can be undone in the table.</string>
+    <string name="localization_project_title">Project localization check</string>
+    <string name="localization_project_notice">Read-only pairing by exact relative path. Scope: txt, ks, rpy, csv, tsv, json, po; physical lines only, no engine parsing or language-quality verdict. Select named/printf only for confirmed grammar. Missing files, unsupported text and limits remain incomplete. Up to 200 text files per tree, 64 MiB reads, 15 seconds. Reports are snapshots. Reports export to the parent directory of the translation tree. Nested trees are rejected.</string>
+    <string name="localization_project_source_encoding">Source encoding</string>
+    <string name="localization_project_translation_encoding">Translation encoding</string>
+    <string name="localization_project_target_encoding">Delivery encoding</string>
+    <string name="localization_project_profile">Confirmed placeholder grammar</string>
+    <string name="localization_project_export">Export report</string>
+    <string name="localization_project_exported">Report saved in the parent of the selected translation directory.</string>
+    <string name="localization_project_summary">%1$s · Records: %2$d · Out-of-scope assets: %3$d</string>
+    <string name="localization_project_clean">No findings in selected scope</string>
+    <string name="localization_project_missing">Missing translation file</string>
+    <string name="localization_project_extra">Extra translation file</string>
+    <string name="localization_project_not_covered">Not covered</string>
+    <string name="localization_project_incomplete">Incomplete</string>
+    <string name="localization_project_scope">Check scope and limits</string>
+    <string name="localization_project_scope_short">Read-only text pairing · view details</string>
 </resources>

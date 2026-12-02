@@ -216,6 +216,54 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                 checkNotNull(dialog).getButton(AlertDialog.BUTTON_POSITIVE).performClick()
             }
             check(savedStream);checks++
+            stage="project-rules-ui"
+            val ruleFile=root.resolve("rules-source.txt").apply {writeText("radio")}
+            val ruleDraft=TranslationDraft.open(ruleFile,"UTF-8","UTF-8")
+            onMain {
+                checkNotNull(activity).showTranslationRules(ruleDraft,{true},{})
+                dialog=checkNotNull(activity).rootedDialogs.last().dlg as AlertDialog
+                val panel=checkNotNull(dialog?.window?.decorView)
+                (find(panel) {it is UuSwitch} as UuSwitch).performClick()
+                checkNotNull(find(panel) {it is UuActionRow && it.contentDescription?.toString()?.contains(targetContext.getString(R.string.translation_term_add))==true}).performClick()
+                val editor=checkNotNull(activity).rootedDialogs.last().dlg as AlertDialog
+                val content=checkNotNull(editor.window?.decorView)
+                (find(content) {it is UuTextField && it.hint==targetContext.getString(R.string.translation_term_source)} as UuTextField).setText("radio")
+                (find(content) {it is UuTextField && it.hint==targetContext.getString(R.string.translation_term_target)} as UuTextField).setText("无线电")
+                editor.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+                checkNotNull(dialog).getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+                check(ruleDraft.rules.enabled && ruleDraft.rules.terms.single().target=="无线电")
+            };checks++
+            stage="translation-memory-ui"
+            onMain {
+                checkNotNull(activity).showTranslationMemory(ruleDraft,0 to 1,{true},{})
+                dialog=checkNotNull(activity).rootedDialogs.last().dlg as AlertDialog
+            }
+            var memoryReady=false
+            repeat(80) {if(!memoryReady) {
+                onMain {memoryReady=find(checkNotNull(dialog?.window?.decorView)) {it is UuButton && it.text==targetContext.getString(R.string.translation_memory_collect) && it.isEnabled}!=null}
+                if(!memoryReady) Thread.sleep(50)
+            }}
+            check(memoryReady)
+            onMain {dialog?.dismiss()};checks++
+            stage="localization-project-ui"
+            val projectA=root.resolve("project-a").apply {mkdir();resolve("text.txt").writeText("abc")}
+            val projectB=root.resolve("project-b").apply {mkdir();resolve("text.txt").writeText("abc")}
+            onMain {
+                showLocalizationProject(checkNotNull(activity),projectA,projectB)
+                dialog=checkNotNull(activity).rootedDialogs.last().dlg as AlertDialog
+                checkNotNull(dialog).getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            }
+            var projectReady=false
+            repeat(80) {if(!projectReady) {
+                onMain {projectReady=dialog?.getButton(AlertDialog.BUTTON_NEUTRAL)?.isEnabled==true}
+                if(!projectReady) Thread.sleep(50)
+            }}
+            check(projectReady)
+            onMain {checkNotNull(dialog).getButton(AlertDialog.BUTTON_NEUTRAL).performClick()}
+            var exported=false
+            repeat(80) {if(!exported) {exported=root.resolve("localization-report.json").isFile;if(!exported) Thread.sleep(50)}}
+            check(exported && JSONObject(root.resolve("localization-report.json").readText()).getString("status")=="NO_FINDINGS")
+            onMain {dialog?.dismiss()};checks++
             check(original.contentEquals(a.resolve("script.txt").readBytes()));checks++
             stage="translation-continuous-offline"
             val continuousSource=a.resolve("continuous.txt").apply {

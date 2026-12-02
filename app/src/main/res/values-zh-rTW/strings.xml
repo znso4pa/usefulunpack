@@ -462,6 +462,9 @@
         <item>漢化檢查\n開啟文字預覽 → 漢化檢查，選擇原文和譯文。預設僅嚴格編碼，BOM、換行和編碼變化本身不算問題。僅在確認語法且逐行對應時啟用 Python 格式欄位或 POSIX printf 規則；未知語法跳過整行。結果顯示覆蓋範圍和唯讀文字片段，不會修改檔案，不評價翻譯品質，也不保證引擎相容。</item>
         <item>目錄比對與 UU 檢查\n長按資料夾 → 與另一個目錄比對，可選既有 Tab 目錄或瀏覽選擇。唯讀比較實際位元組，列出新增、刪除、修改及類型變化；略過、無法讀取或變化中的檔案標為未完成。點選文字可在本視窗看逐行增刪，也可進入漢化檢查。UU/UUT：uu dircmp a b -j；uu check a.txt b.txt --profile named -j。結束碼 0 為無發現，1 為差異或待確認，2 為未完成或錯誤；指令碼需處理差異時可使用 || 或 uu run -k。</item>
         <item>Agent 翻譯工作台\n文字預覽 → Agent 翻譯工作台，選擇輸出編碼並確認逐行純文字。指定起始行與 1–8 行批次，AI 僅填寫右側草稿，說明與工具活動留在對話區。支援復原、單行還原和預覽；第三級權限確認後儲存副本。草稿隨對話還原，刪除對話也刪除草稿。 本機檢查不請求模型，點選問題可定位至行。逐行區分未處理、AI 草稿、待確認及人工確認；修改會取消確認，復原同時恢復文字與狀態。預留位置語法需手動選擇。 翻譯選單的連續批次可設定範圍、嘗試次數和 Token 預算，支援暫停續接及任務中心回執。略過已有草稿和人工確認，失敗不自動重試，不會自動儲存檔案副本。 翻譯選單可定位下一筆待確認或未處理行，行選單可確認本行並跳至下一筆；儲存和載入期間表格暫時唯讀。</item>
+        <item>專案術語與人物卡\n翻譯工作台更多選單進入。只附帶使用者啟用、且在選取原文精確命中的術語和確認人物事實；每批最多 1,536 UTF-8 位元組，會增加輸入 Token。提示不會自動改寫檔案。目錄專案規則由使用者手動儲存與載入。</item>
+        <item>確認譯文記憶\n翻譯工作台更多選單進入。點擊收錄時只儲存人工確認行；精確搜尋選取原文，預覽後逐行套用。不同譯法分別保留，過期行不覆寫；套用後待確認，可復原。不請求模型。專案庫獨立於會話，需要時在面板清空。</item>
+        <item>專案漢化交付檢查\n資料夾長按 → 目錄對比 → 專案漢化交付檢查。僅對宣告的文字副檔名按精確相對路徑唯讀配對，不解析引擎或評價翻譯品質。缺失/額外、未知編碼語法及超限均保留為未完成。可手動匯出本機 JSON 快照，含計數和雜湊、不含正文。UU/UUT 專案參數見 uu help；MCP：LOCALIZATION_CHECK 的 scope=project。</item>
     </string-array>
 
 
@@ -1283,4 +1286,20 @@
     <string name="translation_memory_row">第 %1$d 行 · 檢視記憶譯文</string>
     <string name="translation_memory_apply">套用至草稿行</string>
     <string name="translation_memory_apply_notice">核對原文和記憶譯文後取代此草稿行？套用後仍需確認，可在表格復原。</string>
+    <string name="localization_project_title">專案漢化交付檢查</string>
+    <string name="localization_project_notice">按精確相對路徑唯讀配對。範圍：txt、ks、rpy、csv、tsv、json、po；僅檢查實體行，不解析引擎或評價譯文品質。確認語法後才選 named/printf。缺失、未涵蓋和超限均不算通過。每側最多 200 個文字檔、總讀取 64 MiB、15 秒。報告僅反映檢查時快照。 報告匯出至譯文目錄的上一層，兩棵目錄不可互相巢狀。</string>
+    <string name="localization_project_source_encoding">原文編碼</string>
+    <string name="localization_project_translation_encoding">譯文編碼</string>
+    <string name="localization_project_target_encoding">交付編碼</string>
+    <string name="localization_project_profile">確認預留位置語法</string>
+    <string name="localization_project_export">匯出報告</string>
+    <string name="localization_project_exported">報告已儲存至選定譯文目錄的上一層。</string>
+    <string name="localization_project_summary">%1$s · 記錄 %2$d 項 · 範圍外資源 %3$d 項</string>
+    <string name="localization_project_clean">所選範圍未發現問題</string>
+    <string name="localization_project_missing">缺少譯文檔案</string>
+    <string name="localization_project_extra">多出的譯文檔案</string>
+    <string name="localization_project_not_covered">未涵蓋</string>
+    <string name="localization_project_incomplete">檢查未完成</string>
+    <string name="localization_project_scope">檢查範圍與限制</string>
+    <string name="localization_project_scope_short">唯讀配對文字 · 點擊檢視</string>
 </resources>

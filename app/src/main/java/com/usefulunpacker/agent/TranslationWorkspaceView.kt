@@ -87,6 +87,7 @@ internal class TranslationWorkspaceView(
             action(2, R.string.translation_batch_title, canOpenBatch()) { onBatch() }
             action(3, R.string.translation_next_review, !generating) { navigate(TranslationRowTarget.NEEDS_REVIEW) }
             action(4, R.string.translation_next_unprocessed, !generating) { navigate(TranslationRowTarget.UNPROCESSED) }
+            action(6, R.string.translation_memory_title, !generating) { safely { activity.showTranslationMemory(draft,range(),{isAttachedToWindow && !generating}) {changed()} } }
             action(5, R.string.translation_project_title, !generating) { activity.showTranslationRules(draft, {isAttachedToWindow && !generating}) {changed()} }
             action(0, R.string.translation_instructions) { onInstructions() }
             action(1, R.string.translation_reset_all, canEdit() && (draft.progress().unprocessed != draft.document.size || draft.changedCount() > 0)) { resetAll() }

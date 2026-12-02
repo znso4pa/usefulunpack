@@ -1271,4 +1271,16 @@
     <string name="translation_project_saved">ローカルに保存しました</string>
     <string name="translation_rules_invalid">空欄・重複・文字数上限を確認してください。</string>
     <string name="translation_term_hint">推奨用語を確認</string>
+    <string name="translation_memory_title">確認済み訳文メモリ</string>
+    <string name="translation_memory_notice">この原文フォルダー内でのみ再利用。収集時にユーザー確認済みの行だけを保存。原文の完全一致のみ。異なる訳は別々に表示し、1 行ずつプレビューして適用。モデル呼び出しや追加トークンなし。最大 4,000 対、原文ごと 8 訳、2 MiB。セッション削除とは独立して保持。</string>
+    <string name="translation_memory_reload">再読み込み</string>
+    <string name="translation_memory_collect">確認行を収集</string>
+    <string name="translation_memory_clear">メモリを消去</string>
+    <string name="translation_memory_clear_notice">このフォルダーの保存済み対訳をすべて消去しますか？作業中の原文や下書きは保持されます。</string>
+    <string name="translation_memory_loading">ローカルメモリを処理中…</string>
+    <string name="translation_memory_count">保存済み %1$d 対 · 選択行の完全一致</string>
+    <string name="translation_memory_no_match">選択行に完全一致する対訳はありません。</string>
+    <string name="translation_memory_row">%1$d 行目 · 保存済み訳を表示</string>
+    <string name="translation_memory_apply">下書き行に適用</string>
+    <string name="translation_memory_apply_notice">原文と保存済み訳を確認し、この下書き行を置き換えますか？適用後は未確認となり、表で元に戻せます。</string>
 </resources>

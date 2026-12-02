@@ -1276,4 +1276,16 @@
     <string name="translation_project_saved">已保存到本地</string>
     <string name="translation_rules_invalid">请检查空字段、重复项或长度上限。</string>
     <string name="translation_term_hint">检查术语建议</string>
+    <string name="translation_memory_title">确认译文记忆</string>
+    <string name="translation_memory_notice">仅此原文目录内复用。点击收录时，只保存人工确认行。仅精确原文匹配，多种译法分别列出；逐行预览后套用。不请求模型，不增加 Token。最多 4,000 对、同源 8 种译法、2 MiB。项目记忆独立于会话删除。</string>
+    <string name="translation_memory_reload">重新载入</string>
+    <string name="translation_memory_collect">收录确认行</string>
+    <string name="translation_memory_clear">清空记忆</string>
+    <string name="translation_memory_clear_notice">清空此目录保存的所有译文对？当前草稿和源文件不会改变。</string>
+    <string name="translation_memory_loading">正在读写本地记忆…</string>
+    <string name="translation_memory_count">已保存 %1$d 对 · 当前选中行精确匹配</string>
+    <string name="translation_memory_no_match">选中行没有精确匹配。</string>
+    <string name="translation_memory_row">第 %1$d 行 · 查看记忆译文</string>
+    <string name="translation_memory_apply">套用到草稿行</string>
+    <string name="translation_memory_apply_notice">核对原文和记忆译文后替换此草稿行？套用后仍需确认，可在表格撤销。</string>
 </resources>

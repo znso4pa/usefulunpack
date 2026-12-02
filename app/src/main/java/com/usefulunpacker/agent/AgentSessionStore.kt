@@ -163,12 +163,10 @@ internal class AgentSessionStore(private val directory: File) {
             writeTranslationSnapshot(translationFile(session.id), translation)
         }
         val temp = temporaryFile(session.id)
-        try {
+        withPrivateTemporary(temp) {
             GZIPOutputStream(temp.outputStream()).use { it.write(data) }
             Files.move(temp.toPath(), file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
             summaries[file.absoluteFile] = CachedSummary(file.stamp(), saved.summary)
-        } finally {
-            Files.deleteIfExists(temp.toPath())
         }
         saved
     }

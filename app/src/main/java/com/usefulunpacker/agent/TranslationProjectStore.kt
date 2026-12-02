@@ -36,10 +36,10 @@ internal class TranslationProjectStore(private val directory: File) {
         if(!directory.isDirectory && !directory.mkdirs()) throw TranslationProblem("PROJECT_STORAGE_FAILED")
         requireProjectPath(directory)
         val temp=Files.createTempFile(directory.toPath(),"project-",".tmp")
-        try {
+        withPrivateTemporary(temp.toFile()) {
             GZIPOutputStream(Files.newOutputStream(temp)).use { it.write(bytes) }
             Files.move(temp,target.toPath(),ATOMIC_MOVE,REPLACE_EXISTING)
-        } finally { Files.deleteIfExists(temp) }
+        }
     }
     fun load(project: File): TranslationProjectRules = synchronized(lock) {
         read(file(project),65536)?.let { TranslationProjectRules(it.getLong("r"),TranslationRules.read(it.getJSONObject("k"))) }

@@ -100,6 +100,22 @@
       "deviceExecuted": false,
       "releaseSignatureVerified": true,
       "releaseSha256": "87d6132de5d371a13bc18613cf1a1fa59cb63fe8c869a9594970ec6bff97993f"
+    },
+    {
+      "id": "private-storage-final",
+      "tests": 508,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "lintErrors": 0,
+      "lintWarnings": 298,
+      "elapsedSeconds": 220,
+      "releaseAssembled": true,
+      "deviceApkCompiled": true,
+      "deviceExecuted": false,
+      "releaseSignatureVerified": true,
+      "releaseSha256": "cab056e4fc44bf2cc98cdcd123c63d00f34455700aa0f00d1b43b1b89c57c42a",
+      "paidModelRequests": 0
     }
   ],
   "matrices": {
@@ -207,7 +223,8 @@
     "rulesReferenceCapUtf8Bytes": 1536,
     "networkPermissionsAdded": 0,
     "hashUsesValidatedSnapshotBytes": true,
-    "extraDiskHashPasses": 0
+    "extraDiskHashPasses": 0,
+    "privateStoragePublishesOutputReceipts": false
   },
   "boundaryMatrices": {
     "snapshot": [
@@ -224,6 +241,15 @@
     "crossThreadOrder": [
       "cancel_then_publish",
       "publish_then_cancel"
+    ],
+    "privateStorage": [
+      "primary_io_with_cleanup_io",
+      "primary_cancel_with_cleanup_io",
+      "successful_work_with_cleanup_io",
+      "successful_work_with_cleanup_cancel",
+      "primary_io_with_cleanup_cancel",
+      "actual_temp_removed_neighbour_preserved",
+      "missing_temp_no_failure"
     ]
   }
 }

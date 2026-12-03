@@ -200,6 +200,41 @@
         "audioFixtureSkips": 7,
         "archiveFixtureSkips": 1
       }
+    },
+    {
+      "id": "undo-boundaries-red",
+      "tests": 4,
+      "failures": 4,
+      "elapsedSeconds": 14,
+      "reason": "typing merged across reopen/undo, history-only reset lost to older autosave, old proposal accepted after whole-table reset"
+    },
+    {
+      "id": "undo-boundaries-first",
+      "tests": 520,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "note": "Host tests before the whole-table confirmation revision guard."
+    },
+    {
+      "id": "undo-boundaries-final",
+      "tests": 521,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "lintErrors": 0,
+      "lintWarnings": 298,
+      "elapsedSeconds": 186,
+      "releaseAssembled": true,
+      "deviceApkCompiled": true,
+      "deviceExecuted": false,
+      "releaseSignatureVerified": true,
+      "deviceApkSignatureVerified": true,
+      "releaseSha256": "ed30eeeeba354dd96f7397c5267f60a34cbfe7b14468ffb84067f9ee8b782655",
+      "localJniLibrariesPresentPerArmAbi": 26,
+      "pythonOracleCases": 1600,
+      "clangFormatTypeChecks": 32,
+      "paidModelRequests": 0
     }
   ],
   "matrices": {
@@ -358,6 +393,16 @@
       "corrected_mixed_terminators_byte_exact",
       "local_proposal_and_memory_still_row_scoped",
       "failed_validation_keeps_revision_and_source"
+    ],
+    "undoAndRestore": [
+      "new_typing_after_actual_store_reopen",
+      "live_autosave_between_keystrokes",
+      "legacy_typing_marker",
+      "new_typing_after_undo",
+      "history_only_reset_with_late_autosave",
+      "untouched_row_proposal_after_whole_reset",
+      "empty_reset_is_idempotent",
+      "stale_whole_reset_confirmation_preserves_new_proposal"
     ]
   }
 }

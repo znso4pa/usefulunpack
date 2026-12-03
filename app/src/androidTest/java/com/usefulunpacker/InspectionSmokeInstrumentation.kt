@@ -439,6 +439,37 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                         && it.text.toString() == expected } != null)
                 }
                 check(legacyDraft.revision == 0L)
+            }; checks++
+            stage="translation-clear-history-only"
+            onMain {
+                legacyDraft.edit(0, "manual")
+                legacyDraft.reset(0)
+                val panel = checkNotNull(dialog?.window?.decorView)
+                (find(panel) { it is TranslationWorkspaceView } as TranslationWorkspaceView).refresh()
+                checkNotNull(find(panel) { it is UuIconButton && it.contentDescription == targetContext.getString(R.string.translation_options) }).performClick()
+            }
+            waitForIdleSync()
+            onMain {
+                val menu = checkNotNull(activity).rootedDialogs.last().dlg as AlertDialog
+                val action = checkNotNull(find(checkNotNull(menu.window?.decorView)) {
+                    it is UuActionRow && it.text == targetContext.getString(R.string.translation_reset_all)
+                })
+                check(action.isEnabled && legacyDraft.canUndo())
+                action.performClick()
+            }
+            waitForIdleSync()
+            onMain {
+                val confirm = checkNotNull(activity).rootedDialogs.last().dlg as AlertDialog
+                check(confirm !== dialog)
+                confirm.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            }
+            waitForIdleSync()
+            onMain {
+                check(!legacyDraft.canUndo() && legacyDraft.progress().unprocessed == 40)
+                val undo = checkNotNull(find(checkNotNull(dialog?.window?.decorView)) {
+                    it is UuButton && it.text == targetContext.getString(R.string.translation_undo)
+                })
+                check(!undo.isEnabled)
                 dialog?.dismiss()
             }; checks++
             stage="translation-workbench-ui"

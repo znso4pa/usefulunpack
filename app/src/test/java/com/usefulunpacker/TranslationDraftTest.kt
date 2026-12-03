@@ -38,6 +38,107 @@ class TranslationDraftTest {
         draft.undo();assertEquals("你好 {name}",draft.value(0))
         draft.reset();assertEquals(0,draft.changedCount());assertFalse(draft.canUndo())
     }
+    @Test fun reopenedTypingUndoesToTheSavedTextBeforeTheOriginal() {
+        val draft = draft("original")
+        val store = AgentSessionStore(temp.newFolder())
+        draft.edit(0, "saved")
+        val session = store.save(AgentSession(translation = true), translation = draft.snapshot())
+        val reopened = checkNotNull(store.openTranslation(store.open(session.id)))
+        reopened.edit(0, "new")
+        store.saveTranslation(session.id, reopened.snapshot())
+        reopened.edit(0, "new typing")
+        reopened.undo()
+        assertEquals("saved", reopened.value(0))
+        assertEquals(TranslationRowState.DRAFT, reopened.state(0))
+        reopened.undo()
+        assertEquals(TranslationRowState.UNPROCESSED, reopened.state(0))
+        assertEquals("original", reopened.value(0))
+        assertFalse(reopened.canUndo())
+        assertEquals("original", draft.source.readText())
+    }
+
+    @Test fun legacyTypingMarkerDoesNotJoinNewInputToPersistedHistory() {
+        val old = draft("original")
+        old.edit(0, "previous")
+        val legacy = old.snapshot().json()
+        legacy.getJSONArray("u").getJSONObject(0).put("h", 0)
+        val restored = TranslationDraft(TranslationSnapshot.read(legacy))
+        restored.edit(0, "next")
+        restored.undo()
+        assertEquals("previous", restored.value(0))
+        restored.undo()
+        assertEquals("original", restored.value(0))
+    }
+
+    @Test fun undoThenTypingDoesNotMergeWithTheRevealedEarlierEdit() {
+        val draft = draft("first\nsecond")
+        draft.edit(0, "keep")
+        draft.edit(1, "temporary")
+        draft.undo()
+        draft.edit(0, "replacement")
+        draft.undo()
+        assertEquals("keep", draft.value(0))
+        assertEquals("second", draft.value(1))
+        assertEquals(TranslationRowState.UNPROCESSED, draft.state(1))
+        draft.undo()
+        assertEquals("first", draft.value(0))
+        assertFalse(draft.canUndo())
+    }
+
+    @Test fun lateAutosaveCannotRestoreHistoryClearedFromAnAlreadyRestoredTable() {
+        val draft = draft("original")
+        draft.edit(0, "edit")
+        draft.reset(0)
+        assertTrue(draft.canResetAll())
+        val older = draft.snapshot()
+        val store = AgentSessionStore(temp.newFolder())
+        val session = store.save(AgentSession(translation = true), translation = older)
+        assertTrue(draft.canUndo())
+        draft.reset()
+        store.saveTranslation(session.id, draft.snapshot())
+        store.saveTranslation(session.id, older)
+        val reopened = checkNotNull(store.openTranslation(store.open(session.id)))
+        assertFalse(reopened.canUndo())
+        assertFalse(reopened.canResetAll())
+        val revision = reopened.revision
+        reopened.reset()
+        assertEquals(revision, reopened.revision)
+        assertEquals("original", reopened.value(0))
+        assertEquals(TranslationRowState.UNPROCESSED, reopened.state(0))
+    }
+
+    @Test fun wholeResetConfirmationCannotDiscardRowsSubmittedWhileItWasOpen() {
+        val draft = draft("first\nsecond")
+        draft.edit(0, "manual")
+        val shown = draft.revision
+        propose(draft.begin(1, 1), "new proposal")
+        val accepted = draft.snapshot()
+        assertEquals("STALE_DRAFT", assertThrows(TranslationProblem::class.java) {
+            draft.reset(expectedVersion = shown)
+        }.reason)
+        assertEquals(accepted.revision, draft.revision)
+        assertEquals(accepted.undo, draft.snapshot().undo)
+        assertEquals("manual", draft.value(0))
+        assertEquals("new proposal", draft.value(1))
+        draft.reset(expectedVersion = draft.revision)
+        assertFalse(draft.canResetAll())
+        assertEquals(2, draft.progress().unprocessed)
+    }
+
+    @Test fun wholeResetInvalidatesPreparedProposalsEvenOnPreviouslyUntouchedRows() {
+        val draft = draft("first\nsecond")
+        draft.edit(0, "manual")
+        val turn = draft.begin(1, 1)
+        val token = turn.invoke(TranslationTurn.READ, JSONObject()).getString("revision")
+        draft.reset()
+        assertEquals("STALE_DRAFT", assertThrows(TranslationProblem::class.java) {
+            turn.invoke(TranslationTurn.PROPOSE, JSONObject().put("revision", token)
+                .put("translations", JSONArray(listOf("late"))))
+        }.reason)
+        assertEquals(2, draft.progress().unprocessed)
+        assertFalse(draft.canUndo())
+    }
+
     @Test fun editedOrUndoneRowsRejectLateAiResultsEvenWhenTextLooksTheSame() {
         for (restore in listOf(false,true)) {
             val draft=draft();val turn=draft.begin(0,1)

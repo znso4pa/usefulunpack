@@ -35,6 +35,17 @@ class LineEditDocumentTest {
         assertThrows(CharacterCodingException::class.java) { encoding.encode("📝") }
     }
 
+    @Test fun fullOutputReturnsTheFirstPhysicalIssueWhileBatchValidationStaysLocal() {
+        val encoding = LineEditEncoding.forSnapshot("CP932", byteArrayOf())
+        val lines = LineEditDocument("①\r\n\n📝\rHello {name}\n")
+        val edits = mapOf(3 to "Hello", 0 to "①")
+        assertEquals(LineEditIssue(3, LineEditProblem.PLACEHOLDER_MISMATCH), lines.validate(edits, encoding))
+        assertEquals(LineEditIssue(2, LineEditProblem.UNMAPPABLE_TEXT), lines.validateOutput(edits, encoding))
+        val repaired = edits + (2 to "")
+        assertEquals(LineEditIssue(3, LineEditProblem.PLACEHOLDER_MISMATCH), lines.validateOutput(repaired, encoding))
+        assertNull(lines.validateOutput(repaired + (3 to "Hey {name}"), encoding))
+    }
+
     @Test fun preservesUtf16BigEndianBomAndRejectsMalformedInput() {
         val bom = byteArrayOf(0xfe.toByte(), 0xff.toByte())
         val original = bom + "原文\r\n".toByteArray(Charsets.UTF_16BE)

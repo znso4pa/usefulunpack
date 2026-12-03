@@ -147,6 +147,10 @@ internal class TranslationWorkspaceView(
         if (!agreed.isChecked) throw TranslationProblem("CONFIRM_PLAIN_TEXT")
         return range()
     }
+    fun revealOutputIssue(issue: LineEditIssue) {
+        returnToTable()
+        table.scrollToPosition(issue.row)
+    }
     fun locateRows(start: Int, size: Int) {
         if(generating) return
         safely {
@@ -362,7 +366,10 @@ internal class TranslationWorkspaceView(
             } catch (e: Exception) {
                 activity.runFeatureOnUiThread {
                     if (activity.isFinishing || activity.isDestroyed) return@runFeatureOnUiThread
-                    if (isAttachedToWindow && generation == previewGeneration && !showingReview) failure(e)
+                    if (!isAttachedToWindow || generation != previewGeneration || showingReview) return@runFeatureOnUiThread
+                    if (draft.revision != snapshot.revision) { failure(TranslationProblem("STALE_DRAFT")); return@runFeatureOnUiThread }
+                    (e as? TranslationProblem)?.issue?.let(::revealOutputIssue)
+                    failure(e)
                 }
             }
         }
@@ -371,7 +378,7 @@ internal class TranslationWorkspaceView(
     private fun failure(e: Exception) {
         val reason = (e as? TranslationProblem)?.reason ?: e.javaClass.simpleName
         val failure = AppDiagnostics.begin("translation_draft").fail(FailureCode.INVALID_RESULT, reason, notifyUser = false)
-        UuNotice.failure(activity, activity.getString(R.string.translation_failed, reason, failure.logId), android.widget.Toast.LENGTH_LONG).show()
+        UuNotice.failure(activity, activity.getString(R.string.translation_failed, (e as? TranslationProblem)?.issue?.message(activity) ?: reason, failure.logId), android.widget.Toast.LENGTH_LONG).show()
     }
 }
 

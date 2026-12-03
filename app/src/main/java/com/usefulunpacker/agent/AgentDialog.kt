@@ -735,10 +735,14 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
                 try {
                     featureThread {
                         var failure: AppFailure? = null
+                        var issue: LineEditIssue? = null
                         val output = try {
                             TranslationDraft(snapshot).export().also { scope.trace.publishOutput(it); scope.trace.success() }
                         } catch (e: Exception) {
-                            failure = scope.trace.fail(FailureCode.IO, (e as? TranslationProblem)?.reason ?: "TRANSLATION_EXPORT_FAILED", notifyUser = false)
+                            val problem = e as? TranslationProblem
+                            issue = problem?.issue
+                            failure = scope.trace.fail(if (issue == null) FailureCode.IO else FailureCode.INVALID_RESULT,
+                                problem?.reason ?: "TRANSLATION_EXPORT_FAILED", notifyUser = false)
                             null
                         }
                         runFeatureOnUiThread {
@@ -746,7 +750,10 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
                             if (!isOpen() || session.id != owner) return@runFeatureOnUiThread
                             setBusy(false)
                             if (output != null) showStatus(getString(R.string.translation_saved, visibleAgentText(output.name)))
-                            else showStatus(getString(R.string.translation_failed, failure?.detail.orEmpty(), failure?.logId.orEmpty()))
+                            else {
+                                issue?.let { if (translation === draft && draft.revision == snapshot.revision) translationView?.revealOutputIssue(it) }
+                                showStatus(getString(R.string.translation_failed, issue?.message(this) ?: failure?.detail.orEmpty(), failure?.logId.orEmpty()))
+                            }
                         }
                     }
                 } finally { AppDiagnostics.leaveIntent(scope) }

@@ -13,7 +13,9 @@ import java.security.MessageDigest
 import java.util.Base64
 import java.util.UUID
 
-internal class TranslationProblem(val reason: String) : IOException(reason)
+internal class TranslationProblem(val reason: String, val issue: LineEditIssue? = null) : IOException(reason) {
+    constructor(issue: LineEditIssue) : this("${issue.problem.name}_LINE_${issue.row + 1}", issue)
+}
 internal enum class TranslationRowState { UNPROCESSED, AI_DRAFT, DRAFT, CONFIRMED }
 internal data class TranslationProgress(val unprocessed: Int, val ai: Int, val draft: Int, val confirmed: Int)
 internal data class TranslationEdit(val before: Map<Int, String?>, val after: Map<Int, String?>, val human: Int? = null,
@@ -231,7 +233,7 @@ internal class TranslationDraft(snapshot: TranslationSnapshot) {
     }
     @Synchronized fun preview(): String {
         if (edits.values.any { '\u0000' in it }) throw TranslationProblem("NOT_TEXT")
-        document.validate(edits, encoding)?.let { throw TranslationProblem("${it.problem.name}_LINE_${it.row + 1}") }
+        document.validateOutput(edits, encoding)?.let { throw TranslationProblem(it) }
         return document.rebuild(edits)
     }
     fun export(): File {

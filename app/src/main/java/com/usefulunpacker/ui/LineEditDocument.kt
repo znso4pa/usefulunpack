@@ -51,6 +51,20 @@ internal class LineEditDocument(private val source: String) {
         return null
     }
 
+    /** Used only for whole-file preview/export. A local edit may leave other rows unencodable. */
+    fun validateOutput(draft: Map<Int, String>, encoding: LineEditEncoding): LineEditIssue? {
+        val encoder = encoding.charset.newEncoder()
+        for (row in 0 until size) {
+            val edit = draft[row]
+            if (edit != null) {
+                validateRow(row, edit, encoder)?.let { return it }
+            } else if (!encoder.canEncode(CharBuffer.wrap(source, start(row), contentEnd(row)))) {
+                return LineEditIssue(row, LineEditProblem.UNMAPPABLE_TEXT)
+            }
+        }
+        return null
+    }
+
     fun validateRow(row: Int, edit: String, encoder: java.nio.charset.CharsetEncoder): LineEditIssue? {
         val problem = when {
             '\n' in edit || '\r' in edit -> LineEditProblem.LINE_BREAK

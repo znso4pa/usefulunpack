@@ -402,6 +402,45 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                 waitForIdleSync()
                 check(checkNotNull(panelTrace?.chain).isCancelled().not());checks++
             } finally {panelTrace?.success();panelTrace?.release()}
+            stage="translation-preview-error-location"
+            val legacySource = root.resolve("output-check.txt").apply {
+                writeText((List(39) { "row" } + "📝").joinToString("\r\n"))
+            }
+            val legacyDraft = TranslationDraft.open(legacySource, "UTF-8", "CP932")
+            onMain {
+                val host = checkNotNull(activity)
+                val workbench = TranslationWorkspaceView(host, legacyDraft, {}, { error("Unexpected request") }, {}, {}, {}, {}, { null })
+                dialog = UuDialogBuilder(host, keepChainOpen = false).setView(workbench).create()
+                checkNotNull(dialog).apply { belowTabs(fillViewport = true); show() }
+            }
+            waitForIdleSync()
+            fun outputRowVisible(): Boolean {
+                val row = find(checkNotNull(dialog?.window?.decorView)) {
+                    it is UuTextField && it.contentDescription == targetContext.getString(R.string.line_edit_row_input, 40)
+                }
+                return row?.getGlobalVisibleRect(android.graphics.Rect()) == true
+            }
+            onMain {
+                check(!outputRowVisible())
+                checkNotNull(find(checkNotNull(dialog?.window?.decorView)) {
+                    it is UuButton && it.text == targetContext.getString(R.string.translation_preview)
+                }).performClick()
+            }
+            var located = false
+            repeat(80) { if (!located) {
+                onMain { located = outputRowVisible() }
+                if (!located) Thread.sleep(50)
+            } }
+            check(located)
+            onMain {
+                val panel = checkNotNull(dialog?.window?.decorView)
+                for ((field, expected) in listOf(R.string.translation_start to "1", R.string.translation_count to "8")) {
+                    check(find(panel) { it is UuTextField && it.contentDescription == targetContext.getString(field)
+                        && it.text.toString() == expected } != null)
+                }
+                check(legacyDraft.revision == 0L)
+                dialog?.dismiss()
+            }; checks++
             stage="translation-workbench-ui"
             val draft=TranslationDraft.open(a.resolve("script.txt"),"UTF-8","UTF-8")
             draft.setBatch(TranslationBatchCheckpoint(TranslationBatchPlan(0,1,1,1,32000,"Translate selected rows"),signature="a".repeat(64),lastCount=1))
@@ -529,6 +568,14 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                 fun currentRow(): UuTextField = checkNotNull(find(checkNotNull(dialog?.window?.decorView)) {
                     it is UuTextField && it.isShown && it.contentDescription==checkNotNull(activity).getString(R.string.line_edit_row_input,1)
                 } as? UuTextField)
+                stage="translation-rejected-paste"
+                onMain {
+                    val input = currentRow()
+                    val before = input.text.toString()
+                    val revision = draft.revision
+                    input.text?.append("x".repeat(65_537))
+                    check(input.text.toString() == before && draft.value(0) == before && draft.revision == revision)
+                };checks++
                 fun rowAction(label: Int, enabled: Boolean = true, rowNumber:Int=1) {
                     onMain {
                         checkNotNull(find(checkNotNull(dialog?.window?.decorView)) {

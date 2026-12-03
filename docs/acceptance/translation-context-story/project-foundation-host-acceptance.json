@@ -165,6 +165,41 @@
         "audioFixtureSkips": 7,
         "archiveFixtureSkips": 1
       }
+    },
+    {
+      "id": "output-coverage-red",
+      "tests": 1,
+      "failures": 1,
+      "elapsedSeconds": 13,
+      "reason": "whole-file preview accepted an untouched row unrepresentable in the output encoding"
+    },
+    {
+      "id": "whole-output-final",
+      "tests": 515,
+      "errors": 0,
+      "failures": 0,
+      "skipped": 0,
+      "lintErrors": 0,
+      "lintWarnings": 298,
+      "elapsedSeconds": 228,
+      "releaseAssembled": true,
+      "deviceApkCompiled": true,
+      "deviceExecuted": false,
+      "releaseSignatureVerified": true,
+      "deviceApkSignatureVerified": true,
+      "releaseSha256": "b85bbea9a463e7b4d4975655c1fe3b001b9879ab6acc8ce864c2a588338619eb",
+      "localJniLibrariesPresentPerArmAbi": 26,
+      "pythonOracleCases": 1600,
+      "clangFormatTypeChecks": 32,
+      "paidModelRequests": 0,
+      "rustWorkspace": {
+        "passedReported": 453,
+        "failed": 0,
+        "ignored": 1,
+        "explicitFixtureSkipNoticesWithinPassingTests": 8,
+        "audioFixtureSkips": 7,
+        "archiveFixtureSkips": 1
+      }
     }
   ],
   "matrices": {
@@ -315,6 +350,14 @@
       "duplicate_rows",
       "reopened_batch_undo",
       "single_undo_preserves_typing"
+    ],
+    "wholeOutput": [
+      "untouched_unencodable_row",
+      "physical_first_issue",
+      "cp932_extension",
+      "corrected_mixed_terminators_byte_exact",
+      "local_proposal_and_memory_still_row_scoped",
+      "failed_validation_keeps_revision_and_source"
     ]
   }
 }

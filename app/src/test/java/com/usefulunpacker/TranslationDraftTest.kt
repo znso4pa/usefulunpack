@@ -89,6 +89,28 @@ class TranslationDraftTest {
         assertArrayEquals(bytes,file.readBytes());assertEquals("existing",root.resolve("source.edited.txt").readText())
         assertEquals(1,draft.changedCount());assertTrue(draft.canUndo())
     }
+    @Test fun previewAndExportIdentifyUneditedUnencodableRowsUntilTheyAreFixed() {
+        val source = temp.newFolder().canonicalFile.resolve("source.txt")
+        val original = "before\r\n📝\r\r\nafter\n"
+        source.writeText(original)
+        val draft = TranslationDraft.open(source, "UTF-8", "US-ASCII")
+        propose(draft.begin(0, 1), "first")
+        draft.applyMemory(TranslationMemoryHit(3, draft.rowVersion(3), TranslationMemoryEntry("after", "last")))
+        val revision = draft.revision
+        for (error in listOf(assertThrows(TranslationProblem::class.java) { draft.preview() },
+            assertThrows(TranslationProblem::class.java) { draft.export() })) {
+            assertEquals("UNMAPPABLE_TEXT_LINE_2", error.reason)
+            assertEquals(LineEditIssue(1, LineEditProblem.UNMAPPABLE_TEXT), error.issue)
+        }
+        assertEquals(revision, draft.revision)
+        assertEquals(listOf(source), source.parentFile!!.listFiles()!!.toList())
+        draft.edit(1, "note")
+        val expected = "first\r\nnote\r\r\nlast\n"
+        assertEquals(expected, draft.preview())
+        assertArrayEquals(expected.toByteArray(Charsets.US_ASCII), draft.export().readBytes())
+        assertArrayEquals(original.toByteArray(), source.readBytes())
+    }
+
     @Test fun changedSourceIsRejectedBeforeAnyCopyIsPublished() {
         val draft=draft();draft.edit(2,"translated");draft.source.writeText("externally changed")
         assertEquals("SOURCE_CHANGED",assertThrows(TranslationProblem::class.java) { draft.export() }.reason)

@@ -266,7 +266,7 @@ private class LineEditDialog(
         render()
         featureThread(trace = trace) {
             val check = AppDiagnostics.begin("validate_patch")
-            val invalid = lines.validate(edits, target)
+            val invalid = lines.validateOutput(edits, target)
             val bytes = if (invalid == null) try {
                 target.encode(lines.rebuild(edits))
             } catch (_: CharacterCodingException) { null } else null
@@ -544,16 +544,27 @@ internal class LineEditAdapter(
             contentDescription = activity.getString(R.string.translation_row_options, position + 1)
             setOnClickListener { if(canEdit()) rowActions?.invoke(position, this) }
         }
+        var restoring = false
         holder.watcher = holder.input.doAfterTextChanged {
-            if(!canEdit()) return@doAfterTextChanged
-            val value = it?.toString().orEmpty()
-            onEdit(position, original, value)
-            paint(value)
+            if (restoring) return@doAfterTextChanged
+            val typed = it?.toString().orEmpty()
+            if (canEdit()) onEdit(position, original, typed)
+            val accepted = value?.invoke(position) ?: draft[position] ?: original
+            if (typed != accepted) {
+                // Rejecting an edit must also restore the visible field; leave valid IME composition alone.
+                val cursor = holder.input.selectionEnd.coerceIn(0, accepted.length)
+                restoring = true
+                try {
+                    holder.input.setText(accepted)
+                    holder.input.setSelection(cursor)
+                } finally { restoring = false }
+            }
+            paint(accepted)
         }
     }
 }
 
-private fun LineEditIssue.message(context: Context): String = context.getString(R.string.line_edit_row_error,
+internal fun LineEditIssue.message(context: Context): String = context.getString(R.string.line_edit_row_error,
     row + 1, context.getString(when (problem) {
         LineEditProblem.LINE_BREAK -> R.string.line_edit_line_break
         LineEditProblem.PLACEHOLDER_MISMATCH -> R.string.line_edit_marker_error

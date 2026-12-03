@@ -463,7 +463,7 @@
         <item>目錄比對與 UU 檢查\n長按資料夾 → 與另一個目錄比對，可選既有 Tab 目錄或瀏覽選擇。唯讀比較實際位元組，列出新增、刪除、修改及類型變化；略過、無法讀取或變化中的檔案標為未完成。點選文字可在本視窗看逐行增刪，也可進入漢化檢查。UU/UUT：uu dircmp a b -j；uu check a.txt b.txt --profile named -j。結束碼 0 為無發現，1 為差異或待確認，2 為未完成或錯誤；指令碼需處理差異時可使用 || 或 uu run -k。</item>
         <item>Agent 翻譯工作台\n文字預覽 → Agent 翻譯工作台，選擇輸出編碼並確認逐行純文字。指定起始行與 1–8 行批次，AI 僅填寫右側草稿，說明與工具活動留在對話區。支援復原、單行還原和預覽；第三級權限確認後儲存副本。草稿隨對話還原，刪除對話也刪除草稿。 本機檢查不請求模型，點選問題可定位至行。逐行區分未處理、AI 草稿、待確認及人工確認；修改會取消確認，復原同時恢復文字與狀態。預留位置語法需手動選擇。 翻譯選單的連續批次可設定範圍、嘗試次數和 Token 預算，支援暫停續接及任務中心回執。略過已有草稿和人工確認，失敗不自動重試，不會自動儲存檔案副本。 翻譯選單可定位下一筆待確認或未處理行，行選單可確認本行並跳至下一筆；儲存和載入期間表格暫時唯讀。</item>
         <item>專案術語與人物卡\n翻譯工作台更多選單進入。只附帶使用者啟用、且在選取原文精確命中的術語和確認人物事實；每批最多 1,536 UTF-8 位元組，會增加輸入 Token。提示不會自動改寫檔案。目錄專案規則由使用者手動儲存與載入。</item>
-        <item>確認譯文記憶\n翻譯工作台更多選單進入。點擊收錄時只儲存人工確認行；精確搜尋選取原文，預覽後逐行套用。不同譯法分別保留，過期行不覆寫；套用後待確認，可復原。不請求模型。專案庫獨立於會話，需要時在面板清空。</item>
+        <item>確認譯文記憶\n翻譯工作台更多選單進入。點擊收錄時只儲存人工確認行；精確搜尋選取原文，預覽後可逐行套用，也可為未處理行一次套用唯一譯法。不同譯法分別保留，過期行不覆寫；套用後待確認，可復原。不請求模型。專案庫獨立於會話，需要時在面板清空。</item>
         <item>專案漢化交付檢查\n資料夾長按 → 目錄對比 → 專案漢化交付檢查。僅對宣告的文字副檔名按精確相對路徑唯讀配對，不解析引擎或評價翻譯品質。缺失/額外、未知編碼語法及超限均保留為未完成。可手動匯出本機 JSON 快照，含計數和雜湊、不含正文。UU/UUT 專案參數見 uu help；MCP：LOCALIZATION_CHECK 的 scope=project。</item>
     </string-array>
 
@@ -1275,9 +1275,12 @@
     <string name="translation_rules_invalid">請檢查空欄位、重複項或長度上限。</string>
     <string name="translation_term_hint">檢查術語建議</string>
     <string name="translation_memory_title">確認譯文記憶</string>
-    <string name="translation_memory_notice">僅此原文目錄內重用。點擊收錄時，只儲存人工確認行。僅精確原文匹配，多種譯法分別列出；逐行預覽後套用。不請求模型，不增加 Token。最多 4,000 對、同源 8 種譯法、2 MiB。專案記憶獨立於會話刪除。</string>
+    <string name="translation_memory_notice">僅此原文目錄內重用。點擊收錄時，只儲存人工確認行。僅精確原文匹配，多種譯法分別列出；可逐行選擇，也可預覽後批次套用未處理行的唯一譯法。不請求模型，不增加 Token。最多 4,000 對、同源 8 種譯法、2 MiB。專案記憶獨立於會話刪除。</string>
     <string name="translation_memory_reload">重新載入</string>
     <string name="translation_memory_collect">收錄確認行</string>
+    <string name="translation_memory_batch">批次套用唯一譯法</string>
+    <string name="translation_memory_eligible">符合條件的未處理行：%1$d</string>
+    <string name="translation_memory_batch_notice">將以下譯文填入草稿並標為待確認？可在表格中一次復原整批。</string>
     <string name="translation_memory_clear">清空記憶</string>
     <string name="translation_memory_clear_notice">清空此目錄儲存的所有譯文對？目前草稿和原檔不會改變。</string>
     <string name="translation_memory_loading">正在讀寫本機記憶…</string>

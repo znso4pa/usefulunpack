@@ -1,13 +1,14 @@
 package com.usefulunpacker
 
-import android.app.AlertDialog
-import android.view.View
 import android.widget.LinearLayout
 import java.io.File
 
-internal fun MainActivity.showTranslationMemory(draft: TranslationDraft, window: Pair<Int,Int>, editable: () -> Boolean, changed: () -> Unit) {
+internal fun MainActivity.showTranslationMemory(
+    draft: TranslationDraft, window: Pair<Int,Int>, editable: () -> Boolean,
+    store: TranslationProjectStore = TranslationProjectStore(File(noBackupFilesDir, "translation-projects")),
+    changed: () -> Unit,
+) {
     val project=checkNotNull(draft.source.parentFile)
-    val store=TranslationProjectStore(File(noBackupFilesDir,"translation-projects"))
     var saved: TranslationProjectMemory?=null
     var busy=false
     var closed=false
@@ -16,11 +17,6 @@ internal fun MainActivity.showTranslationMemory(draft: TranslationDraft, window:
     val results=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL}
     val body=UuActionPanel(this)
     lateinit var render: () -> Unit
-    fun fail(e: Exception) {
-        val reason=(e as? TranslationProblem)?.reason ?: "TRANSLATION_MEMORY_IO"
-        val f=AppDiagnostics.begin("translation_memory").fail(FailureCode.IO,reason,notifyUser=false)
-        error.text=getString(R.string.translation_failed,reason,f.logId)
-    }
     val controls=UuActionBar(this)
     fun work(action: () -> TranslationProjectMemory) {
         if(busy || closed || !editable()) return
@@ -59,35 +55,70 @@ internal fun MainActivity.showTranslationMemory(draft: TranslationDraft, window:
             .setPositiveButton(R.string.action_confirm) {_,_->work {store.clearMemory(project,owner.revision)}}.show()
     }
     controls.addView(reload);controls.addView(collect);controls.addView(clear)
+    fun preview(hits: List<TranslationMemoryHit>, batch: Boolean) = userIntent(
+        if (batch) "translation_memory_batch" else "translation_memory_apply"
+    ) {
+        if (busy || closed || !editable()) return@userIntent
+        val form = agentForm()
+        val notice = if (batch) R.string.translation_memory_batch_notice else R.string.translation_memory_apply_notice
+        form.addView(lineLabel(this, getString(notice), R.color.text_secondary))
+        for (hit in hits) {
+            form.addView(lineLabel(this, getString(R.string.line_edit_row, hit.row + 1), R.color.text_secondary))
+            form.addView(lineLabel(this, hit.entry.original, R.color.text_secondary))
+            form.addView(lineLabel(this, hit.entry.translated.ifEmpty { getString(R.string.line_edit_blank) }, R.color.accent))
+        }
+        UuDialogBuilder(this)
+            .setTitle(if (batch) R.string.translation_memory_batch else R.string.translation_memory_apply)
+            .setView(UuScrollView(this).apply { addView(form) })
+            .setNegativeButton(R.string.action_cancel, null)
+            .setPositiveButton(R.string.action_confirm) { _, _ ->
+                if (!closed) {
+                    val step = AppDiagnostics.begin("apply_memory")
+                    try {
+                        if (busy || !editable()) throw TranslationProblem("DRAFT_BUSY")
+                        draft.applyMemory(hits, onlyUnprocessed = batch)
+                        error.text = ""
+                        changed()
+                        step.success()
+                    } catch (e: java.util.concurrent.CancellationException) {
+                        step.cancelled()
+                        throw e
+                    } catch (e: Exception) {
+                        val reason = (e as? TranslationProblem)?.reason ?: "TRANSLATION_MEMORY_IO"
+                        val failure = step.fail(FailureCode.IO, reason, notifyUser = false)
+                        error.text = getString(R.string.translation_failed, reason, failure.logId)
+                    }
+                    render()
+                }
+            }.show()
+        Unit
+    }
     render={
         status.text=if(busy) getString(R.string.translation_memory_loading) else getString(R.string.translation_memory_count,saved?.memory?.entries?.size ?: 0)
         reload.isEnabled=!busy;collect.isEnabled=!busy && saved!=null;clear.isEnabled=!busy && saved?.memory?.entries?.isNotEmpty()==true
         results.removeAllViews()
         if(!busy) saved?.memory?.let {memory ->
-            val hits=memory.hits(draft,window.first,window.second)
-            if(hits.isEmpty()) results.addView(lineLabel(this,getString(R.string.translation_memory_no_match),R.color.text_secondary))
-            hits.forEach {hit ->
+            val matches = memory.matchSelection(draft, window.first, window.second)
+            if (matches.all.isEmpty()) results.addView(lineLabel(this, getString(R.string.translation_memory_no_match), R.color.text_secondary))
+            if (matches.uniqueUnprocessed.isNotEmpty()) {
+                results.addView(UuActionRow(this).apply {
+                    bind(getString(R.string.translation_memory_batch), getString(R.string.translation_memory_eligible, matches.uniqueUnprocessed.size), navigation = true) {
+                        preview(matches.uniqueUnprocessed, batch = true)
+                    }
+                })
+            }
+            matches.all.forEach { hit ->
                 results.addView(UuActionRow(this).apply {
                     maxLines=3;ellipsize=android.text.TextUtils.TruncateAt.END
                     bind(getString(R.string.translation_memory_row,hit.row+1),hit.entry.translated,navigation=true) {
-                        if(!busy && editable()) {
-                            val form=agentForm().apply {
-                                addView(lineLabel(this@showTranslationMemory,hit.entry.original,R.color.text_secondary))
-                                addView(lineLabel(this@showTranslationMemory,hit.entry.translated,R.color.accent))
-                            }
-                            UuDialogBuilder(this@showTranslationMemory,keepChainOpen=false).setTitle(R.string.translation_memory_apply)
-                                .setMessage(R.string.translation_memory_apply_notice).setView(UuScrollView(this@showTranslationMemory).apply {addView(form)})
-                                .setNegativeButton(R.string.action_cancel,null).setPositiveButton(R.string.action_confirm) {_,_->
-                                    if(!busy && editable()) try {draft.applyMemory(hit);changed();render()} catch(e:Exception) {fail(e)}
-                                }.show()
-                        }
+                        preview(listOf(hit), batch = false)
                     }
                 })
             }
         }
     }
     body.addView(lineLabel(this,getString(R.string.translation_memory_notice),R.color.text_secondary))
-    body.addView(status);body.addView(controls);body.addView(error);body.addView(results)
+    body.addView(status);body.addView(UuHorizontalScrollView(this).apply { addView(controls) });body.addView(error);body.addView(results)
     val dialog=UuDialogBuilder(this,keepChainOpen=false).setTitle(R.string.translation_memory_title)
         .setView(UuScrollView(this).apply {addView(body)}).setNegativeButton(R.string.action_close,null).create()
     dialog.setOnDismissListener {closed=true}

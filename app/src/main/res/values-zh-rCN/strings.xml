@@ -468,7 +468,7 @@
         <item>目录对比与 UU 检查\n长按文件夹 → 与另一个目录对比，可选已有 Tab 目录或浏览选择。只读比较实际字节，列出新增、删除、修改和类型变化；跳过、不可读或变化中的文件标为未完成。点击文本在本窗口看逐行增删，也可进入汉化检查。UU/UUT：uu dircmp a b -j；uu check a.txt b.txt --profile named -j。退出码 0 为无发现，1 为差异或待确认，2 为未完成或错误；脚本需处理差异时可使用 || 或 uu run -k。</item>
         <item>Agent 翻译工作台\n文本预览 → Agent 翻译工作台，选择输出编码并确认逐行纯文本。指定起始行与 1–8 行批次，AI 仅填写右侧草稿，解释与工具活动留在对话区。支持撤销、单行还原和预览；第三档权限确认后保存副本。草稿随会话恢复，删除会话也删除草稿。 本地检查不请求模型，点击问题可定位到行。逐行区分未处理、AI 草稿、待确认及人工确认；修改会取消确认，撤销同时恢复文字和状态。占位符语法需手动选择。 翻译菜单的连续批次可设置范围、尝试次数和 Token 预算，支持暂停续接及任务中心回执。跳过已有草稿和人工确认，失败不自动重试，不会自动保存文件副本。 翻译菜单可定位下一条待确认或未处理行，行菜单可确认本行并跳到下一条；保存和加载期间表格暂时只读。</item>
         <item>项目术语与人物卡\n翻译工作台更多菜单进入。只附带用户启用、且在选中原文精确命中的术语和确认人物事实；每批最多 1,536 UTF-8 字节，会增加输入 Token。提示不会自动改写文件。目录项目规则由用户手动保存与载入。</item>
-        <item>确认译文记忆\n翻译工作台更多菜单进入。点击收录时只保存人工确认行；精确检索选中原文，预览后逐行套用。不同译法分别保留，过期行不覆盖；套用后待确认，可撤销。不请求模型。项目库独立于会话，需要时在面板清空。</item>
+        <item>确认译文记忆\n翻译工作台更多菜单进入。点击收录时只保存人工确认行；精确检索选中原文，预览后可逐行套用，也可为未处理行一次套用唯一译法。不同译法分别保留，过期行不覆盖；套用后待确认，可撤销。不请求模型。项目库独立于会话，需要时在面板清空。</item>
         <item>项目汉化交付检查\n文件夹长按 → 目录对比 → 项目汉化交付检查。仅对声明的文本后缀按精确相对路径只读配对，不解析引擎或评价翻译质量。缺失/额外、未知编码语法及超限均保留为未完成。可手动导出本地 JSON 快照，含计数和哈希、不含正文。UU/UUT 项目参数见 uu help；MCP：LOCALIZATION_CHECK 的 scope=project。</item>
     </string-array>
 
@@ -1280,9 +1280,12 @@
     <string name="translation_rules_invalid">请检查空字段、重复项或长度上限。</string>
     <string name="translation_term_hint">检查术语建议</string>
     <string name="translation_memory_title">确认译文记忆</string>
-    <string name="translation_memory_notice">仅此原文目录内复用。点击收录时，只保存人工确认行。仅精确原文匹配，多种译法分别列出；逐行预览后套用。不请求模型，不增加 Token。最多 4,000 对、同源 8 种译法、2 MiB。项目记忆独立于会话删除。</string>
+    <string name="translation_memory_notice">仅此原文目录内复用。点击收录时，只保存人工确认行。仅精确原文匹配，多种译法分别列出；可逐行选择，也可预览后批量套用未处理行的唯一译法。不请求模型，不增加 Token。最多 4,000 对、同源 8 种译法、2 MiB。项目记忆独立于会话删除。</string>
     <string name="translation_memory_reload">重新载入</string>
     <string name="translation_memory_collect">收录确认行</string>
+    <string name="translation_memory_batch">批量套用唯一译法</string>
+    <string name="translation_memory_eligible">符合条件的未处理行：%1$d</string>
+    <string name="translation_memory_batch_notice">将下列译文填入草稿并标为待确认？可在表格中一次撤销整批。</string>
     <string name="translation_memory_clear">清空记忆</string>
     <string name="translation_memory_clear_notice">清空此目录保存的所有译文对？当前草稿和源文件不会改变。</string>
     <string name="translation_memory_loading">正在读写本地记忆…</string>

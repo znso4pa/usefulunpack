@@ -188,6 +188,23 @@ internal class TranslationDraft(snapshot: TranslationSnapshot) {
         apply(updates, null, TranslationRowState.AI_DRAFT)
         return changed
     }
+    fun applyMemory(hit: TranslationMemoryHit) = applyMemory(listOf(hit), onlyUnprocessed = false)
+
+    /** Validate the whole preview before recording one independent, undoable draft edit. */
+    @Synchronized fun applyMemory(hits: List<TranslationMemoryHit>, onlyUnprocessed: Boolean) {
+        if (hits.size !in 1..8 || (!onlyUnprocessed && hits.size != 1) || hits.distinctBy { it.row }.size != hits.size)
+            throw TranslationProblem("INVALID_RANGE")
+        val updates = hits.associate { hit ->
+            if (hit.row !in versions.indices || versions[hit.row] != hit.version ||
+                document.original(hit.row) != hit.entry.original || (onlyUnprocessed && state(hit.row) != TranslationRowState.UNPROCESSED))
+                throw TranslationProblem("STALE_DRAFT")
+            hit.row to hit.entry.translated
+        }
+        document.validate(updates, encoding)?.let {
+            throw TranslationProblem(if (onlyUnprocessed) "${it.problem.name}_LINE_${it.row + 1}" else it.problem.name)
+        }
+        apply(updates, human = null)
+    }
     private fun apply(updates: Map<Int, String>, human: Int?, state: TranslationRowState = TranslationRowState.DRAFT) {
         if (updates.keys.any { it !in 0 until document.size } || updates.values.any { it.length > 65536 }) throw TranslationProblem("DRAFT_LIMIT")
         val next = edits.toMutableMap()

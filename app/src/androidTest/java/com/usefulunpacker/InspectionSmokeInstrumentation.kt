@@ -222,20 +222,33 @@ class InspectionSmokeInstrumentation : Instrumentation() {
             onMain {
                 checkNotNull(activity).showTranslationRules(ruleDraft,{true},{})
                 dialog=checkNotNull(activity).rootedDialogs.last().dlg as AlertDialog
+            }
+            waitForIdleSync()
+            onMain {
                 val panel=checkNotNull(dialog?.window?.decorView)
                 (find(panel) {it is UuSwitch} as UuSwitch).performClick()
-                checkNotNull(find(panel) {it is UuActionRow && it.contentDescription?.toString()?.contains(targetContext.getString(R.string.translation_term_add))==true}).performClick()
+                checkNotNull(find(panel) {it is UuActionRow && it.text == targetContext.getString(R.string.translation_term_add)}).performClick()
+            }
+            waitForIdleSync()
+            onMain {
                 val editor=checkNotNull(activity).rootedDialogs.last().dlg as AlertDialog
                 val content=checkNotNull(editor.window?.decorView)
                 (find(content) {it is UuTextField && it.hint==targetContext.getString(R.string.translation_term_source)} as UuTextField).setText("radio")
                 (find(content) {it is UuTextField && it.hint==targetContext.getString(R.string.translation_term_target)} as UuTextField).setText("无线电")
                 editor.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            }
+            waitForIdleSync()
+            onMain {
                 checkNotNull(dialog).getButton(AlertDialog.BUTTON_POSITIVE).performClick()
                 check(ruleDraft.rules.enabled && ruleDraft.rules.terms.single().target=="无线电")
             };checks++
             stage="translation-memory-ui"
+            val memoryStore = TranslationProjectStore(root.resolve("memory-store"))
+            val memoryDraft = TranslationDraft.open(root.resolve("memory-source.txt").apply { writeText("radio\nradio") }, "UTF-8", "UTF-8")
+            memoryStore.saveMemory(root, 0, TranslationMemory(listOf(TranslationMemoryEntry("radio", "无线电"))))
+            var memoryEdits = 0
             onMain {
-                checkNotNull(activity).showTranslationMemory(ruleDraft,0 to 1,{true},{})
+                checkNotNull(activity).showTranslationMemory(memoryDraft, 0 to 2, { true }, memoryStore) { memoryEdits++ }
                 dialog=checkNotNull(activity).rootedDialogs.last().dlg as AlertDialog
             }
             var memoryReady=false
@@ -244,13 +257,41 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                 if(!memoryReady) Thread.sleep(50)
             }}
             check(memoryReady)
-            onMain {dialog?.dismiss()};checks++
+            val title = targetContext.getString(R.string.translation_memory_batch)
+            fun batchAction() = find(checkNotNull(dialog?.window?.decorView)) { it is UuActionRow && it.text.startsWith(title) }
+            fun openPreview(): AlertDialog {
+                checkNotNull(batchAction()).performClick()
+                return checkNotNull(activity).rootedDialogs.last().dlg as AlertDialog
+            }
+            onMain {
+                val firstPreview = openPreview()
+                check(find(checkNotNull(firstPreview.window?.decorView)) {
+                    it is TextView && it.text == targetContext.getString(R.string.line_edit_row, 2)
+                } != null)
+                firstPreview.getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
+            }
+            waitForIdleSync()
+            onMain {
+                check(memoryEdits == 0 && memoryDraft.progress().unprocessed == 2)
+                openPreview().getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            }
+            waitForIdleSync()
+            onMain {
+                check(memoryEdits == 1 && memoryDraft.preview() == "无线电\n无线电")
+                check(batchAction() == null)
+                dialog?.dismiss()
+                memoryDraft.undo()
+                check(memoryDraft.progress().unprocessed == 2)
+            };checks++
             stage="localization-project-ui"
             val projectA=root.resolve("project-a").apply {mkdir();resolve("text.txt").writeText("abc")}
             val projectB=root.resolve("project-b").apply {mkdir();resolve("text.txt").writeText("abc")}
             onMain {
                 showLocalizationProject(checkNotNull(activity),projectA,projectB)
                 dialog=checkNotNull(activity).rootedDialogs.last().dlg as AlertDialog
+            }
+            waitForIdleSync()
+            onMain {
                 checkNotNull(dialog).getButton(AlertDialog.BUTTON_POSITIVE).performClick()
             }
             var projectReady=false
@@ -268,6 +309,9 @@ class InspectionSmokeInstrumentation : Instrumentation() {
             onMain {
                 showLocalizationProject(checkNotNull(activity),projectA,projectB)
                 dialog=checkNotNull(activity).rootedDialogs.last().dlg as AlertDialog
+            }
+            waitForIdleSync()
+            onMain {
                 checkNotNull(dialog).getButton(AlertDialog.BUTTON_POSITIVE).performClick()
                 val computed=java.util.concurrent.CountDownLatch(1)
                 // Queue behind the real check, while holding its pending UI callback deliberately.

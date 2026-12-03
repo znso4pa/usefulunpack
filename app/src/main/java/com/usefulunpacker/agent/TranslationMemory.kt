@@ -1,10 +1,14 @@
 package com.usefulunpacker
 
 import org.json.JSONArray
-import org.json.JSONObject
 
 internal data class TranslationMemoryEntry(val original: String, val translated: String)
 internal data class TranslationMemoryHit(val row: Int, val version: Long, val entry: TranslationMemoryEntry)
+
+internal data class TranslationMemoryMatches(
+    val all: List<TranslationMemoryHit>,
+    val uniqueUnprocessed: List<TranslationMemoryHit>,
+)
 
 /** Explicitly collected human confirmations. This is not model context and never performs networking. */
 internal data class TranslationMemory(val entries: List<TranslationMemoryEntry> = emptyList()) {
@@ -26,11 +30,18 @@ internal data class TranslationMemory(val entries: List<TranslationMemoryEntry> 
         return TranslationMemory((entries+approved).distinct())
     }
     fun lookup(original: String): List<TranslationMemoryEntry> = entries.filter {it.original==original}
-    fun hits(draft: TranslationDraft, start: Int, count: Int): List<TranslationMemoryHit> {
-        if(start<0 || count !in 1..8 || start+count>draft.document.size) throw TranslationProblem("INVALID_RANGE")
-        return (start until start+count).flatMap {row -> lookup(draft.document.original(row)).map {
-            TranslationMemoryHit(row,draft.rowVersion(row),it)
-        }}
+    fun matchSelection(draft: TranslationDraft, start: Int, count: Int): TranslationMemoryMatches = synchronized(draft) {
+        if (start !in 0 until draft.document.size || count !in 1..8 || count > draft.document.size - start)
+            throw TranslationProblem("INVALID_RANGE")
+        val all = mutableListOf<TranslationMemoryHit>()
+        val unique = mutableListOf<TranslationMemoryHit>()
+        for (row in start until start + count) {
+            val version = draft.rowVersion(row)
+            val matches = lookup(draft.document.original(row)).map { TranslationMemoryHit(row, version, it) }
+            all.addAll(matches)
+            if (matches.size == 1 && draft.state(row) == TranslationRowState.UNPROCESSED) unique.add(matches.single())
+        }
+        TranslationMemoryMatches(all, unique)
     }
     companion object {
         fun read(data: JSONArray): TranslationMemory {
@@ -40,17 +51,5 @@ internal data class TranslationMemory(val entries: List<TranslationMemoryEntry> 
                 TranslationMemoryEntry(it.getString(0),it.getString(1))
             }})
         }
-    }
-}
-
-/** Revalidate at the click, not at preview time. Existing confirmation is deliberately removed. */
-internal fun TranslationDraft.applyMemory(hit: TranslationMemoryHit) {
-    synchronized(this) {
-        if(hit.row !in 0 until document.size || rowVersion(hit.row)!=hit.version || document.original(hit.row)!=hit.entry.original)
-            throw TranslationProblem("STALE_DRAFT")
-        document.validateRow(hit.row,hit.entry.translated,LineEditEncoding.forSnapshot(outputEncoding,snapshot().bytes).charset.newEncoder())
-            ?.let {throw TranslationProblem(it.problem.name)}
-        edit(hit.row,hit.entry.translated)
-        if(state(hit.row)!=TranslationRowState.DRAFT) confirm(hit.row,false,rowVersion(hit.row))
     }
 }

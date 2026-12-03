@@ -18,7 +18,7 @@ internal class TranslationProblem(val reason: String, val issue: LineEditIssue? 
 }
 internal enum class TranslationRowState { UNPROCESSED, AI_DRAFT, DRAFT, CONFIRMED }
 internal data class TranslationProgress(val unprocessed: Int, val ai: Int, val draft: Int, val confirmed: Int)
-internal data class TranslationEdit(val before: Map<Int, String?>, val after: Map<Int, String?>, val human: Int? = null,
+internal data class TranslationEdit(val before: Map<Int, String?>, val after: Map<Int, String?>,
     val beforeStates: Map<Int, TranslationRowState?> = before.mapValues { if (it.value == null) null else TranslationRowState.DRAFT },
     val afterStates: Map<Int, TranslationRowState?> = after.mapValues { if (it.value == null) null else TranslationRowState.DRAFT })
 internal data class TranslationSnapshot(val source: String, val bytes: ByteArray, val sourceEncoding: String,
@@ -29,7 +29,7 @@ internal data class TranslationSnapshot(val source: String, val bytes: ByteArray
         .put("s", sourceEncoding).put("e", outputEncoding).put("r", revision)
         .put("d", JSONObject().apply { edits.forEach { (row, text) -> put(row.toString(), text) } })
         .put("k", rules.json()).put("q", rowStates.mapValues { it.value.name }.jsonRows()).put("f", profile).put("g", batch?.json())
-        .put("u", JSONArray(undo.map { edit -> JSONObject().put("a", edit.before.jsonRows()).put("b", edit.after.jsonRows()).put("h", edit.human)
+        .put("u", JSONArray(undo.map { edit -> JSONObject().put("a", edit.before.jsonRows()).put("b", edit.after.jsonRows())
             .put("c", edit.beforeStates.mapValues { it.value?.name }.jsonRows()).put("d", edit.afterStates.mapValues { it.value?.name }.jsonRows()) }))
 
     companion object {
@@ -48,7 +48,7 @@ internal data class TranslationSnapshot(val source: String, val bytes: ByteArray
                 data.getString("e"), data.getLong("r"), edits,
                 List(history.length()) { i -> history.getJSONObject(i).let { edit ->
                     val before = rows(edit.getJSONObject("a")); val after = rows(edit.getJSONObject("b"))
-                    TranslationEdit(before, after, (edit.opt("h") as? Number)?.toInt(),
+                    TranslationEdit(before, after,
                         if (edit.has("c")) states(edit.getJSONObject("c")) else before.mapValues { if (it.value == null) null else TranslationRowState.DRAFT },
                         if (edit.has("d")) states(edit.getJSONObject("d")) else after.mapValues { if (it.value == null) null else TranslationRowState.DRAFT })
                 } }, if (data.has("q")) states(data.getJSONObject("q")).mapValues { checkNotNull(it.value) }
@@ -70,6 +70,8 @@ internal class TranslationDraft(snapshot: TranslationSnapshot) {
     val document: LineEditDocument
     private val edits = snapshot.edits.toMutableMap()
     private val history = snapshot.undo.toMutableList()
+    // Only a live typing run can extend its last undo entry. Older snapshots may contain a legacy "h".
+    private var typingRow: Int? = null
     private val rowStates = snapshot.rowStates.filterValues { it != TranslationRowState.UNPROCESSED }.toMutableMap()
     var profile = snapshot.profile; private set
     private lateinit var validator: TranslationValidator
@@ -95,6 +97,7 @@ internal class TranslationDraft(snapshot: TranslationSnapshot) {
     @Synchronized fun value(row: Int) = edits[row] ?: document.original(row)
     @Synchronized fun changedCount() = edits.size
     @Synchronized fun canUndo() = history.isNotEmpty()
+    @Synchronized fun canResetAll() = edits.isNotEmpty() || rowStates.isNotEmpty() || history.isNotEmpty()
     @Synchronized fun snapshot() = TranslationSnapshot(source.path, bytes.copyOf(), sourceEncoding, outputEncoding, revision, edits.toMap(), history.toList(), rowStates.toMap(), profile, batch, rules)
     @Synchronized fun setRules(value: TranslationRules) {
         if(rules == value) return
@@ -158,6 +161,7 @@ internal class TranslationDraft(snapshot: TranslationSnapshot) {
     @Synchronized fun edit(row: Int, text: String) { if (row !in 0 until document.size) throw TranslationProblem("INVALID_RANGE"); if (text != value(row)) apply(mapOf(row to text), row) }
     @Synchronized fun undo() {
         val edit = history.removeLastOrNull() ?: return
+        typingRow = null
         for ((row, value) in edit.before) {
             if (value == null) edits.remove(row) else edits[row] = value
             val state = edit.beforeStates[row]
@@ -166,9 +170,18 @@ internal class TranslationDraft(snapshot: TranslationSnapshot) {
         }
     }
     @Synchronized fun reset(row: Int? = null, expectedVersion: Long? = null) {
-        if (row != null && expectedVersion != null && versions[row] != expectedVersion) throw TranslationProblem("STALE_DRAFT")
+        if (row != null && row !in versions.indices) throw TranslationProblem("INVALID_RANGE")
+        val currentVersion = if (row == null) revision else versions[row]
+        if (expectedVersion != null && expectedVersion != currentVersion) throw TranslationProblem("STALE_DRAFT")
         if (row != null) apply(mapOf(row to document.original(row)), null, TranslationRowState.UNPROCESSED)
-        else { val rows = (edits.keys + rowStates.keys).toList(); edits.clear(); rowStates.clear(); history.clear(); rows.forEach { versions[it] = ++revision } }
+        else if (canResetAll()) {
+            edits.clear()
+            rowStates.clear()
+            history.clear()
+            typingRow = null
+            // A whole-table reset also supersedes proposals prepared for currently untouched rows.
+            versions.fill(++revision)
+        }
     }
     @Synchronized fun begin(start: Int, count: Int, changed: () -> Unit = {}): TranslationTurn {
         if (start !in 0 until document.size || count !in 1..8 || start + count > document.size) throw TranslationProblem("INVALID_RANGE")
@@ -220,8 +233,9 @@ internal class TranslationDraft(snapshot: TranslationSnapshot) {
         val beforeStates = changed.associateWith { rowStates[it] }
         val afterStates = changed.associateWith { newState }
         val last = history.lastOrNull()
-        if (human != null && last?.human == human) history[history.lastIndex] = last.copy(after = after, afterStates = afterStates)
-        else history.add(TranslationEdit(before, after, human, beforeStates, afterStates))
+        if (human != null && human == typingRow && last != null) history[history.lastIndex] = last.copy(after = after, afterStates = afterStates)
+        else history.add(TranslationEdit(before, after, beforeStates, afterStates))
+        typingRow = human
         for (row in changed) { if (newState == null) rowStates.remove(row) else rowStates[row] = newState }
         edits.clear(); edits.putAll(next)
         changed.forEach { versions[it] = ++revision }

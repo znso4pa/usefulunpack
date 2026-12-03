@@ -75,9 +75,17 @@ internal class TranslationWorkspaceView(
     private val undo = button(R.string.translation_undo) { if(canEdit()) safely { clearFocus(); draft.undo(); changed() } }
     private fun resetAll() {
         if(!canEdit()) return
+        val revision = draft.revision
         UuDialogBuilder(activity, keepChainOpen = false).setTitle(R.string.translation_reset_all)
             .setMessage(R.string.translation_reset_notice).setNegativeButton(R.string.action_cancel, null)
-            .setPositiveButton(R.string.action_confirm) { _, _ -> if(canEdit()) {clearFocus(); draft.reset(); changed()} }.show()
+            .setPositiveButton(R.string.action_confirm) { _, _ ->
+                safely {
+                    if (!canEdit()) throw TranslationProblem("DRAFT_BUSY")
+                    clearFocus()
+                    draft.reset(expectedVersion = revision)
+                    changed()
+                }
+            }.show()
     }
     private val preview = button(R.string.translation_preview) { preview() }
     private val save = button(R.string.line_edit_save_copy, onSave).apply { actionStyle = ActionStyle.SECONDARY }
@@ -90,7 +98,7 @@ internal class TranslationWorkspaceView(
             action(6, R.string.translation_memory_title, !generating) { safely { activity.showTranslationMemory(draft,range(),{isAttachedToWindow && !generating}) {changed()} } }
             action(5, R.string.translation_project_title, !generating) { activity.showTranslationRules(draft, {isAttachedToWindow && !generating}) {changed()} }
             action(0, R.string.translation_instructions) { onInstructions() }
-            action(1, R.string.translation_reset_all, canEdit() && (draft.progress().unprocessed != draft.document.size || draft.changedCount() > 0)) { resetAll() }
+            action(1, R.string.translation_reset_all, canEdit() && draft.canResetAll()) { resetAll() }
         }.show() }
     }
     private val actions = UuActionBar(activity).apply {

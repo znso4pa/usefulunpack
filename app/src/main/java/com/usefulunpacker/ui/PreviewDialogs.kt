@@ -89,12 +89,13 @@ private fun showTextPreviewLoaded(activity: AppCompatActivity, file: File, data:
 
     lateinit var contentRoot: LinearLayout
 
+    var workbenchLine = highlightLine
     fun buildContent(): android.view.View {
         val raw = decode()
-        // Rich rendering happens on the FULL decoded text, before the 50K
-        // display cap (a heading at the end must still be styled). Search
-        // highlight still matches on the raw text — offsets are preserved by
-        // the renderer.
+        val rows = if (highlightQuery.isNotEmpty() || highlightLine > 0) LineEditDocument(raw) else null
+        val target = rows?.takeIf { workbenchLine in 1..it.size }?.start(workbenchLine - 1)
+        // Search offsets refer to physical lines in the raw file, including text
+        // before the visible window. Rich rendering may remove characters.
         val rendered: CharSequence? = when {
             richEnabled && isRich && file.name.lowercase().endsWith(".rtf") ->
                 stripRtf(raw.take(50000))
@@ -104,30 +105,28 @@ private fun showTextPreviewLoaded(activity: AppCompatActivity, file: File, data:
         }
         // displayText is what search matches against and the base for the
         // TextView; rendered (when rich) carries the style spans.
-        var displayText = raw.take(50000)
-        // A search highlight must never be silently lost: if the match is past
-        // the 50K display cap, show a window around the first match instead.
-        if (highlightQuery.isNotEmpty()) {
-            val idx = raw.indexOf(highlightQuery, ignoreCase = true)
-            if (idx >= displayText.length && idx >= 0) {
-                val start = (idx - 20000).coerceAtLeast(0)
-                val end = (idx + 30000).coerceAtMost(raw.length)
-                displayText = raw.substring(start, end)
-            }
+        val hit = if (highlightQuery.isEmpty()) -1 else
+            raw.indexOf(highlightQuery, target ?: 0, ignoreCase = true)
+        val anchor = when {
+            target == null -> hit.coerceAtLeast(0)
+            hit >= 0 && rows.rowAt(hit) == workbenchLine - 1 -> hit
+            else -> target
         }
+        val windowStart = if (anchor >= 50000) anchor - 20000 else 0
+        val displayText = raw.substring(windowStart, minOf(raw.length, windowStart + 50000))
         val matchPos = mutableListOf<Int>()
         var spannable: android.text.SpannableString? = null
         if (highlightQuery.isNotEmpty()) {
             spannable = android.text.SpannableString(displayText)
             var idx = 0
-            val lowerText = displayText.lowercase()
-            val lowerQuery = highlightQuery.lowercase()
             while (true) {
-                val pos = lowerText.indexOf(lowerQuery, idx)
+                val pos = displayText.indexOf(highlightQuery, idx, ignoreCase = true)
                 if (pos < 0) break
-                matchPos.add(pos); idx = pos + 1
+                matchPos.add(pos)
+                idx = pos + 1
             }
         }
+        var curMatch = matchPos.indexOf(hit - windowStart).coerceAtLeast(0)
         fun applyHighlights(sel: Int) {
             val s = spannable ?: return
             val len = highlightQuery.length
@@ -137,14 +136,14 @@ private fun showTextPreviewLoaded(activity: AppCompatActivity, file: File, data:
                 s.setSpan(android.text.style.BackgroundColorSpan(color), matchPos[i], matchPos[i] + len, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         }
-        if (spannable != null && matchPos.isNotEmpty()) applyHighlights(0) else spannable = null
+        if (spannable != null && matchPos.isNotEmpty()) applyHighlights(curMatch) else spannable = null
 
         // Prefer the rich-rendered text; only when a highlight is active do we
         // fall back to the plain-highlight spannable (rendering and highlight
         // on the same CharSequence are hard to compose portably).
         val tvText: CharSequence = when {
             spannable != null -> spannable
-            rendered != null -> rendered
+            rendered != null && windowStart == 0 && highlightLine <= 0 -> rendered
             else -> displayText
         }
         val tv = TextView(activity).apply {
@@ -172,7 +171,7 @@ private fun showTextPreviewLoaded(activity: AppCompatActivity, file: File, data:
         if (highlightLine > 0) {
             tv.post {
                 val layout = tv.layout ?: return@post
-                val lineIdx = (highlightLine - 1).coerceIn(0, layout.lineCount - 1)
+                val lineIdx = layout.getLineForOffset((anchor - windowStart).coerceIn(0, tvText.length))
                 val y = layout.getLineTop(lineIdx) - (scroll.height / 3)
                 scroll.scrollTo(0, y.coerceAtLeast(0))
             }
@@ -182,16 +181,6 @@ private fun showTextPreviewLoaded(activity: AppCompatActivity, file: File, data:
         col.addView(frame, LinearLayout.LayoutParams(MATCH, 0, 1f))
 
         if (matchPos.size > 1) {
-            var curMatch = 0
-            if (highlightLine > 0) {
-                val layout = tv.layout
-                if (layout != null) {
-                    val targetLine = highlightLine - 1
-                    curMatch = matchPos.indices.minByOrNull {
-                        kotlin.math.abs(layout.getLineForOffset(matchPos[it]) - targetLine)
-                    } ?: 0
-                }
-            }
             val navBar = com.usefulunpacker.UuActionBar(activity).apply {
                 setBackgroundColor(C["nav_bg"]!!); setPadding(0, 6, 0, 6)
             }
@@ -206,7 +195,8 @@ private fun showTextPreviewLoaded(activity: AppCompatActivity, file: File, data:
             }
             fun scrollToMatch(idx: Int) {
                 curMatch = idx.coerceIn(0, matchPos.size - 1)
-                tvCounter.text = "${curMatch + 1} / ${matchPos.size}"
+                workbenchLine = checkNotNull(rows).rowAt(windowStart + matchPos[curMatch]) + 1
+                tvCounter.text = activity.getString(R.string.search_match_position, curMatch + 1, matchPos.size)
                 applyHighlights(curMatch)
                 tv.text = spannable
                 tv.post {
@@ -222,7 +212,7 @@ private fun showTextPreviewLoaded(activity: AppCompatActivity, file: File, data:
             navBar.addView(tvCounter, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             navBar.addView(btnNext)
             col.addView(navBar, LinearLayout.LayoutParams(MATCH, WRAP))
-            scrollToMatch(curMatch)
+            tvCounter.text = activity.getString(R.string.search_match_position, curMatch + 1, matchPos.size)
         }
         return col
     }
@@ -265,9 +255,10 @@ private fun showTextPreviewLoaded(activity: AppCompatActivity, file: File, data:
         addView(UuActionRow(activity).apply {
             bind(activity.getString(R.string.localization_title), navigation = true) { showLocalizationCheck(activity, file) }
         }, LinearLayout.LayoutParams(MATCH, WRAP))
-        (activity as? MainActivity)?.let { host ->
+        // Editable ZIP entries use a temporary file and their own repack callback.
+        (activity as? MainActivity)?.takeIf { showEdit && onEdited == null }?.let { host ->
             addView(UuActionRow(activity).apply {
-                bind(activity.getString(R.string.translation_title), navigation = true) { host.showTranslationAgent(file, curEncoding) }
+                bind(activity.getString(R.string.translation_open_tab), navigation = true) { host.showTranslationAgent(file, curEncoding, workbenchLine) }
             }, LinearLayout.LayoutParams(MATCH, WRAP))
         }
         if (isRich) addView(richRow, LinearLayout.LayoutParams(MATCH, WRAP))

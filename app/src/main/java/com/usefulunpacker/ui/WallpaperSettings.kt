@@ -21,11 +21,13 @@ import com.usefulunpacker.featureThread as thread
 /** 压半透明黑（对齐 toolbar 的观感）的 view。 */
 private val BACKDROP_TRANSLUCENT = intArrayOf(
     R.id.toolbar, R.id.tabBar, R.id.pathBar, R.id.bottomBar,
+    R.id.translationWorkbenchHeader, R.id.translationWorkbenchComposer,
 )
 
 /** 彻底清空背景的 view。 */
 private val BACKDROP_TRANSPARENT = intArrayOf(
     R.id.viewPager, R.id.folderRoot, R.id.panel, R.id.previewRoot, R.id.homeRoot,
+    R.id.translationWorkbenchChat, R.id.translationWorkbenchEditor,
 )
 
 /** id → 原始背景资源，「清除背景」时照此恢复。两张表必须和上面一一对应。 */
@@ -38,6 +40,10 @@ private val BACKDROP_ORIGINAL: List<Pair<Int, Int>> = listOf(
     R.id.folderRoot to R.color.bg_file_list,
     R.id.panel to R.color.bg_file_list,
     R.id.previewRoot to R.color.bg_file_list,
+    R.id.translationWorkbenchHeader to R.color.bg_surface_raised,
+    R.id.translationWorkbenchComposer to R.color.bg_surface_raised,
+    R.id.translationWorkbenchChat to R.color.bg_surface_dark,
+    R.id.translationWorkbenchEditor to R.color.bg_surface_dark,
     // 主界面（hub）：卡片配色本身按 hasWallpaper() 现算（HomeHub.kt），
     // 这里只管 ScrollView 自己的那层底。
     R.id.homeRoot to R.color.bg_file_list,

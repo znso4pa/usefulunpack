@@ -17,7 +17,11 @@ private const val SESSION_PREF = "session_json"
 internal fun MainActivity.saveSession() {
     if (!prefs.getBoolean("restore_session", false)) return
     val arr = JSONArray()
-    for (tab in tabs) {
+    var activeFolder = 0
+    for ((index, tab) in tabs.withIndex()) {
+        // Translation drafts are persisted by the Agent session store.
+        if (tab.translationWorkbench != null) continue
+        if (index <= activeTabIndex) activeFolder = arr.length()
         val o = JSONObject()
         o.put("dir", tab.currentDir.absolutePath)
         // Custom window names survive restarts too (blank = default "窗口 N").
@@ -37,7 +41,7 @@ internal fun MainActivity.saveSession() {
         arr.put(o)
     }
     val root = JSONObject()
-    root.put("active", activeTabIndex)
+    root.put("active", activeFolder)
     root.put("tabs", arr)
     prefs.edit().putString(SESSION_PREF, root.toString()).apply()
 }

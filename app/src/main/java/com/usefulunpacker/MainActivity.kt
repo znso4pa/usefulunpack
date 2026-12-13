@@ -137,6 +137,7 @@ class MainActivity : AppCompatActivity() {
 
     internal fun restartDirObserver(dir: File) {
         val tab = activeTab
+        if (tab.translationWorkbench != null) return
         tab.dirObserver?.stopWatching()
         tab.dirObserver = null
         tab.refreshHandler.removeCallbacks(tab.refreshRunnable)
@@ -239,9 +240,13 @@ class MainActivity : AppCompatActivity() {
         // All fragments stay attached (one per slot); only `tabs.size` are visible.
         viewPager.registerOnPageChangeCallback(object : androidx.viewpager2.widget.ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
+                val selected = tabs.getOrNull(position) ?: return
                 activeTabIndex = position
                 // Dialogs opened from a tab are rooted to it: hide the ones that
                 // don't belong to the now-active tab, restore the ones that do.
+                for (tab in tabs) {
+                    if (tab !== selected) tab.translationWorkbench?.releaseInput()
+                }
                 syncRootedDialogs()
                 syncDrawerToTab()
                 // 终端层按 tab 扎根：切走 GONE 隐藏，切回 owner tab 自动恢复。
@@ -259,7 +264,7 @@ class MainActivity : AppCompatActivity() {
                 // newly-active tab (fileToMove / multiSelectMode are per-tab).
                 updatePasteButton()
                 // 全局多选会话：切换到新 tab 时自动进入多选模式
-                if (globalMultiSelectMode) {
+                if (globalMultiSelectMode && activeTab.translationWorkbench == null) {
                     enterMultiSelectMode(activeTab)
                     // 隐藏其他 tab 的 batch bar（它们不再是活跃 tab）
                     for (t in tabs) { if (t !== activeTab) syncMultiBar(t) }
@@ -438,6 +443,11 @@ class MainActivity : AppCompatActivity() {
         // 终端层最顶：back 先关终端（必须排在 previewActive 之前 —— 预览态下
         // 开着终端时，back 的预期是收起终端而不是退出预览）。
         if (_terminalPanel?.onBackPressed() == true) return
+        val workbenchTab = activeTab
+        workbenchTab.translationWorkbench?.let { workbench ->
+            if (!workbench.onBack()) closeTab(workbenchTab)
+            return
+        }
         // 主界面盖在最上：back 直接退出 —— hub 是每页的「封面」，不是导航栈的一层
         //（置位/复位只发生在 showHome / enterBrowser）。必须排在 previewActive 之前：
         // hub 盖着预览时，back 的预期是退出而不是收一个看不见的预览。
@@ -553,7 +563,10 @@ class MainActivity : AppCompatActivity() {
                 com.usefulunpacker.deleteOutputChecked(editDir)
             }
         } catch (failureCause: Exception) { com.usefulunpacker.AppDiagnostics.failure("MainActivity", failureCause);}
-        tabs.forEach { it.stopObserver() }
+        tabs.forEach {
+            it.translationWorkbench?.onClose?.invoke()
+            it.stopObserver()
+        }
         // Only drop archive registrations owned by THIS instance's tabs — on
         // rotation the new activity may have already re-registered its previews,
         // and a blanket clearAll() would silently kill the same-archive mutex.
@@ -563,7 +576,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     internal fun restartDirObserverFor(tab: TabState) {
-        if (!tabs.contains(tab)) return
+        if (!tabs.contains(tab) || tab.translationWorkbench != null) return
         val wasActive = activeTab === tab
         if (wasActive) {
             restartDirObserver(tab.currentDir)
@@ -647,17 +660,25 @@ class MainActivity : AppCompatActivity() {
     /** Display title of a tab: its custom name, or the default "窗口 N". */
     internal fun tabTitle(tab: TabState): String {
         val idx = tabs.indexOf(tab)
-        return tab.title.ifEmpty { "窗口 ${(idx + 1).coerceAtLeast(1)}" }
+        return tab.title.ifEmpty {
+            tab.translationWorkbench?.let { getString(R.string.translation_session, visibleAgentText(it.source.name)) }
+                ?: "窗口 ${(idx + 1).coerceAtLeast(1)}"
+        }
     }
 
     internal fun updateTitle() {
+        val tab = tabs.getOrNull(activeTabIndex)
+        val workbench = tab?.translationWorkbench != null
+        findViewById<View>(R.id.toolbar)?.visibility = if (workbench) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.dividerToolbar)?.visibility = if (workbench) View.GONE else View.VISIBLE
+        btnAddFolder?.visibility = if (workbench || tab?.multiSelectMode == true) View.GONE else View.VISIBLE
         val isCompress = prefs.getInt("work_mode", 0) == 1
         findViewById<TextView>(R.id.tvTitle)?.text =
             "UsefulUnpack" + (if (isCompress) getString(R.string.title_mode_compress) else getString(R.string.title_mode_archive))
         tabAdapter.notifyDataSetChanged()
     }
 
-    internal fun addTab(directory: File? = null) {
+    internal fun addTab(directory: File? = null, selectNew: Boolean = true, configure: (TabState) -> Unit = {}) {
         if (tabs.size >= MAX_TABS) {
             toast(getString(R.string.msg_max_tabs))
             return
@@ -670,9 +691,13 @@ class MainActivity : AppCompatActivity() {
         // 新窗口落在主界面（hub）—— 它是每页的入口；恢复会话的 tab 不置位，
         // 直接回到上次所在的目录（homeVisible 默认 false）。见 browse/HomeHub.kt。
         tab.homeVisible = directory == null
+        configure(tab)
         tabs.add(tab)
         rebuildPager()
-        viewPager.post { viewPager.currentItem = tabs.size - 1 }
+        viewPager.post {
+            val index = tabs.indexOf(tab)
+            if (selectNew && index >= 0) viewPager.setCurrentItem(index, tab.translationWorkbench == null)
+        }
         // 新 tab 的视图还没创建，但已有的那几份也别因为重建而回到不透明底
         refreshBackdrop()
     }
@@ -739,7 +764,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     internal fun closeTab(tab: TabState) {
-        if (tabs.size <= 1) return // keep at least one
+        if (!tabs.contains(tab)) return
+        if (tabs.size <= 1) {
+            if (tab.translationWorkbench == null) return
+            addTab()
+        }
         // 工作区 tab：关闭前询问是否同时清理缓存目录（是=删 ws/<hash>，否=保留，
         // 下次同一归档开工作区直接复用）。删除放后台线程——大目录同步删会卡 UI。
         val ws = tab.wsDir
@@ -761,6 +790,8 @@ class MainActivity : AppCompatActivity() {
         if (tabs.size <= 1) return // keep at least one
         val idx = tabs.indexOf(tab)
         if (idx < 0) return
+        tab.translationWorkbench?.releaseInput()
+        tab.translationWorkbench?.onClose?.invoke()
         tab.stopObserver()
         // Any dialog this tab opened goes with it.
         dismissRootedDialogsFor(tab.tabId)
@@ -769,6 +800,7 @@ class MainActivity : AppCompatActivity() {
         tabs.removeAt(idx)
         if (activeTabIndex > idx) activeTabIndex--
         if (activeTabIndex >= tabs.size) activeTabIndex = tabs.size - 1
+        val nextTab = tabs[activeTabIndex]
         // 终端扎根的 tab 可能刚被关掉：owner 不在了就彻底移除。onPageSelected
         // 在 index 不变时不触发，必须在这里显式走一次。
         _terminalPanel?.onTabChanged(tabs.getOrNull(activeTabIndex)?.tabId ?: -1)
@@ -777,8 +809,10 @@ class MainActivity : AppCompatActivity() {
         // that still points at the removed tab.
         rebuildPager()
         viewPager.post {
-            viewPager.currentItem = activeTabIndex
+            val nextIndex = tabs.indexOf(nextTab)
+            if (nextIndex >= 0) viewPager.setCurrentItem(nextIndex, false)
             restartDirObserver(activeTab.currentDir)
+            updateTitle()
         }
     }
 

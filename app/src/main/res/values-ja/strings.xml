@@ -454,7 +454,7 @@
         <item>ターミナルと uu コマンド\nツールバーの ⋋ でフルスクリーン ターミナルを開きます。現在のウィンドウに紐づき：タブを切り替えると隠れ、戻ると出力/履歴/cd はそのまま。"uu help" でコマンド一覧：uu fmt（対応形式）、uu info &lt;ファイル&gt;（1 行の形式キー）、uu l &lt;アーカイブ&gt; [-a]（エントリ一覧）、uu scan &lt;ファイル&gt;（シグネチャスキャン）。ls はアプリの並び順で各ファイルに fN タグを付与（ファイルのみ）；スキャンヒットは fN バイト範囲記述子として登録——"uu l f0" で carve せずに埋め込み ZIP を直接一覧；ホストファイルが変わると記述子は無効化。内蔵コマンド：ls / pwd / cd（紐づくウィンドウを移動）/ help；それ以外はシステムシェルで実行。"uu x &lt;アーカイブ&gt; [-o 出力先] [エントリ] [-p pw]" で解凍（エントリはワイルドカード可、完全なエントリパスに対して一致。例：「uu x game.xp3 \"*.png\"」。「uu l -j」は生のエントリ JSON を出力）（進捗はターミナル内に直接描画——動くバー + バイト数/現在ファイル/項目カウンタ、ダイアログなし）、完了時に all set を表示；"uu c &lt;src&gt; &lt;out.ext&gt; [-f key] [level] [splitMB] [-p pw]" で圧縮（out.pfs は -f pfs か -f pf6 が必要）。uu hash は MD5 + SHA-256；uu cp / mv / rn / rm（rm はゴミ箱、-f で完全削除）；uu cat でアーカイブ内テキスト表示（-e shift-jis/utf-8/utf-16/gbk でエンコーディング指定可）、uu grep -i でフォルダ/アーカイブ内検索、uu set でエントリ差し替え（-cn コピー保存）；吉里吉里アーカイブの cxdec 暗号化状態は「uu l」とプレビュータイトルに表示され、圧縮時は「uu c ... -e cxdec」で再現できます（フォルダ内に xp3filter.tjs/.tpm か暗号化済み .xp3 が必要）；tree / du / stat / mkdir / cso ほか、ワイルドカードも全コマンドで利用可（uu x *.zip）。パイプと連結にも対応：「uu l a.zip | grep main」「uu l a.zip > list.txt」「cd sub &amp;&amp; uu x *.zip」、および「uu run script.uut」で UUT スクリプトを実行できます——変数（"set v = text"）、スクリプト引数（"uu run x.uut a b" → $1/$2/$argc/$args）、出力キャプチャ（"set v = $(uu info a.zip)" → "if v = xp3 then uu x a.zip"）、行内/ブロック分岐（"if v = xp3" … "else" … "end"）、ループ（"for a in *.zip" … "end"、カウントは "for i in 1..5"）、ファイル判定（"if exist out/"）、「直前のコマンドの終了コード」"$?"（"a ; echo rc=$?" でも読める）、"break"/"continue" 付き "while" ループ、"else if" 連鎖、整数演算（"set n = $n + 1"）、数値比較（"if n &gt; 3"）、"||" 連結、コマンド出力を行単位で反復する "for x in $(コマンド)"、早期終了の "return [コード]"。「uu l -t」はエントリをツリー表示、「uu l -S」はサイズ降順、「uu cat」は plain テキストも表示、「uu rmd」はワイルドカード可；「uu cp / uu mv -f」は上書き（冪等スクリプト向け）；UUT の行末 "# コメント" 対応；パイプフィルタに "sort [-r]"。スクリプト内で使えるのは uu / ls / cd / pwd / help / echo のみで、シェルにはなりません。エラーで停止（"-k" で続行）、各行はエコーされます。「uu img &lt;src...&gt; &lt;jpg|png|webp&gt; [-o dir] [-q n]」は画像変換（上書きせず、実際の出力パスを表示）、「uu fd [fN...]」は fN 記述子の一覧（サイズ・オフセット・鮮度つき）。"am start --es uut /sdcard/x.uut" で文字入力なしにヘッドレス実行でき、&lt;script&gt;.log も残ります。実行中は進捗行タップでキャンセル可</item>
         <item>翻訳チェック\nテキストのプレビューから翻訳チェックを開き、原文と訳文を選択します。標準では厳密な文字コードのみ確認します。BOM・改行・文字コードの変更だけでは問題としません。Python のフィールドや POSIX printf の規則は、構文と行対応が確かな場合のみ有効にしてください。未対応の構文は行ごと省略します。ファイルは変更せず、翻訳品質やエンジン互換性の判定は行いません。</item>
         <item>フォルダー比較と UU チェック\nフォルダーを長押し → 別のフォルダーと比較。開いているタブからも選べます。実際のバイトを読み取り専用で比較し、追加・削除・変更を表示します。不明な結果は未完了とします。テキストを選ぶと同じウィンドウで行差分や翻訳チェックへ進めます。UU/UUT：uu dircmp a b -j、uu check a.txt b.txt --profile named -j。終了値 0 は問題なし、1 は差分・要確認、2 は未完了・エラー。スクリプトでは || や uu run -k で差分を処理できます。</item>
-        <item>Agent 翻訳ワークスペース\nテキストプレビューから起動し、出力文字コードと物理行ごとのプレーンテキストを確認します。開始行と 1–8 行の範囲を指定すると AI が右側の下書きに訳文を入力します。説明やツール履歴は会話に表示。取り消し、行の復元、プレビューに対応し、第 3 段階の権限でコピーを確認保存できます。下書きは会話と再開され、会話削除時に消去します。 ローカル検査はモデルを呼ばず、項目から該当行に戻れます。未処理、AI 下書き、確認待ち、確認済みを記録し、編集で確認を解除、取り消しで文字と状態を復元します。書式構文は明示的に選択してください。 翻訳メニューの連続バッチで行範囲、試行回数、Token 予算を設定できます。一時停止・再開とタスク一覧の結果表示に対応。既存の下書きと確認済み行を除外し、失敗を自動再試行せず、ファイルのコピーも自動保存しません。 翻訳メニューで確認待ち・未処理の行へ移動できます。行メニューで現在の一行を確認して次へ進めます。保存・読み込み中は表を一時的に読み取り専用にします。</item>
+        <item>Agent 翻訳ワークスペース\nテキストプレビューや検索結果から専用タブを開きます。選択範囲の先頭からオフラインで一行ずつ試読できます。出力文字コードと物理行ごとのプレーンテキストを確認します。開始行と 1–8 行の範囲を指定すると AI が右側の下書きに訳文を入力します。説明やツール履歴は会話に表示。取り消し、行の復元、プレビューに対応し、第 3 段階の権限でコピーを確認保存できます。下書きは会話と再開され、会話削除時に消去します。 ローカル検査はモデルを呼ばず、項目から該当行に戻れます。未処理、AI 下書き、確認待ち、確認済みを記録し、編集で確認を解除、取り消しで文字と状態を復元します。書式構文は明示的に選択してください。 翻訳メニューの連続バッチで行範囲、試行回数、Token 予算を設定できます。一時停止・再開とタスク一覧の結果表示に対応。既存の下書きと確認済み行を除外し、失敗を自動再試行せず、ファイルのコピーも自動保存しません。 翻訳メニューで確認待ち・未処理の行へ移動できます。行メニューで現在の一行を確認して次へ進めます。保存・読み込み中は表を一時的に読み取り専用にします。</item>
         <item>プロジェクト用語・人物カード\n翻訳作業台のメニューから開きます。明示的に有効化した確認済みルールのうち、選択原文に完全一致する項目だけを添付。各バッチ最大 1,536 UTF-8 バイトで入力トークンが増えます。ファイルの自動書き換えなし。保存済みルールは手動で読み込みます。</item>
         <item>確認済み訳文メモリ\n作業台メニューから、ユーザー確認済み行を明示的に収集。選択原文の完全一致をプレビューして個別に適用できます。未処理行の訳が一つなら一括適用できます。異なる訳を分離し、古い行を上書きしません。適用後は未確認で、取り消し可能。モデル呼び出しなし。フォルダーのメモリは会話とは独立しており、パネルで消去できます。</item>
         <item>プロジェクト翻訳納品チェック\nフォルダー長押し → フォルダー比較から起動。宣言済み拡張子の相対パス完全一致で読み取り専用検査。エンジン解析・品質判定はしません。欠落・余分・未対応・上限到達は未完了。本文なしの件数とハッシュをローカル JSON に手動出力。UU/UUT のプロジェクトオプションは uu help を参照。MCP: LOCALIZATION_CHECK の scope=project。</item>
@@ -794,6 +794,7 @@
     <string name="home_last_dir">前回：%1$s</string>
     <string name="home_cmds_tag">uu · %1$d コマンド</string>
     <string name="agent_title">ファイル Agent</string>
+    <string name="agent_load_earlier">以前の会話を読み込む（残り %1$d 件）</string>
     <string name="agent_workspace">作業フォルダ</string>
     <string name="agent_model_settings">モデル設定</string>
     <string name="agent_data_notice">メッセージとファイル名や出力先などのメタデータが、設定したモデルの接続先に送信されます。</string>
@@ -1072,6 +1073,8 @@
     <string name="line_edit_discard_prompt">今回の行編集を破棄しますか？</string>
 
     <string name="agent_changes_back">会話に戻る</string>
+    <string name="agent_change_copy_path">パスをコピー</string>
+    <string name="agent_change_copied">パスをコピーしました</string>
     <string name="agent_changes_count">今回の変更・%1$d ファイル</string>
     <string name="agent_changes_count_diff">今回の変更・%1$d ファイル・+%2$d −%3$d</string>
     <string name="agent_change_added">追加・%1$s</string>
@@ -1168,6 +1171,14 @@
     <string name="translation_reset_row">この行を戻す</string>
     <string name="translation_reset_all">すべて戻す</string>
     <string name="translation_reset_notice">この下書きの訳文と取り消し履歴をすべて消去しますか？原文と保存済みコピーは保持します。</string>
+    <string name="search_match_position">一致 %1$d/%2$d</string>
+    <string name="translation_open_tab">翻訳ワークベンチを新規タブで開く</string>
+    <string name="translation_reader_edit">この行を編集</string>
+    <string name="translation_range_start_hint">開始行は 1〜%1$d です</string>
+    <string name="translation_range_hint">ここから選べるのは 1〜%1$d 行です</string>
+    <string name="translation_reader_previous">前の行</string>
+    <string name="translation_reader_next">次の行</string>
+    <string name="translation_reader_position">%1$d 行目 · 区間 %2$d/%3$d</string>
     <string name="translation_preview">プレビュー</string>
     <string name="translation_table">対訳に戻る</string>
     <string name="translation_original">原文 · 読取専用</string>

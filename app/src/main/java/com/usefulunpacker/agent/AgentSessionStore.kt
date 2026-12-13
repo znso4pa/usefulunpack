@@ -38,7 +38,7 @@ internal fun AgentSession.completeTurn(exchange: AgentExchange): AgentSession {
     return copy(turns = earlier + exchange)
 }
 
-internal data class AgentSessionSummary(val id: String, val revision: Long, val title: String)
+internal data class AgentSessionSummary(val id: String, val revision: Long, val title: String, val translation: Boolean)
 
 internal data class AgentSessionCatalog(val sessions: List<AgentSessionSummary>, val unreadableCount: Int)
 
@@ -59,7 +59,7 @@ internal data class AgentSession(
 ) {
     val title: String get() = customName ?: turns.firstOrNull()?.question?.lineSequence()?.firstOrNull().orEmpty().take(70)
     val feature: String get() = "agent_session_$id"
-    val summary: AgentSessionSummary get() = AgentSessionSummary(id, revision, title)
+    val summary: AgentSessionSummary get() = AgentSessionSummary(id, revision, title, translation)
 
     fun canCheckEngineLocally(question: String, referenceSelected: Boolean): Boolean =
         taskMode.includes("DETECT_GAME_ENGINE") && turns.isEmpty() && context.isBlank() && !referenceSelected &&

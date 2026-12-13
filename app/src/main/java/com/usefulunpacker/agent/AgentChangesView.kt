@@ -9,7 +9,12 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 
 /** Replaces the conversation viewport. It creates neither a tab nor an Android window. */
-internal class AgentChangesView(context: Context, onBack: () -> Unit) : LinearLayout(context) {
+internal class AgentChangesView(
+    context: Context,
+    private val resolvePath: (String) -> String,
+    onBack: () -> Unit,
+) : LinearLayout(context) {
+    private var currentPath: String? = null
     private val title = TextView(context).apply {
         UuMetrics.text(this)
         maxLines = 2
@@ -37,12 +42,22 @@ internal class AgentChangesView(context: Context, onBack: () -> Unit) : LinearLa
                 setOnClickListener { onBack() }
             })
             addView(title, LayoutParams(0, WRAP, 1f))
+            addView(UuButton(context).apply {
+                actionStyle = ActionStyle.TEXT
+                setText(R.string.agent_change_copy_path)
+                setOnClickListener {
+                    val path = currentPath ?: return@setOnClickListener
+                    copyToClipboard(context, resolvePath(path))
+                    UuNotice.makeText(context, R.string.agent_change_copied, android.widget.Toast.LENGTH_SHORT).show()
+                }
+            })
         })
         addView(summary)
         addView(list, LayoutParams(MATCH, 0, 1f))
     }
 
     fun show(change: AgentFileChange, note: String? = null) {
+        currentPath = change.path
         title.text = context.agentChangeLabel(change)
         summary.text = context.getString(R.string.agent_change_sizes, change.beforeSize, change.afterSize) +
             if (change.limited) "\n" + context.getString(R.string.agent_changes_metadata)

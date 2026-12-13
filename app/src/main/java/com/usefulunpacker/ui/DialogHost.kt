@@ -41,7 +41,13 @@ internal fun MainActivity.syncDrawerToTab() {
     syncingDrawerTab = true
     try {
         drawerOpenTabs.retainAll(tabs.map { it.tabId }.toSet())
-        if (activeTab.tabId in drawerOpenTabs) drawer.openDrawer(androidx.core.view.GravityCompat.START, false)
+        val workbench = activeTab.translationWorkbench != null
+        val lock = if (workbench) androidx.drawerlayout.widget.DrawerLayout.LOCK_MODE_LOCKED_CLOSED
+            else androidx.drawerlayout.widget.DrawerLayout.LOCK_MODE_UNLOCKED
+        if (drawer.getDrawerLockMode(androidx.core.view.GravityCompat.START) != lock) {
+            drawer.setDrawerLockMode(lock, androidx.core.view.GravityCompat.START)
+        }
+        if (!workbench && activeTab.tabId in drawerOpenTabs) drawer.openDrawer(androidx.core.view.GravityCompat.START, false)
         else drawer.closeDrawer(androidx.core.view.GravityCompat.START, false)
     } finally { syncingDrawerTab = false }
 }

@@ -32,7 +32,7 @@ internal object AgentStreamingAcceptance {
                 val session=store.save(AgentSession(workspace=directory.path,baseUrl=prefs.getString("agent_base_url","").orEmpty(),model=model,
                     translation=draft!=null,streaming=true,taskMode=if(draft!=null) AgentTaskMode.LOCALIZATION else AgentTaskMode.GENERAL,
                     customName="Synthetic stream · $name",maxOutputTokens=limit),translation=draft?.snapshot())
-                val record=JSONObject().put("case",name).put("modelAlias","dsv4.1f").put("streaming",true).put("generationLimit",limit)
+                val record=JSONObject().put("case",name).put("modelAlias","fixture").put("streaming",true).put("generationLimit",limit)
                 val usage=JSONArray();val wire=JSONArray();record.put("usage",usage).put("wireBytes",wire);records.put(record)
                 val scope=AppDiagnostics.enterIntent(session.feature,listOf(key),newChain=true)
                 val request=AgentRequest();request.setWorker(Thread.currentThread())

@@ -52,8 +52,14 @@ internal fun readTranslationSnapshot(file: File): TranslationSnapshot {
 
 /** Called under the session store lock, including owner deletion and out-of-order autosaves. */
 internal fun writeTranslationSnapshot(file: File, snapshot: TranslationSnapshot) {
-    if (file.isFile && readTranslationSnapshot(file).revision > snapshot.revision) return
-    val bytes = snapshot.json().toString().toByteArray(Charsets.UTF_8)
+    val saved = if (file.isFile) readTranslationSnapshot(file) else null
+    val content = if (saved != null && saved.revision > snapshot.revision) saved else snapshot
+    // Navigation and content can be saved in different orders without invalidating a model proposal.
+    val selection = if ((saved?.selection?.revision ?: 0) > (snapshot.selection?.revision ?: 0)) {
+        saved?.selection
+    } else snapshot.selection
+    if (content === saved && selection == saved?.selection) return
+    val bytes = content.copy(selection = selection).json().toString().toByteArray(Charsets.UTF_8)
     if (bytes.size > TRANSLATION_STORAGE_LIMIT) throw IOException("Translation draft exceeds limit")
     val temp = File(file.parentFile, "${file.name}.tmp")
     withPrivateTemporary(temp) {

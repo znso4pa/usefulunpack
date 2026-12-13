@@ -133,6 +133,9 @@ class TabState(val tabId: Int) {
     // （由预览 ⋮「在窗口中打开」创建）。关闭 tab 时据此弹出「同时清理缓存？」。
     var wsDir: File? = null
 
+    // Lives for the tab's lifetime, including pager rebuilds when another tab closes.
+    internal var translationWorkbench: TranslationWorkbenchTab? = null
+
     fun stopObserver() {
         dirObserver?.stopWatching()
         dirObserver = null

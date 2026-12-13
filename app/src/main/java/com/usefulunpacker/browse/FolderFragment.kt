@@ -21,8 +21,6 @@ class FolderFragment : Fragment() {
         private set
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
-        val root = inflater.inflate(R.layout.folder_view, container, false)
-
         // Use the shared TabState owned by MainActivity.tabs, keyed by tab id.
         // This keeps per-tab state (currentDir, selection, etc.) consistent
         // between the fragment and the activity's active-tab delegation.
@@ -32,6 +30,14 @@ class FolderFragment : Fragment() {
         // one — a stale/out-of-range position (after closeTab/rebuild) falls back
         // to the nearest valid tab so the view and the delegated state stay in sync.
         tab = act.tabs.getOrNull(id) ?: act.tabs[act.tabs.lastIndex]
+        tab.translationWorkbench?.let { workbench ->
+            return FrameLayout(act).apply {
+                (workbench.content.parent as? ViewGroup)?.removeView(workbench.content)
+                addView(workbench.content, FrameLayout.LayoutParams(MATCH, MATCH))
+                if (act.hasWallpaper()) applyBackdropInTree(this)
+            }
+        }
+        val root = inflater.inflate(R.layout.folder_view, container, false)
 
         tab.listFiles = root.findViewById(R.id.listFiles)
         tab.tvPath = root.findViewById(R.id.tvPath)
@@ -371,6 +377,7 @@ class FolderFragment : Fragment() {
         // auto-refreshing; it's re-registered anyway on onResume/nav.
         val act = activity as? MainActivity
         if (act == null || !act.tabs.contains(tab)) tab.stopObserver()
+        if (tab.translationWorkbench != null) (view as? FrameLayout)?.removeAllViews()
         // Views are gone — clear the bound flag so a debounce refresh firing
         // in the rebind window can't write into the detached ListView/TextViews
         // (onCreateView sets it back once the new views exist). Also drop the

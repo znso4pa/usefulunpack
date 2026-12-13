@@ -1,6 +1,6 @@
 # UsefulUnpack
 
-> 目前開發版本：**7.1.0** · `versionCode 37`。本文對應 `main` 原始碼，已發布安裝包見 [Releases](https://github.com/znso4pa/usefulunpack/releases)。[CI 範圍與本機檢查](docs/ci.md)。
+> 目前開發版本：**7.2.0** · `versionCode 38`。本文對應 `main` 原始碼，已發布安裝包見 [Releases](https://github.com/znso4pa/usefulunpack/releases)。[CI 範圍與本機檢查](docs/ci.md)。
 
 [**中文**](README-zh.md) | [**English**](README.md) | [**繁體中文**](README-zh-TW.md) | [**日本語**](README-ja.md)
 
@@ -14,7 +14,7 @@
 
 | 功能 | 說明 |
 |------|------|
-| **Agent 翻譯工作台** | 從文字預覽進入，左欄原文唯讀、右欄 AI 分批填寫草稿；支援手改、復原、預覽及對話還原，第三級權限確認後儲存副本。[使用與真機測試](docs/agent-translation.md)。 |
+| **Agent 翻譯工作台** | 從文字預覽或搜尋結果開啟獨立分頁。選段翻譯後可從首行逐行試讀，關閉後從對話接續編輯。支援復原，第三級權限確認後儲存副本。[使用與真機測試](docs/agent-translation.md)。 |
 | **專案術語 / 確認譯文記憶** | 工作台更多選單：手動啟用命中術語和人物卡；僅收錄確認行，精確搜尋、預覽套用與復原。記憶重用不請求模型。[使用說明](docs/agent-translation.md)。 |
 | **檔案 Agent / 任務中心** | 從首頁或更多選單進入。四級權限、任務模式、本機對話、按需文件與變更回執。檔案工具在本機執行；模型對話及獲准工具結果傳送至使用者設定的 Base URL。[本機 MCP](docs/local-mcp.md) · [Token 驗收](docs/agent-token-matrix.md)。 |
 | **目錄比對 / UU 檢查** | 長按資料夾 → 與另一個目錄比對。唯讀比較實際位元組、篩選變化，在原視窗查看文字增刪。共用 `COMPARE_DIRECTORY`、`uu dircmp` / `uu check`，UUT 可直接呼叫。[規則與結束碼](docs/directory-comparison.md)。 |

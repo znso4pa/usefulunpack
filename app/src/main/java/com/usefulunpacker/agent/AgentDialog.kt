@@ -2,21 +2,15 @@ package com.usefulunpacker
 
 import android.app.AlertDialog
 import android.content.Context
-import android.graphics.Rect
 import android.os.Environment
 import android.text.InputFilter
 import android.text.InputType
 import android.view.View
 import android.view.WindowManager
-import android.view.KeyEvent
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
-import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.doOnLayout
 import androidx.core.view.isVisible
 import java.io.File
 import java.util.concurrent.CancellationException
@@ -27,13 +21,18 @@ private const val PREF_AGENT_BASE_URL = "agent_base_url"
 private const val PREF_AGENT_MODEL = "agent_model"
 private const val PREF_AGENT_OUTPUT_TOKENS = "agent_output_tokens"
 private const val PREF_AGENT_STREAMING = "agent_streaming"
-private const val MAX_PROMPT_CHARS = 4096
+internal const val MAX_PROMPT_CHARS = 4096
 
-private data class AgentDraft(val text: String, val unsavedSession: AgentSession?)
-
-internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null, openingTabId: Int = activeTab.tabId) {
+internal fun MainActivity.showAgent(
+    initialTranslation: TranslationDraft? = null,
+    openingTabId: Int = activeTab.tabId,
+    workbenchTab: TabState? = null,
+    initialWorkbenchLine: Int = 0,
+    restoredSession: AgentSession? = null,
+    translationOwner: Any = Any(),
+) {
     val storage = Environment.getExternalStorageDirectory()
-    val initialDir = currentDir
+    val initialDir = workbenchTab?.currentDir ?: currentDir
     val ownerTabId = openingTabId
     val store = AgentSessionStore(File(noBackupFilesDir, "agent-sessions"))
     val credentials = AgentCredentials(File(noBackupFilesDir, "agent-credentials"))
@@ -45,266 +44,139 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
             .takeIf { it in AGENT_OUTPUT_TOKEN_RANGE } ?: DEFAULT_AGENT_OUTPUT_TOKENS,
     )
     var translation = initialTranslation
-    var session = newSession().let { if (initialTranslation == null) it else it.copy(
+    var pendingWorkbenchLine = initialWorkbenchLine
+    var session = restoredSession ?: newSession().let { if (initialTranslation == null) it else it.copy(
         workspace = initialTranslation.source.parent, taskMode = AgentTaskMode.LOCALIZATION, translation = true)
         .withName(getString(R.string.translation_session, initialTranslation.source.name)) }
+    val sessions = AgentSessionController(store, translationOwner)
+    val panel = AgentPanel(this, workbenchTab, { session.workspace }).apply { bindCompactChrome() }
+    val host: AgentHost = if (workbenchTab == null) AgentDialogHost(this, ownerTabId)
+        else AgentTabHost(this, workbenchTab, checkNotNull(initialTranslation).source)
     var translationView: TranslationWorkspaceView? = null
     var persistTranslation: () -> Unit = {}
     var exportTranslation: () -> Unit = {}
-    val translationOwner = Any()
     var claimedTranslation: String? = null
     var releaseTranslation: () -> Unit = {}
-    val translationHost = FrameLayout(this).apply { isVisible = false }
-    val drafts = mutableMapOf<String, AgentDraft>()
     var pendingReference: AgentReferenceDocument? = null
     var activeRequest: AgentRequest? = null
     var activeBatch: TranslationBatchRunner? = null
     var pendingBatch: TranslationBatchCommand? = null
     var openBatch: () -> Unit = {}
     var activeApproval: AlertDialog? = null
-    val conversation = agentForm()
-    val scroll = UuScrollView(this).apply {
-        setBackgroundColor(context.getColor(R.color.bg_surface_dark))
-        addView(conversation)
+
+    fun showTranslation() {
+        if (translationView == null) return
+        panel.showTranslation()
     }
-    val sessionRow = UuActionRow(this)
-    val sessionNameRow = UuActionRow(this)
-    val workspaceRow = UuActionRow(this)
-    val engineRow = UuActionRow(this)
-    val modelRow = UuActionRow(this)
-    val permissionRow = UuActionRow(this)
-    val contextRow = UuActionRow(this)
-    val documentsRow = UuActionRow(this)
-    val tasksRow = UuActionRow(this).apply {
-        bind(getString(R.string.task_center_title), navigation = true) { showTaskCenter() }
-    }
-    val referenceRow = UuActionRow(this).apply { isVisible = false; maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
-    val labels = listOf(R.string.agent_perm_read, R.string.agent_perm_archive,
-        R.string.agent_perm_edit, R.string.agent_perm_full).map(::getString)
-    val status = TextView(this).apply {
-        UuMetrics.text(this)
-        setTextIsSelectable(true)
-        maxLines = 2
-        ellipsize = android.text.TextUtils.TruncateAt.END
-        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        visibility = View.GONE
-    }
-    val prompt = agentField(R.string.agent_prompt, MAX_PROMPT_CHARS).apply {
-        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-        imeOptions = imeOptions or EditorInfo.IME_FLAG_NO_EXTRACT_UI
-        minLines = 1
-        maxLines = 3
-    }
-    val send = UuButton(this).apply {
-        actionStyle = ActionStyle.PRIMARY
-        setText(R.string.agent_send)
-    }
-    val stop = UuButton(this).apply {
-        actionStyle = ActionStyle.TEXT
-        setText(R.string.action_cancel)
-        visibility = View.GONE
-    }
-    val mode = UuButton(this).apply { actionStyle = ActionStyle.TEXT }
-    val modeBar = UuActionBar(this).apply {
-        addView(mode, LinearLayout.LayoutParams(0, WRAP, 1f))
-        addView(referenceRow, LinearLayout.LayoutParams(0, WRAP, 1f))
-    }
-    val rows = listOf(sessionRow, sessionNameRow, workspaceRow, engineRow, modelRow, permissionRow, contextRow,
-        documentsRow, referenceRow)
-    sessionRow.maxLines = 2
-    sessionRow.ellipsize = android.text.TextUtils.TruncateAt.END
-    val details = agentSection(sessionNameRow, workspaceRow, engineRow, modelRow, permissionRow, contextRow, documentsRow, tasksRow)
-        .apply { visibility = View.GONE }
-    val settings = UuIconButton(this).apply {
-        setImageResource(R.drawable.ic_settings)
-        contentDescription = getString(R.string.agent_conversation_settings)
-    }
-    val close = UuButton(this).apply {
-        actionStyle = ActionStyle.TEXT
-        setText(R.string.action_close)
-    }
-    val workbench = UuButton(this).apply { actionStyle = ActionStyle.TEXT; setText(R.string.translation_tab); isVisible = initialTranslation != null }
-    conversation.addView(details)
-    conversation.addSpaced(TextView(this).apply {
-        UuMetrics.text(this)
-        setTextColor(context.getColor(R.color.text_secondary))
-        setText(R.string.agent_data_notice)
-    }, R.dimen.space_sm)
-    val turnCards = mutableMapOf<Int, AgentTurnCard>()
-    val messages = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    conversation.addView(messages)
-    val conversationHeader = UuActionBar(this).apply {
-        setBackgroundColor(context.getColor(R.color.bg_surface_raised))
-        addView(sessionRow, LinearLayout.LayoutParams(0, WRAP, 1f))
-        addView(settings, LinearLayout.LayoutParams(WRAP, WRAP))
-        addView(workbench, LinearLayout.LayoutParams(WRAP, WRAP))
-        addView(close, LinearLayout.LayoutParams(WRAP, WRAP))
-    }
-    lateinit var changeView: AgentChangesView
-    val composer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    fun returnToConversation() {
-        changeView.isVisible = false
-        scroll.isVisible = true
-        conversationHeader.isVisible = true
-        translationHost.isVisible = false
-        composer.isVisible = true; modeBar.isVisible = true
-        workbench.setText(R.string.translation_tab)
-    }
-    changeView = AgentChangesView(this) {
-        returnToConversation()
-        composer.isVisible = true
-    }.apply { isVisible = false }
-    fun showFileChange(change: AgentFileChange) {
-        (getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)?.hideSoftInputFromWindow(prompt.windowToken, 0)
-        prompt.clearFocus()
-        changeView.show(change)
-        changeView.isVisible = true
-        translationHost.isVisible = false
-        scroll.isVisible = false
-        conversationHeader.isVisible = false
-        composer.isVisible = false
-    }
-    val panel = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        addView(conversationHeader)
-        addView(FrameLayout(context).apply {
-            addView(scroll, FrameLayout.LayoutParams(MATCH, MATCH))
-            addView(changeView, FrameLayout.LayoutParams(MATCH, MATCH))
-            addView(translationHost, FrameLayout.LayoutParams(MATCH, MATCH))
-        }, LinearLayout.LayoutParams(MATCH, 0, 1f))
-        addView(status)
-        addView(composer.apply {
-            val inset = UuMetrics.px(context, R.dimen.space_sm)
-            setPadding(inset, 0, inset, inset)
-            setBackgroundColor(context.getColor(R.color.bg_surface_raised))
-            addView(modeBar)
-            addView(UuActionBar(context).apply {
-                addView(prompt, LinearLayout.LayoutParams(0, WRAP, 1f))
-                addView(send, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(8) })
-                addView(stop, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(8) })
-            })
-        })
-    }
-    val dialog = UuDialogBuilder(this).setView(panel).create()
-    dialog.setOnKeyListener { _, key, event ->
-        if (key == KeyEvent.KEYCODE_BACK && (changeView.isVisible || translationHost.isVisible)) {
-            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
-                if (!translationHost.isVisible || translationView?.backToTable() != true) returnToConversation()
-                composer.isVisible = !translationHost.isVisible
-            }
-            true
-        } else false
-    }
-    status.setOnClickListener {
+
+    panel.status.setOnClickListener {
         UuDialogBuilder(this, keepChainOpen = false).setTitle(R.string.agent_title)
-            .setMessage(status.text).setNegativeButton(R.string.action_close, null)
+            .setMessage(panel.status.text).setNegativeButton(R.string.action_close, null)
             .create().also {
                 rootDialogToTab(it, ownerTabId)
                 it.belowTabs(fitContent = true)
                 it.show()
             }
     }
-    panel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-        if (isFinishing || isDestroyed) return@addOnLayoutChangeListener
-        val keyboard = ViewCompat.getRootWindowInsets(panel)?.isVisible(WindowInsetsCompat.Type.ime()) == true
-        val compact = keyboard && panel.height < 6 * UuMetrics.px(this, R.dimen.touch_target)
-        modeBar.isVisible = !compact && !translationHost.isVisible
-        val lines = if (compact) 1 else 3
-        if (prompt.maxLines != lines) prompt.maxLines = lines
+    panel.settings.setOnClickListener { panel.toggleSettings() }
+    panel.close.setOnClickListener { host.close() }
+    panel.workbench.setOnClickListener {
+        if (panel.translationHost.isVisible) panel.returnToConversation() else showTranslation()
     }
-    close.setOnClickListener { dialog.dismiss() }
+    panel.referenceRow.bind(getString(R.string.agent_document_remove), onClick = { panel.setReference(null) })
+    panel.documentsRow.bind(getString(R.string.agent_documents), navigation = true, onClick = {
+        showAgentDocumentPicker(ownerTabId) { document ->
+            panel.setReference(document)
+            panel.showSettings(false)
+        }
+    })
 
-    fun showTranslation() {
-        if (translationView == null) return
-        scroll.isVisible = false; changeView.isVisible = false; translationHost.isVisible = true
-        conversationHeader.isVisible = true; composer.isVisible = false; modeBar.isVisible = false
-        (getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)?.hideSoftInputFromWindow(prompt.windowToken, 0)
-        prompt.clearFocus()
-        workbench.setText(R.string.translation_chat)
-    }
-    workbench.setOnClickListener { if (translationHost.isVisible) returnToConversation() else showTranslation() }
     fun bindTranslation() {
-        translationHost.removeAllViews()
-        workbench.isVisible = translation != null
-        if (translation != null && !TranslationEditors.claim(session.id, translationOwner)) {
+        panel.translationHost.removeAllViews()
+        panel.workbench.isVisible = translation != null
+        if (translation != null && !sessions.claim(session.id)) {
             translationView = null
-            status.setText(R.string.translation_busy); status.isVisible = true
+            panel.status.setText(R.string.translation_busy); panel.status.isVisible = true
             return
         }
         if (translation != null) claimedTranslation = session.id
         translationView = translation?.let { draft -> TranslationWorkspaceView(this, draft, { persistTranslation() }, {
-            if (prompt.text.isNullOrBlank()) prompt.setText(getString(R.string.translation_prompt))
-            send.performClick()
+            if (panel.prompt.text.isNullOrBlank()) panel.prompt.setText(getString(R.string.translation_prompt))
+            panel.send.performClick()
         }, { exportTranslation() }, {
-            returnToConversation(); prompt.requestFocus()
-            (getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)?.showSoftInput(prompt, InputMethodManager.SHOW_IMPLICIT)
-        }, { stop.performClick() }, { openBatch() }, { activeBatch?.phase }).also { translationHost.addView(it, FrameLayout.LayoutParams(MATCH, MATCH)) } }
-        if (translationView != null) showTranslation()
+            panel.returnToConversation(); panel.prompt.requestFocus()
+            (getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)?.showSoftInput(panel.prompt, InputMethodManager.SHOW_IMPLICIT)
+        }, { panel.stop.performClick() }, { openBatch() }, { activeBatch?.phase },
+            sectionPreview = workbenchTab != null,
+        ).also { panel.translationHost.addView(it, FrameLayout.LayoutParams(MATCH, MATCH)) } }
+        translationView?.let { view ->
+            if (workbenchTab != null && hasWallpaper()) applyBackdropInTree(view)
+            val selection = view.draft.selection().takeIf { workbenchTab != null }
+            val initialRow = pendingWorkbenchLine - 1
+            if (selection != null) {
+                view.locateRows(selection.first, selection.count)
+            } else if (initialRow in 0 until view.draft.document.size) {
+                view.locateRows(initialRow, minOf(8, view.draft.document.size - initialRow))
+            }
+            pendingWorkbenchLine = 0
+            showTranslation()
+        }
     }
 
-    fun isOpen() = dialog.window?.decorView?.isAttachedToWindow == true
+    var closed = false
+    fun isOpen() = !closed && host.isOpen()
 
-    fun showSettings(expanded: Boolean) {
-        if (expanded && translationHost.isVisible) returnToConversation()
-        details.visibility = if (expanded) View.VISIBLE else View.GONE
-        settings.isSelected = expanded
-        if (expanded) scroll.scrollTo(0, 0)
-    }
-
-    settings.setOnClickListener { showSettings(translationHost.isVisible || details.visibility != View.VISIBLE) }
-
+    fun showSettings(expanded: Boolean) = panel.showSettings(expanded)
     fun setReference(document: AgentReferenceDocument?) {
         pendingReference = document
-        referenceRow.isVisible = document != null
-        referenceRow.valueText = document?.title(this)
+        panel.setReference(document)
     }
 
-    referenceRow.bind(getString(R.string.agent_document_remove), onClick = { setReference(null) })
-    documentsRow.bind(getString(R.string.agent_documents), navigation = true, onClick = {
-        showAgentDocumentPicker(ownerTabId) { document ->
-            setReference(document)
-            showSettings(false)
-        }
-    })
+    val historyPage = 8
+    var visibleStart = 0
 
-    var followPending = false
-    var followReply: View? = null
-    fun followLatest(reply: View? = null) {
-        if (!scroll.isVisible) return
-        if (reply != null) followReply = reply
-        if (followPending) return
-        followPending = true
-        conversation.doOnLayout {
-            val answer = followReply
-            followReply = null
-            followPending = false
-            if (!scroll.isVisible) return@doOnLayout
-            val bottom = (conversation.height - scroll.height).coerceAtLeast(0)
-            val top = if (answer == null) bottom else {
-                if (!answer.isAttachedToWindow) return@doOnLayout
-                val bounds = Rect().also(answer::getDrawingRect)
-                conversation.offsetDescendantRectToMyCoords(answer, bounds)
-                bounds.top.coerceIn(0, bottom)
+    fun followLatest(reply: View? = null) = panel.followLatest(reply)
+    fun addTurn(question: String, position: Int = -1): AgentTurnCard =
+        if (position < 0) panel.addTurn(question) else panel.insertTurn(question, position)
+    fun bindTurn(index: Int, position: Int = -1) {
+        val turn = session.turns[index]
+        addTurn(turn.question, position).apply {
+            view.tag = index
+            panel.turnCards[index] = this
+            setChanges(turn.changes, turn.changesIncomplete)
+            setAnswer(turn.answer)
+            turn.activity.forEach { event ->
+                event.reasoning?.let(::appendReasoning)
+                event.stream?.let(::updateStream)
+                event.tool?.let(::updateTool)
+                event.usage?.let(::appendUsage)
             }
-            scroll.scrollTo(0, top)
         }
     }
-
-    fun addTurn(question: String): AgentTurnCard =
-        AgentTurnCard(this, question, ::showFileChange).also { messages.addSpaced(it.view, R.dimen.space_sm) }
 
     fun trimVisibleTurns() {
-        if (messages.childCount > 24) {
-            val expired = messages.getChildAt(0)
-            turnCards.entries.removeAll { it.value.view === expired }
-            messages.removeViewAt(0)
+        while (panel.messages.childCount > 24) {
+            val expired = panel.messages.getChildAt(0)
+            val index = expired.tag as? Int
+            if (index != null) panel.turnCards.remove(index) else panel.turnCards.entries.removeAll { it.value.view === expired }
+            panel.messages.removeViewAt(0)
+            if (index != null && index >= visibleStart) visibleStart = index + 1
         }
+        panel.setEarlier(visibleStart > 0, visibleStart)
     }
 
-    fun showStatus(text: CharSequence) {
-        status.text = text
-        status.visibility = View.VISIBLE
+    fun loadEarlier() {
+        if (visibleStart <= 0) return
+        val from = (visibleStart - historyPage).coerceAtLeast(0)
+        val anchor = panel.messages.getChildAt(0)
+        for (index in from until visibleStart) bindTurn(index, index - from)
+        visibleStart = from
+        panel.setEarlier(visibleStart > 0, visibleStart)
+        anchor?.let(panel::reveal)
     }
+
+    fun showStatus(text: CharSequence) = panel.showStatus(text)
+    panel.earlier.setOnClickListener { loadEarlier() }
 
     fun recordStorageFailure(feature: String): AppFailure {
         val scope = AppDiagnostics.enterIntent(feature, newChain = true)
@@ -320,14 +192,14 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
 
     var pendingDraftSave: Runnable? = null
     fun flushTranslation(release: Boolean = false) {
-        pendingDraftSave?.let(panel::removeCallbacks)
+        pendingDraftSave?.let(panel.panel::removeCallbacks)
         pendingDraftSave = null
         val draft = translation ?: return
         val owner = session.id
         if (claimedTranslation != owner) return
         val snapshot = draft.snapshot()
         featureThread {
-            try { store.saveTranslation(owner, snapshot) }
+            try { sessions.saveTranslation(owner, snapshot) }
             catch (_: CancellationException) { AppDiagnostics.begin("translation_autosave").cancelled() }
             catch (_: Exception) {
                 val failure = recordStorageFailure("agent_session_$owner")
@@ -336,94 +208,72 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
                     if (isOpen() && session.id == owner) showStatus(getString(R.string.agent_storage_failed, failure.logId))
                     else UuNotice.failure(this, getString(R.string.agent_storage_failed, failure.logId), android.widget.Toast.LENGTH_LONG).show()
                 }
-            } finally { if (release) TranslationEditors.release(owner, translationOwner) }
+            } finally { if (release) sessions.release(owner) }
         }
     }
     releaseTranslation = { flushTranslation(release = true); claimedTranslation = null }
     persistTranslation = {
-        pendingDraftSave?.let(panel::removeCallbacks)
-        pendingDraftSave = Runnable { flushTranslation() }.also { panel.postDelayed(it, 750) }
+        pendingDraftSave?.let(panel.panel::removeCallbacks)
+        pendingDraftSave = Runnable { flushTranslation() }.also { panel.panel.postDelayed(it, 750) }
     }
 
-    fun sessionTitle(item: AgentSession): String =
-        item.title.ifBlank { getString(R.string.agent_new_session) }
-
-    fun refreshRows() {
-        sessionRow.valueText = sessionTitle(session)
-        sessionNameRow.valueText = sessionTitle(session)
-        workspaceRow.valueText = session.workspace
-        modelRow.valueText = listOf(session.model, session.baseUrl).filter(String::isNotEmpty).joinToString("\n")
-        permissionRow.valueText = labels[session.permission.ordinal]
-        mode.setText(session.taskMode.labelId)
-        mode.contentDescription = getString(R.string.agent_mode_current, getString(session.taskMode.labelId))
-        contextRow.valueText = getString(if (session.context.isEmpty()) R.string.agent_context_empty else R.string.agent_context_set)
-    }
-
+    fun sessionTitle(item: AgentSession): String = panel.sessionTitle(item)
+    fun refreshRows() = panel.refreshRows(session)
     fun applySession(next: AgentSession) {
-        if (next.id != session.id) { releaseTranslation(); setReference(null) }
+        if (next.id != session.id) { releaseTranslation(); panel.setReference(null) }
         session = next
         refreshRows()
     }
+    fun refreshChangeReceipts() = panel.refreshChangeReceipts(session)
 
-    fun refreshChangeReceipts() {
-        session.turns.forEachIndexed { index, exchange ->
-            turnCards[index]?.setChanges(exchange.changes, exchange.changesIncomplete)
-        }
-    }
     fun loadSession(next: AgentSession, clearDraft: Boolean = true) {
         if (next.id != session.id) releaseTranslation()
         if (!next.translation) translation = null
-        returnToConversation()
-        composer.isVisible = true
-        turnCards.clear()
+        panel.returnToConversation()
+        panel.composer.isVisible = true
+        panel.turnCards.clear()
         applySession(next)
-        followReply = null
-        messages.removeAllViews()
-        for ((index, turn) in session.turns.withIndex().toList().takeLast(8)) {
-            addTurn(turn.question).apply {
-                turnCards[index] = this
-                setChanges(turn.changes, turn.changesIncomplete)
-                setAnswer(turn.answer)
-                turn.activity.forEach { event ->
-                    event.reasoning?.let(::appendReasoning)
-                    event.stream?.let(::updateStream)
-                    event.tool?.let(::updateTool)
-                    event.usage?.let(::appendUsage)
-                }
-            }
-        }
+        panel.messages.removeAllViews()
+        visibleStart = (session.turns.size - historyPage).coerceAtLeast(0)
+        for (index in visibleStart until session.turns.size) bindTurn(index)
+        panel.setEarlier(visibleStart > 0, visibleStart)
         followLatest()
-        status.visibility = View.GONE
-        if (clearDraft) prompt.text?.clear()
+        panel.status.visibility = View.GONE
+        if (clearDraft) panel.prompt.text?.clear()
         bindTranslation()
     }
 
     fun switchSession(next: AgentSession, nextTranslation: TranslationDraft? = null) {
-        if (next.id == session.id) {
-            if (next.revision > session.revision) loadSession(next, clearDraft = false)
+        if (workbenchTab != null && next.id != session.id && !next.translation) {
+            showAgent(openingTabId = ownerTabId, restoredSession = next)
             return
         }
-        val draft = prompt.text.toString()
-        releaseTranslation()
-        if (draft.isNotBlank()) {
-            drafts[session.id] = AgentDraft(draft, session.takeIf { it.revision == 0L })
+        val plan = sessions.switchPlan(session, next, panel.prompt.text.toString())
+        if (plan.sameSession) {
+            if (plan.reload) loadSession(next, clearDraft = false)
+            return
         }
+        releaseTranslation()
         translation = nextTranslation
         loadSession(next)
-        drafts.remove(next.id)?.let {
-            prompt.setText(it.text)
-            prompt.setSelection(prompt.length())
+        plan.restoreDraft?.let {
+            panel.prompt.setText(it)
+            panel.prompt.setSelection(panel.prompt.length())
         }
     }
 
     fun setBusy(busy: Boolean, cancellable: Boolean = busy) {
-        rows.forEach { it.isEnabled = !busy }
-        mode.isEnabled = !busy
-        prompt.isEnabled = !busy
-        send.visibility = if (busy) View.GONE else View.VISIBLE
-        stop.visibility = if (cancellable) View.VISIBLE else View.GONE
-        stop.isEnabled = cancellable
-        if (session.translation) { workspaceRow.isEnabled = false; engineRow.isEnabled = false; mode.isEnabled = false }
+        panel.rows.forEach { it.isEnabled = !busy }
+        panel.mode.isEnabled = !busy
+        panel.prompt.isEnabled = !busy
+        panel.send.visibility = if (busy) View.GONE else View.VISIBLE
+        panel.stop.visibility = if (cancellable) View.VISIBLE else View.GONE
+        panel.stop.isEnabled = cancellable
+        if (session.translation) {
+            panel.workspaceRow.isEnabled = false
+            panel.engineRow.isEnabled = false
+            panel.mode.isEnabled = false
+        }
         translationView?.setGenerating(busy, cancellable)
     }
 
@@ -437,7 +287,7 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
         setBusy(true, cancellable = false)
         featureThread {
             var failure: AppFailure? = null
-            val updated = try { store.save(next, translation = snapshot) } catch (_: Exception) {
+            val updated = try { sessions.saveNow(next, snapshot) } catch (_: Exception) {
                 failure = recordStorageFailure(next.feature)
                 null
             }
@@ -446,7 +296,7 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
                 setBusy(false)
                 if (updated != null) {
                     applySession(updated)
-                    status.visibility = View.GONE
+                    panel.status.visibility = View.GONE
                     saved(updated)
                 } else failure?.let {
                     showStatus(getString(R.string.agent_storage_failed, it.logId))
@@ -493,7 +343,7 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
 
     fun deleteSession() {
         val target = session
-        if (TranslationEditors.heldByOther(target.id, translationOwner)) { showStatus(getString(R.string.translation_busy)); return }
+        if (sessions.heldByOther(target.id)) { showStatus(getString(R.string.translation_busy)); return }
         UuDialogBuilder(this).setTitle(R.string.agent_delete_session)
             .setMessage(R.string.agent_delete_session_detail)
             .setNegativeButton(R.string.action_cancel, null)
@@ -501,15 +351,19 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
                 setBusy(true, cancellable = false)
                 featureThread {
                     val deleted = try {
-                        store.delete(target) { AppDiagnostics.store?.deleteAgentSession(it) }
+                        sessions.deleteNow(target) { AppDiagnostics.store?.deleteAgentSession(it) }
                         true
                     } catch (_: Exception) { false }
                     runFeatureOnUiThread {
                         if (isFinishing || isDestroyed || !isOpen()) return@runFeatureOnUiThread
                         setBusy(false)
                         if (deleted) {
-                            drafts.remove(target.id)
-                            loadSession(newSession())
+                            sessions.dropDraft(target.id)
+                            pendingDraftSave?.let(panel.panel::removeCallbacks)
+                            pendingDraftSave = null
+                            claimedTranslation?.let { sessions.release(it) }
+                            claimedTranslation = null
+                            if (workbenchTab != null) closeTab(workbenchTab) else loadSession(newSession())
                         } else storageFailure()
                     }
                 }
@@ -518,31 +372,67 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
 
     fun openSession(choice: AgentSessionSummary) {
         if (choice.id == session.id && choice.revision == session.revision) return
-        drafts[choice.id]?.unsavedSession?.let { switchSession(it); return }
+        if (focusTranslationWorkbench(choice.id)) return
+        if (choice.translation && choice.id != session.id && !hasRoomForTranslationWorkbench()) return
+        sessions.unsavedSession(choice.id)?.let { switchSession(it); return }
+        val currentId = session.id
         setBusy(true, cancellable = false)
         showStatus(getString(R.string.agent_sessions_loading))
         featureThread {
+            val editor = Any()
+            var ownsDraft = false
+            var draftBusy = false
             var openedTranslation: TranslationDraft? = null
-            val opened = try { store.open(choice.id).also { openedTranslation = store.openTranslation(it) } } catch (_: Exception) { null }
-            runFeatureOnUiThread {
-                if (isFinishing || isDestroyed || !isOpen()) return@runFeatureOnUiThread
-                setBusy(false)
-                if (opened == null) {
-                    val failure = recordStorageFailure("agent_session_${choice.id}")
-                    showStatus(getString(R.string.agent_storage_failed, failure.logId))
-                } else {
-                    status.visibility = View.GONE
-                    switchSession(opened, openedTranslation)
+            val opened = try {
+                val candidate = sessions.open(choice.id)
+                when {
+                    !candidate.translation || candidate.id == currentId -> candidate
+                    TranslationEditors.claim(candidate.id, editor) -> {
+                        ownsDraft = true
+                        sessions.open(candidate.id).also { openedTranslation = sessions.openTranslation(it) }
+                    }
+                    else -> { draftBusy = true; null }
+                }
+            } catch (_: Exception) { null }
+            val releaseEditor: () -> Unit = { if (ownsDraft) TranslationEditors.release(choice.id, editor) }
+            runFeatureOnUiThread(onUnavailable = releaseEditor) {
+                try {
+                    if (!isOpen()) return@runFeatureOnUiThread
+                    setBusy(false)
+                    val loadedDraft = openedTranslation
+                    when {
+                        draftBusy -> {
+                            if (activeTab.tabId == ownerTabId && focusTranslationWorkbench(choice.id)) panel.status.visibility = View.GONE
+                            else showStatus(getString(R.string.translation_busy))
+                        }
+                        opened == null -> {
+                            val failure = recordStorageFailure("agent_session_${choice.id}")
+                            showStatus(getString(R.string.agent_storage_failed, failure.logId))
+                        }
+                        loadedDraft == null -> {
+                            panel.status.visibility = View.GONE
+                            switchSession(opened)
+                        }
+                        !hasRoomForTranslationWorkbench() -> panel.status.visibility = View.GONE
+                        else -> {
+                            panel.status.visibility = View.GONE
+                            openTranslationWorkbench(loadedDraft, restoredSession = opened, editorOwner = editor,
+                                selectNew = activeTab.tabId == ownerTabId)
+                            ownsDraft = false
+                        }
+                    }
+                } finally {
+                    releaseEditor()
                 }
             }
         }
     }
 
-    sessionRow.bind(getString(R.string.agent_sessions), navigation = true, onClick = {
+    panel.sessionRow.bind(getString(R.string.agent_sessions), navigation = true, onClick = {
         setBusy(true, cancellable = false)
         showStatus(getString(R.string.agent_sessions_loading))
         featureThread {
-            val catalog = try { store.catalog() } catch (_: Exception) { null }
+            val catalog = try { sessions.catalog() } catch (_: Exception) { null }
             runFeatureOnUiThread {
                 if (isFinishing || isDestroyed || !isOpen()) return@runFeatureOnUiThread
                 setBusy(false)
@@ -550,15 +440,15 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
                     storageFailure()
                     return@runFeatureOnUiThread
                 }
-                status.visibility = View.GONE
+                panel.status.visibility = View.GONE
                 val warning = catalog.unreadableCount.takeIf { it > 0 }?.let { count ->
                     getString(R.string.agent_sessions_partial, count, recordStorageFailure(session.feature).logId)
                 }
-                val available = (catalog.sessions + drafts.values.mapNotNull { it.unsavedSession?.summary } +
+                val available = (catalog.sessions + sessions.draftSummaries() +
                     session.summary).distinctBy { it.id }.associateBy { it.id }
                 val choices = available.values.map {
                     AgentSessionChoice(it.id, it.title.ifBlank { getString(R.string.agent_new_session) },
-                        it.id == session.id, it.id in drafts)
+                        it.id == session.id, sessions.hasDraft(it.id))
                 }
                 showAgentSessionPicker(
                     ownerTabId, choices, warning,
@@ -570,8 +460,8 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
             }
         }
     })
-    sessionNameRow.bind(getString(R.string.agent_session_name), navigation = true, onClick = ::renameSession)
-    workspaceRow.bind(getString(R.string.agent_workspace), navigation = true, onClick = {
+    panel.sessionNameRow.bind(getString(R.string.agent_session_name), navigation = true, onClick = ::renameSession)
+    panel.workspaceRow.bind(getString(R.string.agent_workspace), navigation = true, onClick = {
         showFolderPickerDialog(this, session.workspace?.let(::File) ?: initialDir) { chosen ->
             if (session.workspace != chosen.path) {
                 val next = if (session.turns.isEmpty()) session.copy(workspace = chosen.path)
@@ -611,8 +501,8 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
                         notice?.let(::showStatus)
                         return@runFeatureOnUiThread
                     }
-                    status.visibility = View.GONE
-                    if (details.visibility == View.VISIBLE) showSettings(false)
+                    panel.status.visibility = View.GONE
+                    if (panel.details.visibility == View.VISIBLE) showSettings(false)
                     val title = getString(R.string.agent_engine_result, visibleAgentText(directory.name))
                     val answer = addTurn(title).setAnswer(summary)
                     trimVisibleTurns()
@@ -623,12 +513,12 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
             AppDiagnostics.leaveIntent(scope)
         }
     }
-    engineRow.bind(getString(R.string.agent_engine_check), onClick = {
+    panel.engineRow.bind(getString(R.string.agent_engine_check), onClick = {
         val selected = session.workspace?.let(::File)
         if (selected != null) checkEngine(selected)
         else showFolderPickerDialog(this, initialDir, onPick = ::checkEngine)
     })
-    modelRow.bind(getString(R.string.agent_model_settings), navigation = true, onClick = {
+    panel.modelRow.bind(getString(R.string.agent_model_settings), navigation = true, onClick = {
         showAgentModelSettings(session.baseUrl, session.model, session.maxOutputTokens, credentials, session.streaming) { url, modelName, limit, streaming, completed ->
             val changed = session.baseUrl != url || session.model != modelName || session.maxOutputTokens != limit || session.streaming != streaming
             if (!changed) {
@@ -646,9 +536,9 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
             }
         }
     })
-    permissionRow.bind(getString(R.string.agent_permission), navigation = true, onClick = {
+    panel.permissionRow.bind(getString(R.string.agent_permission), navigation = true, onClick = {
         UuDialogBuilder(this).setTitle(R.string.agent_permission)
-            .setSingleChoiceItems(labels.toTypedArray(), session.permission.ordinal) { picker, index ->
+            .setSingleChoiceItems(panel.labels.toTypedArray(), session.permission.ordinal) { picker, index ->
                 picker.dismiss()
                 val permission = AgentPermission.entries[index]
                 if (permission != session.permission) saveSettings(session.copy(permission = permission))
@@ -656,7 +546,7 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
             .setNegativeButton(R.string.action_close, null)
             .show().keepTabsTappable()
     })
-    mode.setOnClickListener {
+    panel.mode.setOnClickListener {
         val modes = AgentTaskMode.entries
         val names = modes.map { getString(it.labelId) }.toTypedArray()
         UuDialogBuilder(this).setTitle(R.string.agent_mode_title)
@@ -667,7 +557,7 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
             }
             .setNegativeButton(R.string.action_close, null).show().keepTabsTappable()
     }
-    contextRow.bind(getString(R.string.agent_context), navigation = true, onClick = {
+    panel.contextRow.bind(getString(R.string.agent_context), navigation = true, onClick = {
         val context = agentField(R.string.agent_context_hint, AGENT_CONTEXT_LIMIT, session.context).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             minLines = 4
@@ -760,10 +650,10 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
             }.show()
     }
 
-    stop.setOnClickListener {
+    panel.stop.setOnClickListener {
         activeRequest?.cancel()
         activeApproval?.dismiss()
-        stop.isEnabled = false
+        panel.stop.isEnabled = false
     }
     openBatch = batchPanel@ {
         val draft=translation ?: return@batchPanel
@@ -772,14 +662,14 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
             // Reading a saved receipt is local; consent is still checked before sending/resuming.
             val window=draft.batch()?.plan?.let {it.start to minOf(it.size,it.end-it.start)}
                 ?: checkNotNull(translationView).batchWindow()
-            showTranslationBatchPanel(draft,window,prompt.text.toString().trim().ifEmpty {getString(R.string.translation_prompt)},
+            showTranslationBatchPanel(draft,window,panel.prompt.text.toString().trim().ifEmpty {getString(R.string.translation_prompt)},
                 {activeBatch},{persistTranslation();translationView?.refresh()},onReview={
                     if(isOpen() && translation===draft && activeRequest==null) draft.batch()?.let {
                         if(it.lastCount>0) translationView?.locateRows(it.lastStart,it.lastCount)
                     }
                 }) { command ->
                 if(isOpen() && translation===draft && activeRequest==null) {
-                    pendingBatch=command;prompt.setText(command.plan.instructions);send.performClick()
+                    pendingBatch=command;panel.prompt.setText(command.plan.instructions);panel.send.performClick()
                 }
             }
         } catch(e: TranslationProblem) {
@@ -787,12 +677,12 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
             showStatus(getString(R.string.translation_failed,e.reason,failure.logId))
         }
     }
-    send.setOnClickListener {
+    panel.send.setOnClickListener {
         if (activeRequest != null) return@setOnClickListener
         val batchCommand=pendingBatch;pendingBatch=null
         val selected = session.workspace?.let(::File)
         val endpoint = agentEndpoint(session.baseUrl)
-        val question = prompt.text.toString().trim()
+        val question = panel.prompt.text.toString().trim()
         val reference = pendingReference
         val localEngine = !session.translation && session.canCheckEngineLocally(question, reference != null)
         val missing = when {
@@ -811,9 +701,9 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
         var editorPin:AutoCloseable?=null
         val translationTurn = try {
             if (originalSession.translation && (attachedTranslation == null || translationView == null || claimedTranslation != originalSession.id)) throw TranslationProblem("MISSING_DRAFT")
-            if(attachedTranslation!=null) editorPin=TranslationEditors.pin(originalSession.id,translationOwner)
+            if(attachedTranslation!=null) editorPin=sessions.pin(originalSession.id)
             if(batchCommand!=null) {translationView?.batchWindow();null} else translationView?.begin {
-                try { store.saveTranslation(originalSession.id, checkNotNull(attachedTranslation).snapshot()) }
+                try { sessions.saveTranslation(originalSession.id, checkNotNull(attachedTranslation).snapshot()) }
                 finally {
                     runFeatureOnUiThread {
                         if (isFinishing || isDestroyed) return@runFeatureOnUiThread
@@ -836,7 +726,7 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
         val receiptTrace=if(batchCommand!=null) AppDiagnostics.begin("translation_receipt") else null
         val batchRunner=batchCommand?.let { command -> TranslationBatchRunner(checkNotNull(attachedTranslation),command,
             translationBatchSignature(originalSession,checkNotNull(attachedTranslation)),request,trace.id,
-            persist={snapshot -> try {store.saveTranslation(originalSession.id,snapshot)} catch(_: Exception) {
+            persist={snapshot -> try {sessions.saveTranslation(originalSession.id,snapshot)} catch(_: Exception) {
                 throw AgentClientException("session_storage",FailureCode.IO,"Batch checkpoint could not be saved")
             }}, progress={checkpoint ->
                 receiptTrace?.event(checkpoint.totals().record())
@@ -852,14 +742,15 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
             request.cancel()
             if (activeRequest === request) {
                 activeApproval?.dismiss()
-                stop.isEnabled = false
+                panel.stop.isEnabled = false
             }
         }
         setBusy(true)
-        if (details.visibility == View.VISIBLE) showSettings(false)
+        if (panel.details.visibility == View.VISIBLE) showSettings(false)
         showStatus(getString(R.string.agent_running))
         val turn = addTurn(question)
-        turnCards[originalSession.turns.size] = turn
+        turn.view.tag = originalSession.turns.size
+        panel.turnCards[originalSession.turns.size] = turn
         followLatest()
         try {
             featureThread {
@@ -888,7 +779,7 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
                         AgentClient(checkNotNull(endpoint), originalSession.model, key, request, localTokens)
                     val safeQuestion = client?.redact(question) ?: question
                     val running = try {
-                        store.beginTurn(originalSession, safeQuestion)
+                        sessions.beginTurn(originalSession, safeQuestion)
                     } catch (_: Exception) {
                         throw AgentClientException("session_storage", FailureCode.IO, "Agent question could not be saved")
                     }
@@ -896,7 +787,7 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
                     runFeatureOnUiThread {
                         if (isFinishing || isDestroyed) return@runFeatureOnUiThread
                         if (!isOpen() || activeRequest !== request) return@runFeatureOnUiThread
-                        prompt.text?.clear()
+                        panel.prompt.text?.clear()
                         trimVisibleTurns()
                     }
                     request.checkActive()
@@ -938,7 +829,7 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
                                         activityHistory.stream(text)
                                         runFeatureOnUiThread {
                                             if (isFinishing || isDestroyed || !isOpen() || activeRequest !== request) return@runFeatureOnUiThread
-                                            val follow = !scroll.canScrollVertically(1)
+                                            val follow = !panel.scroll.canScrollVertically(1)
                                             turn.updateStream(text)
                                             turn.trimActivity()
                                             if(follow) followLatest()
@@ -965,7 +856,7 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
                                         runFeatureOnUiThread {
                                             if (isFinishing || isDestroyed) return@runFeatureOnUiThread
                                             if (!isOpen() || activeRequest !== request) return@runFeatureOnUiThread
-                                            val follow = !scroll.canScrollVertically(1)
+                                            val follow = !panel.scroll.canScrollVertically(1)
                                             turn.appendReasoning(reasoning)
                                             if(continuous) turn.trimActivity()
                                             if (follow) followLatest()
@@ -979,7 +870,7 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
                                     runFeatureOnUiThread {
                                         if (isFinishing || isDestroyed) return@runFeatureOnUiThread
                                         if (!isOpen() || activeRequest !== request) return@runFeatureOnUiThread
-                                        val follow = !scroll.canScrollVertically(1)
+                                        val follow = !panel.scroll.canScrollVertically(1)
                                         turn.updateTool(event)
                                         if(continuous) turn.trimActivity()
                                         if (follow) followLatest()
@@ -1000,7 +891,7 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
                     request.checkActive()
                     val result = checkNotNull(answer)
                     updated = try {
-                        store.save(running.completeTurn(AgentExchange(safeQuestion, result, activityHistory.snapshot(), capture.finish(), capture.incomplete)), inFlight = true)
+                        sessions.saveInFlight(running.completeTurn(AgentExchange(safeQuestion, result, activityHistory.snapshot(), capture.finish(), capture.incomplete)))
                     } catch (_: Exception) {
                         throw AgentClientException("session_storage", FailureCode.IO, "Agent answer could not be saved")
                     }
@@ -1025,8 +916,8 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
                         val pending = checkNotNull(persisted)
                         updated = try {
                             val files = changes?.finish().orEmpty()
-                            store.save(pending.completeTurn(pending.turns.last().copy(answer=if(batchRunner!=null) answer.orEmpty() else pending.turns.last().answer, activity = activityHistory.snapshot(),
-                                changes = files, changesIncomplete = changes?.incomplete == true)), inFlight = true)
+                            sessions.saveInFlight(pending.completeTurn(pending.turns.last().copy(answer=if(batchRunner!=null) answer.orEmpty() else pending.turns.last().answer, activity = activityHistory.snapshot(),
+                                changes = files, changesIncomplete = changes?.incomplete == true)))
                         } catch (_: Exception) {
                             error = recordStorageFailure(pending.feature)
                             null
@@ -1036,7 +927,7 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
                     taskControl.close()
                     receiptTrace?.success()
                     request.setWorker(null)
-                    persisted?.let { store.finish(it.id) }
+                    persisted?.let { sessions.finish(it.id) }
                     editorPin?.close()
                     runFeatureOnUiThread {
                         if (isFinishing || isDestroyed) return@runFeatureOnUiThread
@@ -1051,9 +942,9 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
                             applySession(saved)
                             refreshChangeReceipts()
                         } else {
-                            messages.removeView(turn.view)
+                            panel.messages.removeView(turn.view)
                         }
-                        val follow = !scroll.canScrollVertically(1)
+                        val follow = !panel.scroll.canScrollVertically(1)
                         val replyView = answer?.let(turn::setAnswer)
                         if (localEngine && updated != null) turn.markLocal()
                         val failure = error
@@ -1070,7 +961,7 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
                                 else -> getString(R.string.agent_failed, "${failure.code.name} · ${failure.logId}")
                             })
                             cancelled -> showStatus(getString(R.string.msg_cancelled))
-                            else -> if (translationTurn != null && !translationTurn.applied) showStatus(getString(R.string.translation_no_proposal)) else status.visibility = View.GONE
+                            else -> if (translationTurn != null && !translationTurn.applied) showStatus(getString(R.string.translation_no_proposal)) else panel.status.visibility = View.GONE
                         }
                         if (follow && replyView != null) followLatest(replyView)
                     }
@@ -1082,17 +973,30 @@ internal fun MainActivity.showAgent(initialTranslation: TranslationDraft? = null
     }
 
     refreshRows()
-    dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
-        WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
-    rootDialogToTab(dialog, ownerTabId)
-    dialog.belowTabs(fillViewport = true) {
+    val closeWorkbench: () -> Unit = {
+        closed = true
         activeRequest?.cancel()
         releaseTranslation()
         activeApproval?.dismiss()
     }
-    dialog.show()
-    bindTranslation()
-    if (initialTranslation != null) saveSettings(session)
+    fun handleBack(): Boolean {
+        if (panel.changeView.isVisible) { panel.returnToConversation(); return true }
+        if (panel.translationHost.isVisible) {
+            if (translationView?.backToTable() == true) return true
+            if (host.conversationIsRoot) { panel.returnToConversation(); return true }
+            return false
+        }
+        if (!host.conversationIsRoot && translationView != null) { showTranslation(); return true }
+        return false
+    }
+    host.install(panel.panel, { claimedTranslation }, ::handleBack, closeWorkbench)
+    if (restoredSession != null) {
+        loadSession(restoredSession)
+        setBusy(false)
+    } else {
+        bindTranslation()
+        if (initialTranslation != null) saveSettings(session)
+    }
 }
 
 private fun requireAgentWorkspace(storage: File, selected: File): McpWorkspace {

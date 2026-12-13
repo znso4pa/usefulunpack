@@ -82,7 +82,7 @@ internal fun MainActivity.syncMultiBar(tab: TabState) {
         }
         // Global add-folder button also floats at the bottom — hide it during
         // multi-select so it can't overlap the batch bar on the active tab.
-        btnAddFolder?.visibility = if (tab === activeTab && tab.multiSelectMode) View.GONE else View.VISIBLE
+        if (tab === activeTab) btnAddFolder?.visibility = if (tab.multiSelectMode) View.GONE else View.VISIBLE
         // The FAB floats at the same bottom edge as the batch bar — hide it in
         // multi-select mode so it doesn't overlap the cancel/delete buttons, and
         // restore its prior visibility when leaving the mode.

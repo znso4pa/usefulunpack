@@ -46,7 +46,7 @@ internal object TranslationContextAcceptance {
                 val request=AgentRequest();request.setWorker(Thread.currentThread())
                 val history=AgentActivityHistory(rolling=true)
                 val usage=JSONArray();val wireBytes=JSONArray();val contextBytes=JSONArray();val seen=mutableListOf<Int>();var toolFailures=0
-                val record=JSONObject().put("condition",condition).put("modelAlias","dsv4.1f").put("usage",usage).put("wireBytes",wireBytes).put("contextBytes",contextBytes)
+                val record=JSONObject().put("condition",condition).put("modelAlias","fixture").put("usage",usage).put("wireBytes",wireBytes).put("contextBytes",contextBytes)
                 if(bounded) record.put("promptVariant","reference-first-v4")
                 results.put(record)
                 val receipt=AppDiagnostics.begin("translation_receipt")

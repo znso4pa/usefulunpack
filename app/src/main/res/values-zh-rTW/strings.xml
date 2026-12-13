@@ -461,7 +461,7 @@
         <item>終端機與 uu 命令\n工具列 ⋋ 開啟全螢幕終端機，紮根於目前視窗：切走隱藏、切回時輸出/歷史/cd 原樣還在。輸入 "uu help" 查看命令集：uu fmt（支援的格式）、uu info &lt;檔案&gt;（單行格式 key）、uu l &lt;封包&gt; [-a]（列條目）、uu scan &lt;檔案&gt;（簽名掃描）。ls 會按應用的排序方式給每個檔案發一個 fN 標籤（只編檔案）；每個掃描命中註冊為 fN 位元組區間描述符——"uu l f0" 無需落盤直接列內嵌 ZIP；宿主檔案被改動後描述符失效。內建命令：ls / pwd / cd（導航紮根的視窗）/ help；其餘命令由系統 shell 執行。"uu x &lt;封包&gt; [-o 輸出目錄] [條目] [-p 密碼]" 解壓（條目可用萬用字元，依完整條目路徑匹配，例如「uu x game.xp3 "*.png"」；「uu l -j」輸出原始條目 JSON）（進度直接畫在終端機裡——滾動的進度條 + 位元組數 + 目前檔名 + 條目計數，不彈對話框），完成輸出 all set；"uu c &lt;來源&gt; &lt;產物.ext&gt; [-f key] [等級] [分割MB] [-p 密碼]" 封包（out.pfs 需 -f pfs 或 -f pf6）。uu hash 輸出 MD5 + SHA-256；uu cp / mv / rn / rm 管檔案（rm 預設進回收筒，-f 永久刪）；uu cat 看封包內文字（-e shift-jis/utf-8/utf-16/gbk 強制編碼）、uu grep -i 搜目錄或封包內的文字、uu set 替換封包內單一條目（存為 -cn 副本）；吉里吉里封包的 cxdec 加密狀態由「uu l」與預覽標題報出，封包時可用「uu c ... -e cxdec」還原（需目錄內有 xp3filter.tjs/.tpm 或一份已加密的 .xp3）；tree / du / stat / mkdir / cso 補齊其餘，萬用字元全命令可用（uu x *.zip）。也支援管線與串接：「uu l a.zip | grep main」「uu l a.zip > list.txt」「cd sub &amp;&amp; uu x *.zip」，以及「uu run 指令碼.uut」執行 UUT 指令碼——變數（"set v = 文字"）、指令碼參數（"uu run x.uut a b" → $1/$2/$argc/$args）、擷取輸出（"set v = $(uu info a.zip)"，接著 "if v = xp3 then uu x a.zip"）、行內與區塊式分支（"if v = xp3" … "else" … "end"）、迴圈（"for a in *.zip" … "end"，計數用 "for i in 1..5"）、檔案測試（"if exist out/"）、「上一條命令的退出碼」"$?"（"a ; echo rc=$?" 也讀得到）、帶 "break"/"continue" 的 "while" 迴圈、"else if" 鏈、整數算術（"set n = $n + 1"）、數值比較（"if n &gt; 3"）、"||" 串接、按行遍歷命令輸出的 "for x in $(指令)"，以及提前結束的 "return [退出碼]"。「uu l -t」把封包條目畫成樹、「uu l -S」按大小排序、「uu cat」可直接讀純文字檔、「uu rmd」條目萬用字元；「uu cp / uu mv -f」可覆蓋（指令碼可重複跑）；UUT 行尾支援 "# 註解"；管線過濾器新增 "sort [-r]"；指令碼裡只允許 uu / ls / cd / pwd / help / echo，因此永遠不會變成 shell。出錯即停（"-k" 繼續），每行都有回顯。「uu img &lt;來源…&gt; &lt;jpg|png|webp&gt; [-o 目錄] [-q 1-100]」轉換圖片（永不覆蓋，逐條印出實際輸出路徑），「uu fd [fN…]」列出 fN 描述符（含大小、位移與新鮮度）。也可以一個字都不打就跑指令碼："am start --es uut /sdcard/x.uut" 無介面執行，並同時留下一份 &lt;指令碼&gt;.log。執行中點進度行可取消</item>
         <item>漢化檢查\n開啟文字預覽 → 漢化檢查，選擇原文和譯文。預設僅嚴格編碼，BOM、換行和編碼變化本身不算問題。僅在確認語法且逐行對應時啟用 Python 格式欄位或 POSIX printf 規則；未知語法跳過整行。結果顯示覆蓋範圍和唯讀文字片段，不會修改檔案，不評價翻譯品質，也不保證引擎相容。</item>
         <item>目錄比對與 UU 檢查\n長按資料夾 → 與另一個目錄比對，可選既有 Tab 目錄或瀏覽選擇。唯讀比較實際位元組，列出新增、刪除、修改及類型變化；略過、無法讀取或變化中的檔案標為未完成。點選文字可在本視窗看逐行增刪，也可進入漢化檢查。UU/UUT：uu dircmp a b -j；uu check a.txt b.txt --profile named -j。結束碼 0 為無發現，1 為差異或待確認，2 為未完成或錯誤；指令碼需處理差異時可使用 || 或 uu run -k。</item>
-        <item>Agent 翻譯工作台\n文字預覽 → Agent 翻譯工作台，選擇輸出編碼並確認逐行純文字。指定起始行與 1–8 行批次，AI 僅填寫右側草稿，說明與工具活動留在對話區。支援復原、單行還原和預覽；第三級權限確認後儲存副本。草稿隨對話還原，刪除對話也刪除草稿。 本機檢查不請求模型，點選問題可定位至行。逐行區分未處理、AI 草稿、待確認及人工確認；修改會取消確認，復原同時恢復文字與狀態。預留位置語法需手動選擇。 翻譯選單的連續批次可設定範圍、嘗試次數和 Token 預算，支援暫停續接及任務中心回執。略過已有草稿和人工確認，失敗不自動重試，不會自動儲存檔案副本。 翻譯選單可定位下一筆待確認或未處理行，行選單可確認本行並跳至下一筆；儲存和載入期間表格暫時唯讀。</item>
+        <item>Agent 翻譯工作台\n從文字預覽或搜尋結果開啟獨立工作台分頁。預覽從選區首行開始，可離線逐行試讀。選擇輸出編碼並確認逐行純文字。指定起始行與 1–8 行批次，AI 僅填寫右側草稿，說明與工具活動留在對話區。支援復原、單行還原和預覽；第三級權限確認後儲存副本。草稿隨對話還原，刪除對話也刪除草稿。 本機檢查不請求模型，點選問題可定位至行。逐行區分未處理、AI 草稿、待確認及人工確認；修改會取消確認，復原同時恢復文字與狀態。預留位置語法需手動選擇。 翻譯選單的連續批次可設定範圍、嘗試次數和 Token 預算，支援暫停續接及任務中心回執。略過已有草稿和人工確認，失敗不自動重試，不會自動儲存檔案副本。 翻譯選單可定位下一筆待確認或未處理行，行選單可確認本行並跳至下一筆；儲存和載入期間表格暫時唯讀。</item>
         <item>專案術語與人物卡\n翻譯工作台更多選單進入。只附帶使用者啟用、且在選取原文精確命中的術語和確認人物事實；每批最多 1,536 UTF-8 位元組，會增加輸入 Token。提示不會自動改寫檔案。目錄專案規則由使用者手動儲存與載入。</item>
         <item>確認譯文記憶\n翻譯工作台更多選單進入。點擊收錄時只儲存人工確認行；精確搜尋選取原文，預覽後可逐行套用，也可為未處理行一次套用唯一譯法。不同譯法分別保留，過期行不覆寫；套用後待確認，可復原。不請求模型。專案庫獨立於會話，需要時在面板清空。</item>
         <item>專案漢化交付檢查\n資料夾長按 → 目錄對比 → 專案漢化交付檢查。僅對宣告的文字副檔名按精確相對路徑唯讀配對，不解析引擎或評價翻譯品質。缺失/額外、未知編碼語法及超限均保留為未完成。可手動匯出本機 JSON 快照，含計數和雜湊、不含正文。UU/UUT 專案參數見 uu help；MCP：LOCALIZATION_CHECK 的 scope=project。</item>
@@ -794,6 +794,7 @@
     <string name="home_last_dir">上次：%1$s</string>
     <string name="home_cmds_tag">uu · %1$d 條命令</string>
     <string name="agent_title">檔案 Agent</string>
+    <string name="agent_load_earlier">載入更早的對話（還剩 %1$d 條）</string>
     <string name="agent_workspace">工作區</string>
     <string name="agent_model_settings">模型設定</string>
     <string name="agent_data_notice">你的訊息和檔案中繼資料（含檔名和產物路徑）會傳送到已設定的模型位址。</string>
@@ -1072,6 +1073,8 @@
     <string name="line_edit_discard_prompt">放棄本次逐行修改？</string>
 
     <string name="agent_changes_back">返回對話</string>
+    <string name="agent_change_copy_path">複製路徑</string>
+    <string name="agent_change_copied">路徑已複製</string>
     <string name="agent_changes_count">本輪改動 · %1$d 個檔案</string>
     <string name="agent_changes_count_diff">本輪改動 · %1$d 個檔案 · +%2$d −%3$d</string>
     <string name="agent_change_added">新增 · %1$s</string>
@@ -1168,6 +1171,14 @@
     <string name="translation_reset_row">還原此行</string>
     <string name="translation_reset_all">還原全部</string>
     <string name="translation_reset_notice">還原本草稿的全部譯文並清空復原記錄？原文和已儲存的副本不受影響。</string>
+    <string name="search_match_position">符合 %1$d/%2$d</string>
+    <string name="translation_open_tab">在新分頁開啟翻譯工作台</string>
+    <string name="translation_reader_edit">編輯此行</string>
+    <string name="translation_range_start_hint">起始行應為 1–%1$d</string>
+    <string name="translation_range_hint">從此處可選 1–%1$d 行</string>
+    <string name="translation_reader_previous">上一行</string>
+    <string name="translation_reader_next">下一行</string>
+    <string name="translation_reader_position">第 %1$d 行 · 片段 %2$d/%3$d</string>
     <string name="translation_preview">預覽</string>
     <string name="translation_table">返回雙欄</string>
     <string name="translation_original">原文 · 唯讀</string>

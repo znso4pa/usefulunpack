@@ -10,4 +10,8 @@
     <!-- 全屏终端层 (TerminalPanel) -->
     <item name="terminal_root" type="id" />
     <item name="terminal_cwd" type="id" />
+    <item name="translationWorkbenchHeader" type="id" />
+    <item name="translationWorkbenchComposer" type="id" />
+    <item name="translationWorkbenchChat" type="id" />
+    <item name="translationWorkbenchEditor" type="id" />
 </resources>

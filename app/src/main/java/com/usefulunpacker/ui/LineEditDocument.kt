@@ -31,7 +31,14 @@ internal class LineEditDocument(private val source: String) {
 
     val size: Int get() = ends.size
 
-    private fun start(row: Int) = if (row == 0) 0 else ends[row - 1]
+    fun start(row: Int) = if (row == 0) 0 else ends[row - 1]
+
+    /** Half-open physical row intervals also cover both characters of CRLF. */
+    fun rowAt(offset: Int): Int {
+        require(offset in source.indices)
+        val match = ends.binarySearch(offset + 1)
+        return if (match >= 0) match else -match - 1
+    }
 
     private fun contentEnd(row: Int): Int {
         var end = ends[row]

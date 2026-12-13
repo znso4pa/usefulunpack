@@ -1,6 +1,6 @@
 # UsefulUnpack
 
-> Development version: **7.1.0** · `versionCode 37`. This README describes `main`; downloadable builds are listed in [Releases](https://github.com/znso4pa/usefulunpack/releases). [CI coverage and local checks](docs/ci.md).
+> Development version: **7.2.0** · `versionCode 38`. This README describes `main`; downloadable builds are listed in [Releases](https://github.com/znso4pa/usefulunpack/releases). [CI coverage and local checks](docs/ci.md).
 
 [**中文**](README-zh.md) | [**English**](README.md) | [**繁體中文**](README-zh-TW.md) | [**日本語**](README-ja.md)
 
@@ -14,7 +14,7 @@ Supports **XP3** (Kirikiri), **PFS** (Artemis), **NSA/SAR** (NScripter), **YPF**
 
 | Feature | Description |
 |---------|-------------|
-| **Agent translation workbench** | Text preview → Agent translation workbench. Immutable original / editable translation columns, AI batches, local drafts, undo and preview. Save a copy after file-edit permission and confirmation. [Usage and device checks](docs/agent-translation.md). |
+| **Agent translation workbench** | Open a text file or search hit in its own tab. Edit a section, read the draft one line at a time, then resume it from the Agent session list. Undo edits or save a copy with file-edit permission and confirmation. [Usage and device checks](docs/agent-translation.md). |
 | **Project translation rules / memory** | Workbench menu: opt-in matching terms and character cards; local exact-match reuse of human-confirmed rows, with preview and undo. Memory adds no model requests. [Usage](docs/agent-translation.md). |
 | **File Agent / task center** | Open from Home or the overflow menu. Four permission levels, task modes, local sessions, on-demand guides and change receipts. File tools run locally; model conversations and permitted tool results go to your configured Base URL. [MCP](docs/local-mcp.md) · [Token acceptance](docs/agent-token-matrix.md). |
 | **Directory comparison / UU checks** | Long-press a folder → Compare with another directory. Read-only byte comparison, filtered changes and in-window text differences. Shared `COMPARE_DIRECTORY`, `uu dircmp` / `uu check`, and UUT support. [Rules and exits](docs/directory-comparison.md). |

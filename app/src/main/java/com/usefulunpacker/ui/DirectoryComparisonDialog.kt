@@ -212,7 +212,7 @@ private class DirectoryComparisonDialog(private val activity: AppCompatActivity,
                         })
                     }
                     panel.addView(actions)
-                    panel.addView(AgentChangesView(activity) { showList(result) }.apply {
+                    panel.addView(AgentChangesView(activity, { it }) { showList(result) }.apply {
                         show(change, if (change.lines.isNotEmpty() && change.lines.none { it.kind != 0 }) activity.getString(R.string.directory_byte_only) else null)
                     }, LinearLayout.LayoutParams(MATCH, 0, 1f))
                     viewport.removeAllViews(); viewport.addView(panel, FrameLayout.LayoutParams(MATCH, MATCH))

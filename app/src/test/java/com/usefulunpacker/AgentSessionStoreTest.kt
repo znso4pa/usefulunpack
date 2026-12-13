@@ -139,6 +139,20 @@ class AgentSessionStoreTest {
         assertThrows(IOException::class.java) { store.open(renamed.id) }
     }
 
+    @Test fun catalogIdentifiesWorkbenchWithoutOpeningItsDraft() {
+        val dir = tmp.newFolder()
+        val store = AgentSessionStore(dir)
+        val file = tmp.newFile().canonicalFile.apply { writeText("line") }
+        val draft = TranslationDraft.open(file, "UTF-8", "UTF-8")
+        val workbench = store.save(AgentSession(translation = true), translation = draft.snapshot())
+        val chat = store.save(AgentSession())
+        dir.resolve("${workbench.id}.translation.gz").writeText("unreadable draft")
+        val entries = store.catalog().sessions.associateBy { it.id }
+        assertTrue(entries.getValue(workbench.id).translation)
+        assertFalse(entries.getValue(chat.id).translation)
+        assertThrows(IOException::class.java) { store.openTranslation(workbench) }
+    }
+
     @Test fun contextWindowOnlyAdvancesWhenAChunkIsCompacted() {
         val turns = List(13) { AgentExchange("question $it", "answer $it") }
         fun window(count: Int) = AgentSession(turns = turns.take(count) + AgentExchange("pending")).historyWindow()

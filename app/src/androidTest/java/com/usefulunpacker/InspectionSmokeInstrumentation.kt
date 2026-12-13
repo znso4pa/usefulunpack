@@ -200,12 +200,30 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                 card.updateStream(AgentStreamText("fixture:1",false,"Partial"))
                 check(find(card.view) {it is UuActionRow && it.contentDescription?.toString()?.contains(targetContext.getString(R.string.agent_stream_partial))==true}!=null)
             };checks++
+            fun openDialog(accept: (AlertDialog) -> Boolean = { true }, action: () -> Unit): AlertDialog {
+                lateinit var existing: Set<android.app.Dialog>
+                onMain {
+                    existing = checkNotNull(activity).rootedDialogs.map { it.dlg }.toSet()
+                    action()
+                }
+                repeat(80) {
+                    var attached: AlertDialog? = null
+                    onMain {
+                        attached = checkNotNull(activity).rootedDialogs.lastOrNull {
+                            it.dlg !in existing && it.dlg.window?.decorView?.isAttachedToWindow == true &&
+                                (it.dlg as? AlertDialog)?.let(accept) == true
+                        }?.dlg as? AlertDialog
+                    }
+                    attached?.let { waitForIdleSync(); return it }
+                    Thread.sleep(50)
+                }
+                error("Dialog did not attach")
+            }
             stage="streaming-settings"
             var savedStream=false
-            onMain {
+            dialog = openDialog {
                 checkNotNull(activity).showAgentModelSettings("https://model.example/v1","fixture",4096,
                     AgentCredentials(root.resolve("unused-credentials")),false) {_,_,_,stream,complete->savedStream=stream;complete(null)}
-                dialog=checkNotNull(activity).rootedDialogs.last().dlg as AlertDialog
             }
             var ready=false
             repeat(60) {if(!ready) {onMain {ready=dialog?.getButton(AlertDialog.BUTTON_POSITIVE)?.isEnabled==true};if(!ready) Thread.sleep(50)}}
@@ -219,9 +237,8 @@ class InspectionSmokeInstrumentation : Instrumentation() {
             stage="project-rules-ui"
             val ruleFile=root.resolve("rules-source.txt").apply {writeText("radio")}
             val ruleDraft=TranslationDraft.open(ruleFile,"UTF-8","UTF-8")
-            onMain {
+            dialog = openDialog {
                 checkNotNull(activity).showTranslationRules(ruleDraft,{true},{})
-                dialog=checkNotNull(activity).rootedDialogs.last().dlg as AlertDialog
             }
             waitForIdleSync()
             onMain {
@@ -247,9 +264,8 @@ class InspectionSmokeInstrumentation : Instrumentation() {
             val memoryDraft = TranslationDraft.open(root.resolve("memory-source.txt").apply { writeText("radio\nradio") }, "UTF-8", "UTF-8")
             memoryStore.saveMemory(root, 0, TranslationMemory(listOf(TranslationMemoryEntry("radio", "无线电"))))
             var memoryEdits = 0
-            onMain {
+            dialog = openDialog {
                 checkNotNull(activity).showTranslationMemory(memoryDraft, 0 to 2, { true }, memoryStore) { memoryEdits++ }
-                dialog=checkNotNull(activity).rootedDialogs.last().dlg as AlertDialog
             }
             var memoryReady=false
             repeat(80) {if(!memoryReady) {
@@ -259,12 +275,9 @@ class InspectionSmokeInstrumentation : Instrumentation() {
             check(memoryReady)
             val title = targetContext.getString(R.string.translation_memory_batch)
             fun batchAction() = find(checkNotNull(dialog?.window?.decorView)) { it is UuActionRow && it.text.startsWith(title) }
-            fun openPreview(): AlertDialog {
-                checkNotNull(batchAction()).performClick()
-                return checkNotNull(activity).rootedDialogs.last().dlg as AlertDialog
-            }
+            fun openPreview() = openDialog { checkNotNull(batchAction()).performClick() }
+            val firstPreview = openPreview()
             onMain {
-                val firstPreview = openPreview()
                 check(find(checkNotNull(firstPreview.window?.decorView)) {
                     it is TextView && it.text == targetContext.getString(R.string.line_edit_row, 2)
                 } != null)
@@ -273,8 +286,9 @@ class InspectionSmokeInstrumentation : Instrumentation() {
             waitForIdleSync()
             onMain {
                 check(memoryEdits == 0 && memoryDraft.progress().unprocessed == 2)
-                openPreview().getButton(AlertDialog.BUTTON_POSITIVE).performClick()
             }
+            val secondPreview = openPreview()
+            onMain { secondPreview.getButton(AlertDialog.BUTTON_POSITIVE).performClick() }
             waitForIdleSync()
             onMain {
                 check(memoryEdits == 1 && memoryDraft.preview() == "无线电\n无线电")
@@ -286,9 +300,8 @@ class InspectionSmokeInstrumentation : Instrumentation() {
             stage="localization-project-ui"
             val projectA=root.resolve("project-a").apply {mkdir();resolve("text.txt").writeText("abc")}
             val projectB=root.resolve("project-b").apply {mkdir();resolve("text.txt").writeText("abc")}
-            onMain {
+            dialog = openDialog {
                 showLocalizationProject(checkNotNull(activity),projectA,projectB)
-                dialog=checkNotNull(activity).rootedDialogs.last().dlg as AlertDialog
             }
             waitForIdleSync()
             onMain {
@@ -306,9 +319,8 @@ class InspectionSmokeInstrumentation : Instrumentation() {
             check(exported && JSONObject(root.resolve("localization-report.json").readText()).getString("status")=="NO_FINDINGS")
             onMain {dialog?.dismiss()};checks++
             stage="project-cancel-before-ui-delivery"
-            onMain {
+            dialog = openDialog {
                 showLocalizationProject(checkNotNull(activity),projectA,projectB)
-                dialog=checkNotNull(activity).rootedDialogs.last().dlg as AlertDialog
             }
             waitForIdleSync()
             onMain {
@@ -357,10 +369,9 @@ class InspectionSmokeInstrumentation : Instrumentation() {
             check(restoredBatch.batch()==secondResult && continuousSource.readBytes().contentEquals(continuousBytes));checks++
             stage="translation-continuous-panel"
             var selectedCommand:TranslationBatchCommand?=null
-            onMain {
+            dialog = openDialog {
                 checkNotNull(activity).showTranslationBatchPanel(TranslationDraft.open(continuousSource,"UTF-8","UTF-8"),0 to 2,
                     "Translate selected rows",{null},{},start={selectedCommand=it})
-                dialog=checkNotNull(activity).rootedDialogs.last().dlg as AlertDialog
             }
             waitForIdleSync()
             onMain {
@@ -371,10 +382,9 @@ class InspectionSmokeInstrumentation : Instrumentation() {
             check(selectedCommand?.plan?.let {it.start==0 && it.end==6 && it.size==2 && it.maxBatches==3 && it.budget==32000L && it.contextMode==TranslationContextMode.ISOLATED}==true);checks++
             waitForIdleSync()
             stage="translation-context-option"
-            onMain {
+            dialog = openDialog {
                 checkNotNull(activity).showTranslationBatchPanel(TranslationDraft.open(continuousSource,"UTF-8","UTF-8"),0 to 2,
                     "Translate selected rows",{null},{},start={selectedCommand=it})
-                dialog=checkNotNull(activity).rootedDialogs.last().dlg as AlertDialog
             }
             waitForIdleSync()
             onMain {
@@ -480,9 +490,8 @@ class InspectionSmokeInstrumentation : Instrumentation() {
             val sessions=AgentSessionStore(sessionDirectory)
             var testSession:AgentSession?=null
             try {
-                onMain {
+                dialog = openDialog {
                     checkNotNull(activity).showAgent(draft)
-                    dialog=checkNotNull(activity).rootedDialogs.last().dlg as AlertDialog
                 }
                 repeat(80) {
                     if(testSession==null) {
@@ -530,20 +539,29 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                         .hideSoftInputFromWindow(checkNotNull(dialog?.window?.decorView).windowToken,0)
                 }
                 waitForIdleSync()
+                // The underlying window regains input asynchronously after closing the batch receipt.
+                var stableCenter: Pair<Float, Float>? = null
                 repeat(80) {
-                    if(rangeInput==null) {
-                        onMain { rangeInput=find(checkNotNull(dialog?.window?.decorView)) {
-                            it is UuTextField && it.isShown && it.contentDescription==targetContext.getString(R.string.translation_start)
-                        } as? UuTextField }
-                        if(rangeInput==null) Thread.sleep(100)
+                    if (rangeInput == null) {
+                        onMain {
+                            val field = find(checkNotNull(dialog?.window?.decorView)) {
+                                it is UuTextField && it.isShown && it.contentDescription == targetContext.getString(R.string.translation_start)
+                            } as? UuTextField
+                            val visible = android.graphics.Rect()
+                            if (field != null && field.hasWindowFocus() && field.isEnabled && field.getLocalVisibleRect(visible)) {
+                                field.getLocationOnScreen(point)
+                                val center = point[0] + visible.exactCenterX() to point[1] + visible.exactCenterY()
+                                if (stableCenter == center) { rangeInput = field; x = center.first; y = center.second }
+                                stableCenter = center
+                            } else stableCenter = null
+                        }
+                        if (rangeInput == null) Thread.sleep(50)
                     }
                 }
-                onMain {
-                    val field=checkNotNull(rangeInput)
-                    field.getLocationOnScreen(point);x=point[0]+field.width/2f;y=point[1]+field.height/2f
-                }
+                checkNotNull(rangeInput) { "Range field did not regain window focus" }
+                val touchTime = android.os.SystemClock.uptimeMillis()
                 for(action in listOf(android.view.MotionEvent.ACTION_DOWN,android.view.MotionEvent.ACTION_UP)) {
-                    val event=android.view.MotionEvent.obtain(android.os.SystemClock.uptimeMillis(),android.os.SystemClock.uptimeMillis(),action,x,y,0)
+                    val event=android.view.MotionEvent.obtain(touchTime,android.os.SystemClock.uptimeMillis(),action,x,y,0)
                     try { sendPointerSync(event) } finally { event.recycle() }
                 }
                 ime=false
@@ -552,6 +570,11 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                         onMain { ime=androidx.core.view.ViewCompat.getRootWindowInsets(checkNotNull(rangeInput))?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true }
                         if(!ime) Thread.sleep(100)
                     }
+                }
+                if (!ime) onMain {
+                    outcome.putBoolean("range_field_focus", rangeInput?.hasFocus() == true)
+                    outcome.putBoolean("range_window_focus", rangeInput?.hasWindowFocus() == true)
+                    outcome.putInt("range_window_flags", checkNotNull(dialog?.window).attributes.flags)
                 }
                 check(ime)
                 waitForIdleSync()
@@ -778,6 +801,259 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                 }
             }
             check(original.contentEquals(a.resolve("script.txt").readBytes()));checks++
+            stage = "translation-workbench-tab"
+            val act = checkNotNull(activity)
+            val external = checkNotNull(targetContext.getExternalFilesDir(null)).canonicalFile
+            val sampleDir = Files.createTempDirectory(external.toPath(), "uu-workbench-").toFile()
+            val tabSource = sampleDir.resolve("passage.txt").apply { writeBytes(original) }
+            var sourcePreview: AlertDialog? = null
+            val existingIds = sessions.list().map { it.id }.toSet()
+            lateinit var folderTab: TabState
+            var tab: TabState? = null
+            try {
+                onMain {
+                    folderTab = act.activeTab
+                    check(act.tabs.size < MainActivity.MAX_TABS)
+                }
+                val entryLabel = act.getString(R.string.translation_open_tab)
+                val source = openDialog(accept = { contains(checkNotNull(it.window?.decorView), entryLabel) }) {
+                    check(act.previewClickedFile(SearchResult(tabSource, "Hello {name}", 1, 1), "e"))
+                }
+                sourcePreview = source
+                // The first two hits are in "Hello {name}", the next is on physical line two.
+                onMain {
+                    val nextHit = checkNotNull(find(checkNotNull(source.window?.decorView)) {
+                        it is UuButton && it.text.toString() == act.getString(R.string.search_next)
+                    })
+                    nextHit.performClick()
+                    nextHit.performClick()
+                }
+                val notice = openDialog {
+                    checkNotNull(find(checkNotNull(source.window?.decorView)) {
+                        it is UuActionRow && it.isShown && it.text.toString() == entryLabel
+                    }).performClick()
+                }
+                val encodings = openDialog { notice.getButton(AlertDialog.BUTTON_POSITIVE).performClick() }
+                onMain {
+                    val list = encodings.listView
+                    val index = (0 until list.count).first { list.getItemAtPosition(it).toString() == "UTF-8" }
+                    list.performItemClick(list.getChildAt(index - list.firstVisiblePosition), index, list.getItemIdAtPosition(index))
+                }
+                repeat(80) {
+                    if (tab == null) {
+                        onMain { tab = act.tabs.firstOrNull { it.translationWorkbench?.source == tabSource } }
+                        if (tab == null) Thread.sleep(50)
+                    }
+                }
+                val workbenchTab = checkNotNull(tab)
+                val panel = checkNotNull(workbenchTab.translationWorkbench).content
+                fun localInput(row: Int, parent: View = panel) = find(parent) {
+                    it is UuTextField && it.contentDescription == targetContext.getString(R.string.line_edit_row_input, row)
+                } as? UuTextField
+                var ready = false
+                repeat(80) {
+                    if (!ready) {
+                        onMain {
+                            ready = act.activeTab === workbenchTab && panel.isAttachedToWindow &&
+                                localInput(2)?.let { it.isShown && it.isEnabled } == true
+                        }
+                        if (!ready) Thread.sleep(50)
+                    }
+                }
+                check(ready)
+                onMain {
+                    check(act.findViewById<View>(R.id.tabBar).isShown)
+                    check(!act.findViewById<View>(R.id.toolbar).isShown)
+                    val startField = find(panel) {
+                        it is UuTextField && it.contentDescription == act.getString(R.string.translation_start)
+                    } as? UuTextField
+                    check(startField?.text.toString() == "2")
+                    checkNotNull(localInput(2)).setText("Kept")
+                    check(localInput(1)?.isEnabled != true)
+                    checkNotNull(find(panel) {
+                        it is UuButton && it.isShown && it.text.toString() == targetContext.getString(R.string.translation_preview)
+                    }).performClick()
+                }; checks++
+                var sectionShown = false
+                repeat(80) {
+                    if (!sectionShown) {
+                        onMain {
+                            sectionShown = find(panel) {
+                                it is TextView && it.isShown && it.text.toString() == "Kept" && it !is UuTextField
+                            } != null
+                        }
+                        if (!sectionShown) Thread.sleep(50)
+                    }
+                }
+                check(sectionShown); checks++
+                fun readerButton(label: Int) = checkNotNull(find(panel) {
+                    it is UuButton && it.isShown && it.text.toString() == targetContext.getString(label)
+                } as? UuButton)
+                onMain {
+                    check(!readerButton(R.string.translation_reader_previous).isEnabled)
+                    check(readerButton(R.string.translation_reader_next).performClick())
+                    check(find(panel) { it is TextView && it.isShown && it.text.toString() == "More" } != null)
+                    check(!readerButton(R.string.translation_reader_next).isEnabled)
+                    act.viewPager.setCurrentItem(act.tabs.indexOf(folderTab), false)
+                }; checks++
+                waitForIdleSync()
+                onMain {
+                    check(act.activeTab === folderTab && act.findViewById<View>(R.id.toolbar).isShown)
+                    act.viewPager.setCurrentItem(act.tabs.indexOf(workbenchTab), false)
+                }
+                waitForIdleSync()
+                onMain {
+                    check(act.activeTab === workbenchTab)
+                    check(workbenchTab.translationWorkbench?.content === panel)
+                    check(!readerButton(R.string.translation_reader_next).isEnabled)
+                    check(readerButton(R.string.translation_reader_previous).performClick())
+                    check(find(panel) { it is TextView && it.isShown && it.text.toString() == "Kept" } != null)
+                    act.onBackPressed()
+                    check(localInput(2)?.isShown == true)
+                }; checks++
+                stage = "translation-workbench-edit-reading-row"
+                onMain { readerButton(R.string.translation_preview).performClick() }
+                var editVisible = false
+                repeat(80) {
+                    if (!editVisible) {
+                        onMain { editVisible = find(panel) { it is UuButton && it.isShown &&
+                            it.text.toString() == act.getString(R.string.translation_reader_edit) } != null }
+                        if (!editVisible) Thread.sleep(50)
+                    }
+                }
+                check(editVisible)
+                onMain {
+                    readerButton(R.string.translation_reader_next).performClick()
+                    readerButton(R.string.translation_reader_edit).performClick()
+                }
+                var editingThird = false
+                repeat(80) {
+                    if (!editingThird) {
+                        onMain {
+                            editingThird = localInput(3)?.let { input ->
+                                input.hasFocus() && androidx.core.view.ViewCompat.getRootWindowInsets(input)
+                                    ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true
+                            } == true
+                        }
+                        if (!editingThird) Thread.sleep(50)
+                    }
+                }
+                check(editingThird); checks++
+                onMain {
+                    val input = checkNotNull(localInput(3))
+                    act.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                        .hideSoftInputFromWindow(input.windowToken, 0)
+                    input.clearFocus()
+                    val countField = checkNotNull(find(panel) {
+                        it is UuTextField && it.contentDescription == act.getString(R.string.translation_count)
+                    } as? UuTextField)
+                    check(countField.text.toString() == "2")
+                    countField.setText("8")
+                    val previewAction = checkNotNull(find(panel) { it is UuButton && it.text.toString() == act.getString(R.string.translation_preview) })
+                    check(!previewAction.isEnabled)
+                    check(contains(panel, act.getString(R.string.translation_range_hint, 2)))
+                    countField.setText("2")
+                    check(previewAction.isEnabled)
+                }; checks++
+                stage = "translation-workbench-new-chat"
+                val sessionLabel = act.getString(R.string.agent_sessions)
+                val picker = openDialog {
+                    checkNotNull(find(panel) {
+                        it is UuActionRow && it.isShown && it.text.toString().lineSequence().first() == sessionLabel
+                    }).performClick()
+                }
+                val ordinary = openDialog { picker.getButton(AlertDialog.BUTTON_NEUTRAL).performClick() }
+                onMain {
+                    check(act.activeTab === workbenchTab && workbenchTab.translationWorkbench?.sessionId?.invoke() != null)
+                    ordinary.dismiss()
+                }
+                waitForIdleSync()
+                onMain { check(localInput(2)?.text.toString() == "Kept") }; checks++
+                stage = "translation-workbench-reopen"
+                lateinit var savedId: String
+                onMain {
+                    savedId = checkNotNull(workbenchTab.translationWorkbench?.sessionId?.invoke())
+                    act.closeTab(workbenchTab)
+                }
+                repeat(80) { if (TranslationEditors.heldByOther(savedId, this)) Thread.sleep(50) }
+                check(!TranslationEditors.heldByOther(savedId, this))
+                val title = sessions.open(savedId).title
+                dialog = openDialog { act.showAgent() }
+                fun pickSavedWorkbench() {
+                    val picker = openDialog {
+                        val sessionRow = find(checkNotNull(dialog?.window?.decorView)) {
+                            it is UuActionRow && it.text.toString().lineSequence().first() == targetContext.getString(R.string.agent_sessions)
+                        }
+                        checkNotNull(sessionRow).performClick()
+                    }
+                    onMain {
+                        checkNotNull(find(checkNotNull(picker.window?.decorView)) {
+                            it is UuChoiceCell && it.text.toString() == title
+                        }).performClick()
+                    }
+                }
+                pickSavedWorkbench()
+                var restored: TabState? = null
+                repeat(80) {
+                    if (restored == null) {
+                        onMain {
+                            val current = act.activeTab
+                            current.translationWorkbench?.takeIf { it.sessionId() == savedId }?.let { workbench ->
+                                if (localInput(2, workbench.content)?.text.toString() == "Kept") {
+                                    checkNotNull(find(workbench.content) {
+                                        it is UuTextField && it.contentDescription == targetContext.getString(R.string.translation_start)
+                                    } as? UuTextField).let { check(it.text.toString() == "2") }
+                                    restored = current
+                                    tab = current
+                                }
+                            }
+                        }
+                        if (restored == null) Thread.sleep(50)
+                    }
+                }
+                checkNotNull(restored); checks++
+                stage = "translation-workbench-tab-capacity"
+                val extraTabs = mutableListOf<TabState>()
+                try {
+                    var remaining = 0
+                    onMain { remaining = MainActivity.MAX_TABS - act.tabs.size }
+                    repeat(remaining) {
+                        onMain { act.addTab(selectNew = false); extraTabs.add(act.tabs.last()) }
+                        waitForIdleSync()
+                    }
+                    onMain {
+                        act.viewPager.setCurrentItem(act.tabs.indexOf(folderTab), false)
+                        val before = act.rootedDialogs.map { it.dlg }
+                        act.showTranslationAgent(tabSource, "UTF-8", 2)
+                        check(act.rootedDialogs.map { it.dlg } == before)
+                        check(act.tabs.size == MainActivity.MAX_TABS)
+                    }; checks++
+                    waitForIdleSync()
+                    pickSavedWorkbench()
+                    waitForIdleSync()
+                    onMain { check(act.activeTab === restored && act.tabs.size == MainActivity.MAX_TABS) }; checks++
+                } finally {
+                    for (extra in extraTabs.asReversed()) {
+                        onMain { act.closeTab(extra) }
+                        waitForIdleSync()
+                    }
+                }
+                check(tabSource.readBytes().contentEquals(original))
+            } finally {
+                onMain {
+                    dialog?.dismiss()
+                    sourcePreview?.dismiss()
+                    tab?.let(act::closeTab)
+                    act.tabs.firstOrNull { it.translationWorkbench?.source == tabSource }?.let(act::closeTab)
+                }
+                val opened = sessions.list().filter { it.id !in existingIds && it.translation && it.workspace == sampleDir.path }
+                for (owned in opened) {
+                    repeat(80) { if (TranslationEditors.heldByOther(owned.id, this)) Thread.sleep(50) }
+                    sessions.delete(sessions.open(owned.id)) { AppDiagnostics.store?.deleteAgentSession(it) }
+                }
+                check(sampleDir.deleteRecursively())
+            }
+            check(original.contentEquals(a.resolve("script.txt").readBytes())); checks++
             outcome.putString("inspection_state","pass")
         } catch (e: Throwable) {
             code=Activity.RESULT_CANCELED

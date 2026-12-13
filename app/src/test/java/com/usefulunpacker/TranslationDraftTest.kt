@@ -29,6 +29,86 @@ class TranslationDraftTest {
         assertEquals(0, draft.changedCount())
         assertEquals("Hello {name}\r\nKeep\\n\nTail\r", draft.preview())
     }
+    @Test fun sectionPreviewStartsAtTheChosenRowAndLeavesFullExportIntact() {
+        val draft = draft()
+        val sourceBytes = draft.source.readBytes()
+        draft.edit(0, "开头 {name}")
+        draft.edit(1, "选中\\n")
+        assertEquals(listOf("选中\\n", "Tail"), draft.previewSection(1, 2))
+        assertEquals("开头 {name}\r\n选中\\n\nTail\r", draft.export().readText())
+        assertArrayEquals(sourceBytes, draft.source.readBytes())
+        assertThrows(TranslationProblem::class.java) { draft.previewSection(2, 2) }
+        assertThrows(TranslationProblem::class.java) { draft.previewSection(-1, 1) }
+    }
+    @Test fun rangeHintAndSavedSelectionUseTheSameFileBounds() {
+        val starts = listOf(Int.MIN_VALUE, -1, 0, 1, 4, 10, 11, Int.MAX_VALUE)
+        val expected = listOf(0, 0, 8, 8, 7, 1, 0, 0)
+        for ((first, maxRows) in starts.zip(expected)) {
+            assertEquals(maxRows, TranslationSelection.availableRows(first, 11))
+            for (count in 0..9) {
+                assertEquals(count in 1..maxRows, TranslationSelection(first, count, 1).fits(11))
+            }
+        }
+    }
+    @Test fun sectionReaderPreservesEmptyRowsAndRespectsItsBoundsAtEndOfFile() {
+        val draft = draft("before\r\nsecond\n\rthird\r\nafter")
+        val originalSelection = draft.previewSection(1, 3)
+        draft.edit(1, "changed")
+        assertEquals(listOf("second", "", "third"), originalSelection)
+        assertEquals(listOf("changed", "", "third"), draft.previewSection(1, 3))
+        assertEquals(listOf("after"), draft.previewSection(4, 1))
+        assertThrows(TranslationProblem::class.java) { draft.previewSection(4, 2) }
+    }
+    @Test fun searchOffsetsUsePhysicalRowsAcrossWrappedTextAndMixedTerminators() {
+        val long = "z".repeat(51000)
+        val rows = LineEditDocument("x\r\n" + long + "\r\n\rİhit\n")
+        assertEquals(4, rows.size)
+        assertEquals(3, rows.start(1))
+        assertEquals(0, rows.rowAt(2))
+        assertEquals(1, rows.rowAt(45000))
+        assertEquals(2, rows.rowAt(51005))
+        assertEquals(3, rows.rowAt(51007))
+        assertEquals(51006, rows.start(3))
+    }
+    @Test fun localizedSectionNearEndCanBeRehearsedWhileWholeFileStillFailsEncoding() {
+        val file = temp.newFolder().canonicalFile.resolve("passage.txt")
+        val lines = List(20000) { row -> if (row == 0) "📝" else "line ${row + 1}" }
+        file.writeText(lines.joinToString("\r\n", postfix = "\r\n"))
+        val source = file.readBytes()
+        val draft = TranslationDraft.open(file, "UTF-8", "CP932")
+        draft.selectSection(19998, 2)
+        propose(draft.begin(19998, 2), "last scene", "end")
+        assertEquals(listOf("last scene", "end"), draft.previewSection(19998, 2))
+        assertEquals(0, assertThrows(TranslationProblem::class.java) { draft.export() }.issue?.row)
+        assertEquals(listOf(file), file.parentFile.listFiles()!!.toList())
+        assertArrayEquals(source, file.readBytes())
+        draft.undo()
+        assertEquals(listOf("line 19999", "line 20000"), draft.previewSection(19998, 2))
+    }
+    @Test fun outOfOrderSavesKeepTheLatestSelectionAndDraftWithoutInvalidatingAProposal() {
+        val draft = draft()
+        val store = AgentSessionStore(temp.newFolder())
+        val session = store.save(AgentSession(translation = true), translation = draft.snapshot())
+        val pending = draft.begin(1, 1)
+        draft.selectSection(0, 1)
+        val oldPosition = draft.snapshot()
+        draft.selectSection(2, 1)
+        val newPosition = draft.snapshot()
+        assertEquals(oldPosition.revision, newPosition.revision)
+        assertFalse(draft.selectSection(2, 1))
+        propose(pending, "新译文\\n")
+        val newContent = draft.snapshot().copy(selection = oldPosition.selection)
+        store.saveTranslation(session.id, newContent)
+        store.saveTranslation(session.id, newPosition)
+        store.saveTranslation(session.id, oldPosition)
+
+        val reopened = checkNotNull(store.openTranslation(store.open(session.id)))
+        assertEquals(TranslationSelection(2, 1, 2), reopened.selection())
+        assertEquals("新译文\\n", reopened.value(1))
+        reopened.undo()
+        assertEquals("Keep\\n", reopened.value(1))
+        assertEquals(TranslationSelection(2, 1, 2), reopened.selection())
+    }
     @Test fun humanTypingCoalescesAndRowAndWholeDraftRestoreStayLocal() {
         val draft = draft()
         draft.edit(0,"H {name}"); draft.edit(0,"Hi {name}"); draft.edit(0,"Hello again {name}")

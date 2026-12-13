@@ -112,7 +112,7 @@ class TranslationBatchModelInstrumentation : Instrumentation() {
             check(translated.split("\r\n").size==13 && translated.replace("\r\n","").none {it=='\n' || it=='\r'})
             check(store.openTranslation(checkNotNull(session))?.batch()==complete)
             result.putString("model_acceptance","pass")
-            result.putString("model_alias","dsv4.1f")
+            result.putString("model_alias","fixture")
             result.putString("totals",complete.totals().record())
             result.putString("usage",usage.toString())
             result.putInt("requests",complete.requests)

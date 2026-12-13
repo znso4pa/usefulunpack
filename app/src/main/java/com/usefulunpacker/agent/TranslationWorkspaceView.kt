@@ -5,6 +5,7 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.view.doOnNextLayout
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
@@ -23,6 +24,7 @@ internal class TranslationWorkspaceView(
     private val onCancel: () -> Unit,
     private val onBatch: () -> Unit,
     private val batchPhase: () -> String?,
+    private val sectionPreview: Boolean = false,
 ) : LinearLayout(activity) {
     private var generating = false
     private var cancellable = false
@@ -47,8 +49,7 @@ internal class TranslationWorkspaceView(
             val (start, size) = range()
             val nextRow = start + size
             if (nextRow >= draft.document.size) throw TranslationProblem("END_OF_FILE")
-            first.setText((nextRow + 1).toString()); count.setText(minOf(size, draft.document.size - nextRow).toString())
-            table.scrollToPosition(nextRow)
+            locateRows(nextRow, minOf(size, draft.document.size - nextRow))
         }
     }
     private val generate = button(R.string.translation_generate) {
@@ -87,7 +88,7 @@ internal class TranslationWorkspaceView(
                 }
             }.show()
     }
-    private val preview = button(R.string.translation_preview) { preview() }
+    private val preview = button(R.string.translation_preview) { userIntent("translation_preview") { safely { preview() } } }
     private val save = button(R.string.line_edit_save_copy, onSave).apply { actionStyle = ActionStyle.SECONDARY }
     private val more = UuIconButton(activity).apply {
         setImageResource(R.drawable.ic_overflow); contentDescription = activity.getString(R.string.translation_options)
@@ -110,11 +111,8 @@ internal class TranslationWorkspaceView(
         lineLabel(activity, activity.getString(R.string.translation_target), R.color.accent))
     private val adapter = LineEditAdapter(activity, draft.document, emptyMap(), { null }, { row, _, text ->
         safely { draft.edit(row, text); onChanged(); refresh(false) }
-    }, draft::value, null, { row ->
-        val from = (first.text.toString().toIntOrNull() ?: 0) - 1
-        val size = count.text.toString().toIntOrNull() ?: 0
-        row >= from && row.toLong() < from.toLong() + size
-    }, ::rowStatus, { row, anchor -> showRowActions(row, anchor) },canEdit=::canEdit)
+    }, draft::value, null, ::inSection, ::rowStatus, { row, anchor -> showRowActions(row, anchor) },
+        canEdit = ::canEdit, canEditRow = { row -> !sectionPreview || inSection(row) })
     private val table = RecyclerView(activity).apply {
         layoutManager = LinearLayoutManager(activity); itemAnimator = null
         isVerticalScrollBarEnabled = false; isHorizontalScrollBarEnabled = false
@@ -122,28 +120,48 @@ internal class TranslationWorkspaceView(
     }
     private val previewText = TextView(activity).apply { UuMetrics.text(this); setTextIsSelectable(true) }
     private val previewScroll = UuScrollView(activity).apply { addView(previewText); isVisible = false }
+    private val reader = if (sectionPreview) TranslationSectionReader(activity, ::editPreviewRow).apply { isVisible = false } else null
     private val review = TranslationReviewView(activity, { profile ->
         safely { draft.setProfile(profile); onChanged(); rowChecks.clear(); adapter.notifyItemRangeChanged(0, adapter.itemCount); runCheck() }
     }, { runCheck() }, { row -> locateRows(row,1) }).apply { isVisible = false }
     init {
         orientation = VERTICAL
+        if (sectionPreview) id = R.id.translationWorkbenchEditor
         setBackgroundColor(activity.getColor(R.color.bg_surface_dark))
         val gap = UuMetrics.px(activity, R.dimen.space_sm)
         setPadding(gap, 0, gap, 0)
         addView(summaryBar); addView(acknowledgement); addView(rangeBar); addView(columns)
         addView(FrameLayout(activity).apply {
             addView(table, FrameLayout.LayoutParams(MATCH, MATCH)); addView(previewScroll, FrameLayout.LayoutParams(MATCH, MATCH)); addView(review, FrameLayout.LayoutParams(MATCH, MATCH))
+            reader?.let { addView(it, FrameLayout.LayoutParams(MATCH, MATCH)) }
         }, LayoutParams(MATCH, 0, 1f))
         addView(actions)
         agreed.setOnCheckedChangeListener { _, _ -> refresh(false) }
-        first.doAfterTextChanged {
-            if(writingRange) return@doAfterTextChanged
-            refresh()
-            first.text.toString().toIntOrNull()?.minus(1)?.takeIf { it in 0 until draft.document.size }?.let(table::scrollToPosition)
-        }
-        count.doAfterTextChanged { if(!writingRange) refresh() }
+        first.doAfterTextChanged { updateRangeFromInput() }
+        count.doAfterTextChanged { updateRangeFromInput() }
         refresh(false)
     }
+    // Keep the fields responsive while the user types a multi-digit physical line.
+    private val scrollToTypedRange = Runnable {
+        if (table.isShown && !showingReview && !showingPreview) validRange()?.let { table.scrollToPosition(it.first) }
+    }
+
+    private fun updateRangeFromInput() {
+        if (writingRange) return
+        removeCallbacks(scrollToTypedRange)
+        if (sectionPreview) previewGeneration++
+        val previous = draft.selection()
+        rememberSection()
+        if (sectionPreview) {
+            if (showingPreview) returnToTable()
+            refresh(false)
+            if (previous != null) adapter.notifyItemRangeChanged(previous.first, previous.count)
+            else adapter.notifyItemRangeChanged(0, minOf(8, draft.document.size))
+            validRange()?.let { (start, size) -> adapter.notifyItemRangeChanged(start, size) }
+        } else refresh()
+        if (validRange() != null) postDelayed(scrollToTypedRange, 250)
+    }
+
     fun begin(changed: () -> Unit): TranslationTurn {
         if(generating) throw TranslationProblem("DRAFT_BUSY")
         if (!agreed.isChecked) throw TranslationProblem("CONFIRM_PLAIN_TEXT")
@@ -166,6 +184,7 @@ internal class TranslationWorkspaceView(
             clearFocus();returnToTable()
             writingRange=true
             try {first.setText((start+1).toString());count.setText(size.toString())} finally {writingRange=false}
+            rememberSection()
             refresh();table.scrollToPosition(start)
         }
     }
@@ -186,37 +205,59 @@ internal class TranslationWorkspaceView(
                 if(first.text.toString()!=start) first.setText(start)
                 if(count.text.toString()!=size) count.setText(size)
             } finally {writingRange=false}
+            rememberSection()
             if(oldStart>=0 && oldCount>0 && oldStart+oldCount<=draft.document.size) adapter.notifyItemRangeChanged(oldStart,oldCount)
             adapter.notifyItemRangeChanged(value.lastStart,value.lastCount)
             if(!table.hasFocus()) table.scrollToPosition(value.lastStart)
         }
         refresh(false)
     }
-    private fun range(): Pair<Int, Int> {
-        val start = (first.text.toString().toIntOrNull() ?: 0) - 1
-        val size = count.text.toString().toIntOrNull() ?: 0
-        if (start !in 0 until draft.document.size || size !in 1..8 || start + size > draft.document.size) throw TranslationProblem("INVALID_RANGE")
-        return start to size
+    private fun typedStart() = first.text.toString().toIntOrNull()?.takeIf { it > 0 }?.minus(1) ?: -1
+
+    private fun validRange(): Pair<Int, Int>? {
+        val from = typedStart()
+        val size = count.text.toString().toIntOrNull() ?: return null
+        return (from to size).takeIf { size in 1..TranslationSelection.availableRows(from, draft.document.size) }
+    }
+
+    private fun range(): Pair<Int, Int> = validRange() ?: throw TranslationProblem("INVALID_RANGE")
+
+    private fun inSection(row: Int): Boolean {
+        val (from, size) = validRange() ?: return false
+        return row in from until from + size
+    }
+
+    private fun rememberSection() {
+        if (!sectionPreview) return
+        val (from, size) = validRange() ?: return
+        if (draft.selectSection(from, size)) onChanged()
     }
     private fun changed() { onChanged(); refresh() }
     fun setGenerating(value: Boolean, canCancel: Boolean = value) {
+        if (value) removeCallbacks(scrollToTypedRange)
         val wasEditable=canEdit()
         generating = value
         cancellable = value && canCancel
         if(wasEditable!=canEdit()) adapter.notifyItemRangeChanged(0,adapter.itemCount)
-        if (value && showingReview) returnToTable()
+        if (value && (showingReview || showingPreview)) returnToTable()
         check.isEnabled = !value
-        preview.isEnabled = !value
         first.isEnabled = !value; count.isEnabled = !value; next.isEnabled = !value; agreed.isEnabled = !value
         refresh(false)
     }
     fun refresh(rows: Boolean = true) {
         val changed = draft.changedCount()
         val progress = draft.progress()
-        summary.text = activity.getString(R.string.translation_summary_progress, changed, draft.document.size, progress.confirmed, draft.outputEncoding)
+        val range = validRange()
+        val invalid = range == null && sectionPreview
+        summary.text = if (invalid) {
+            val available = TranslationSelection.availableRows(typedStart(), draft.document.size)
+            if (available == 0) activity.getString(R.string.translation_range_start_hint, draft.document.size)
+            else activity.getString(R.string.translation_range_hint, available)
+        } else activity.getString(R.string.translation_summary_progress, changed, draft.document.size, progress.confirmed, draft.outputEncoding)
+        summary.setTextColor(activity.getColor(if (invalid) R.color.state_warning else R.color.text_secondary))
         if (checkingRevision != null && checkingRevision != draft.revision) returnToTable()
         val checkpoint=draft.batch()
-        batchRow.isVisible=checkpoint!=null;summary.isVisible=checkpoint==null
+        batchRow.isVisible=checkpoint!=null;summary.isVisible=checkpoint==null || invalid
         checkpoint?.let {
             val state=if(batchPhase()==null && it.status in setOf(TranslationBatchStatus.QUEUED,TranslationBatchStatus.RUNNING,TranslationBatchStatus.PAUSING))
                 activity.getString(R.string.translation_batch_reason_interrupted) else activity.getString(batchStatusLabel(
@@ -225,28 +266,53 @@ internal class TranslationWorkspaceView(
                 progress.confirmed,draft.document.size,progress.ai+progress.draft,it.spent,it.plan.budget),navigation=true,
                 onClick=if(canOpenBatch()) onBatch else null)
         }
-        val start = first.text.toString().toIntOrNull()
-        val size = count.text.toString().toIntOrNull()
-        val valid = start != null && size != null && start >= 1 && size in 1..8 && start.toLong() - 1 + size <= draft.document.size
-        generate.isEnabled = if (generating) cancellable else agreed.isChecked && valid
+        generate.isEnabled = if (generating) cancellable else agreed.isChecked && range != null
+        preview.isEnabled = !generating && !invalid
         val label = activity.getString(if (cancellable) R.string.action_cancel else R.string.translation_generate)
         if (generate.text.toString() != label) generate.text = label
         val style = if (cancellable) ActionStyle.SECONDARY else ActionStyle.PRIMARY
         if (generate.actionStyle != style) generate.actionStyle = style
-        next.isEnabled = !generating && valid && checkNotNull(start).toLong() - 1 + checkNotNull(size) < draft.document.size
+        next.isEnabled = !generating && range != null && range.first + range.second < draft.document.size
         undo.isEnabled = canEdit() && draft.canUndo()
         save.isEnabled = !generating && changed > 0
         acknowledgement.isVisible = !agreed.isChecked
         if (rows) {
-            if (showingPreview) { showingPreview = false; previewScroll.isVisible = false; table.isVisible = true; columns.isVisible = true; preview.setText(R.string.translation_preview) }
+            if (showingPreview) returnToTable()
             adapter.notifyDataSetChanged()
         }
     }
-    fun backToTable(): Boolean { if (!showingPreview && !showingReview) return false; returnToTable(); return true }
+    fun backToTable(): Boolean {
+        if (!showingPreview && !showingReview) return false
+        val row = reader?.currentRow
+        returnToTable()
+        if (row != null) (table.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(row, 0)
+        return true
+    }
+
+    private fun editPreviewRow(row: Int) {
+        returnToTable()
+        val generation = previewGeneration
+        (table.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(row, 0)
+        table.doOnNextLayout {
+            // A tab switch, another preview or a batch may have taken ownership of input.
+            if (generation != previewGeneration || !table.isShown || !table.hasWindowFocus() ||
+                activity.activeTab.translationWorkbench?.content?.findViewById<View>(id) !== this ||
+                !canEdit() || !inSection(row)) return@doOnNextLayout
+            val input = (table.findViewHolderForAdapterPosition(row) as? LineEditAdapter.Row)?.input ?: return@doOnNextLayout
+            if (input.requestFocus()) {
+                input.setSelection(input.length())
+                activity.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                    ?.showSoftInput(input, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+            }
+        }
+    }
+
     private fun returnToTable() {
+        removeCallbacks(scrollToTypedRange)
         previewGeneration++
         checkCancellation?.set(true); checkCancellation = null; checkingRevision = null
         showingPreview = false; showingReview = false
+        reader?.apply { clear(); isVisible = false }
         previewScroll.isVisible = false; review.isVisible = false; table.isVisible = true; columns.isVisible = true
         preview.setText(R.string.translation_preview); check.setText(R.string.translation_check)
     }
@@ -300,14 +366,16 @@ internal class TranslationWorkspaceView(
         val ime = ViewCompat.getRootWindowInsets(this)?.isVisible(WindowInsetsCompat.Type.ime()) == true
         val compact = ime && MeasureSpec.getSize(heightMeasureSpec) < UuMetrics.px(activity, R.dimen.touch_target) * 6
         // Change chrome before measuring weights; never hide the focused range editor.
-        summaryBar.isVisible = !compact
-        rangeBar.isVisible = !compact || rangeBar.hasFocus()
-        acknowledgement.isVisible = !compact && !agreed.isChecked
-        actions.isVisible = !compact
+        val reading = sectionPreview && showingPreview
+        val rangeNeedsHint = sectionPreview && rangeBar.hasFocus() && validRange() == null
+        summaryBar.isVisible = (!compact || rangeNeedsHint) && !reading
+        rangeBar.isVisible = !reading && (!compact || rangeBar.hasFocus())
+        acknowledgement.isVisible = !reading && !compact && !agreed.isChecked
+        actions.isVisible = !compact && !reading
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
     private fun runCheck() {
-        previewGeneration++
+        returnToTable()
         findFocus()?.let { focused ->
             (activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
                 ?.hideSoftInputFromWindow(focused.windowToken, 0)
@@ -346,7 +414,12 @@ internal class TranslationWorkspaceView(
             }
         } finally { AppDiagnostics.leaveIntent(scope) }
     }
-    override fun onDetachedFromWindow() { previewGeneration++; checkCancellation?.set(true); super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() {
+        removeCallbacks(scrollToTypedRange)
+        if (sectionPreview && showingReview) returnToTable()
+        else { previewGeneration++; checkCancellation?.set(true) }
+        super.onDetachedFromWindow()
+    }
     fun refreshRange() {
         if (showingPreview) { refresh(); return }
         refresh(false)
@@ -356,26 +429,40 @@ internal class TranslationWorkspaceView(
     private fun preview() {
         if (showingReview) returnToTable()
         if (showingPreview) { refresh(); return }
+        removeCallbacks(scrollToTypedRange)
         val generation = ++previewGeneration
-        val snapshot = draft.snapshot()
+        val section = if (sectionPreview) range() else null
+        val revision = draft.revision
         featureThread {
             try {
-                val text = TranslationDraft(snapshot).preview()
+                val selected = section?.let { draft.previewSection(it.first, it.second) }
+                val text = if (selected == null) TranslationDraft(draft.snapshot()).preview() else ""
                 activity.runFeatureOnUiThread {
                     if (activity.isFinishing || activity.isDestroyed) return@runFeatureOnUiThread
                     if (!isAttachedToWindow) return@runFeatureOnUiThread
                     if (generation != previewGeneration || showingReview) return@runFeatureOnUiThread
-                    if (draft.revision != snapshot.revision) { failure(TranslationProblem("STALE_DRAFT")); return@runFeatureOnUiThread }
-                    val prefix = if (text.length > 65536) activity.getString(R.string.translation_preview_limit) + "\n\n" else ""
-                    previewText.text = prefix + text.take(65536).dropLastWhile(Char::isHighSurrogate)
-                    showingPreview = true; previewScroll.isVisible = true; table.isVisible = false; columns.isVisible = false
+                    if (draft.revision != revision) { failure(TranslationProblem("STALE_DRAFT")); return@runFeatureOnUiThread }
+                    if (selected != null) {
+                        checkNotNull(reader).apply { open(section.first, selected); isVisible = true }
+                    } else {
+                        val prefix = if (text.length > 65536) activity.getString(R.string.translation_preview_limit) + "\n\n" else ""
+                        previewText.text = prefix + text.take(65536).dropLastWhile(Char::isHighSurrogate)
+                        previewScroll.scrollTo(0, 0)
+                        previewScroll.isVisible = true
+                    }
+                    findFocus()?.let { focus ->
+                        activity.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                            ?.hideSoftInputFromWindow(focus.windowToken, 0)
+                        focus.clearFocus()
+                    }
+                    showingPreview = true; table.isVisible = false; columns.isVisible = false
                     preview.setText(R.string.translation_table)
                 }
             } catch (e: Exception) {
                 activity.runFeatureOnUiThread {
                     if (activity.isFinishing || activity.isDestroyed) return@runFeatureOnUiThread
                     if (!isAttachedToWindow || generation != previewGeneration || showingReview) return@runFeatureOnUiThread
-                    if (draft.revision != snapshot.revision) { failure(TranslationProblem("STALE_DRAFT")); return@runFeatureOnUiThread }
+                    if (draft.revision != revision) { failure(TranslationProblem("STALE_DRAFT")); return@runFeatureOnUiThread }
                     (e as? TranslationProblem)?.issue?.let(::revealOutputIssue)
                     failure(e)
                 }
@@ -390,38 +477,40 @@ internal class TranslationWorkspaceView(
     }
 }
 
-internal fun MainActivity.showTranslationAgent(file: java.io.File, sourceEncoding: String) {
-    val ownerTabId = activeTab.tabId
+internal fun MainActivity.showTranslationAgent(file: java.io.File, sourceEncoding: String, initialLine: Int = 0) {
+    if (!hasRoomForTranslationWorkbench()) return
+    val ownerTab = activeTab
     fun chooseEncoding() {
-    UuDialogBuilder(this).setTitle(R.string.translation_output)
-        .setItems(LOCALIZATION_ENCODINGS.toTypedArray()) { _, which ->
-            val scope = AppDiagnostics.enterIntent("translation_open", newChain = true)
-            try {
-                featureThread {
-                    try {
-                        val source = file.canonicalFile
-                        val storage = android.os.Environment.getExternalStorageDirectory().canonicalFile
-                        if (!source.toPath().startsWith(storage.toPath()) || source.parentFile == storage || java.nio.file.Files.isSymbolicLink(file.toPath())) {
-                            throw TranslationProblem("CHOOSE_SHARED_SUBDIRECTORY")
-                        }
-                        val draft = TranslationDraft.open(source, sourceEncoding, LOCALIZATION_ENCODINGS[which])
-                        runFeatureOnUiThread(onUnavailable = { scope.trace.cancelled() }) {
-                            if (isFinishing || isDestroyed) return@runFeatureOnUiThread
-                            if (tabs.none { it.tabId == ownerTabId }) { scope.trace.cancelled(); return@runFeatureOnUiThread }
-                            showAgent(draft, ownerTabId)
-                            scope.trace.success()
-                        }
-                    } catch (e: Exception) {
-                        val reason = (e as? TranslationProblem)?.reason ?: e.javaClass.simpleName
-                        val failure = AppDiagnostics.begin("translation_open").fail(FailureCode.INVALID_RESULT, reason, notifyUser = false)
-                        runFeatureOnUiThread {
-                            if (isFinishing || isDestroyed) return@runFeatureOnUiThread
-                            UuNotice.failure(this, getString(R.string.translation_failed, reason, failure.logId), android.widget.Toast.LENGTH_LONG).show()
+        UuDialogBuilder(this).setTitle(R.string.translation_output)
+            .setItems(LOCALIZATION_ENCODINGS.toTypedArray()) { _, which ->
+                val scope = AppDiagnostics.enterIntent("translation_open", newChain = true)
+                try {
+                    featureThread {
+                        try {
+                            val source = file.canonicalFile
+                            val storage = android.os.Environment.getExternalStorageDirectory().canonicalFile
+                            if (!source.toPath().startsWith(storage.toPath()) || source.parentFile == storage || java.nio.file.Files.isSymbolicLink(file.toPath())) {
+                                throw TranslationProblem("CHOOSE_SHARED_SUBDIRECTORY")
+                            }
+                            val draft = TranslationDraft.open(source, sourceEncoding, LOCALIZATION_ENCODINGS[which])
+                            runFeatureOnUiThread(onUnavailable = { scope.trace.cancelled() }) {
+                                if (isFinishing || isDestroyed) return@runFeatureOnUiThread
+                                if (ownerTab !in tabs) { scope.trace.cancelled(); return@runFeatureOnUiThread }
+                                if (!hasRoomForTranslationWorkbench()) return@runFeatureOnUiThread
+                                openTranslationWorkbench(draft, initialLine, selectNew = activeTab === ownerTab)
+                                scope.trace.success()
+                            }
+                        } catch (e: Exception) {
+                            val reason = (e as? TranslationProblem)?.reason ?: e.javaClass.simpleName
+                            val failure = AppDiagnostics.begin("translation_open").fail(FailureCode.INVALID_RESULT, reason, notifyUser = false)
+                            runFeatureOnUiThread {
+                                if (isFinishing || isDestroyed) return@runFeatureOnUiThread
+                                UuNotice.failure(this, getString(R.string.translation_failed, reason, failure.logId), android.widget.Toast.LENGTH_LONG).show()
+                            }
                         }
                     }
-                }
-            } finally { AppDiagnostics.leaveIntent(scope) }
-        }.setNegativeButton(R.string.action_cancel, null).show()
+                } finally { AppDiagnostics.leaveIntent(scope) }
+            }.setNegativeButton(R.string.action_cancel, null).show()
     }
     UuDialogBuilder(this).setTitle(R.string.translation_title).setMessage(R.string.translation_notice)
         .setNegativeButton(R.string.action_cancel, null)

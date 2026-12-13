@@ -450,6 +450,7 @@ internal class LineEditAdapter(
     private val rowStatus: ((Int) -> LineEditRowStatus)? = null,
     private val rowActions: ((Int, View) -> Unit)? = null,
     private val canEdit: () -> Boolean = { true },
+    private val canEditRow: (Int) -> Boolean = { true },
 ) : RecyclerView.Adapter<LineEditAdapter.Row>() {
     class Row(val root: View, val number: TextView, val source: TextView, val input: UuTextField, val mark: TextView, val reset: UuButton?, val menu: UuIconButton?) :
         RecyclerView.ViewHolder(root) {
@@ -520,7 +521,8 @@ internal class LineEditAdapter(
         holder.source.text = original.ifEmpty { activity.getString(R.string.line_edit_blank) }
         holder.source.setTextColor(activity.getColor(if (original.isEmpty()) R.color.text_hint else R.color.text_primary))
         holder.input.contentDescription = activity.getString(R.string.line_edit_row_input, position + 1)
-        holder.input.isEnabled=canEdit()
+        fun editable() = canEdit() && canEditRow(position)
+        holder.input.isEnabled = editable()
         val current = value?.invoke(position) ?: draft[position] ?: original
         if(holder.input.text.toString()!=current) holder.input.setText(current)
         fun paint(value: String) {
@@ -538,17 +540,17 @@ internal class LineEditAdapter(
             holder.reset?.isVisible = value != original
         }
         paint(current)
-        holder.reset?.apply { isEnabled=canEdit();setOnClickListener { if(canEdit()) onReset?.invoke(position) } }
+        holder.reset?.apply { isEnabled = editable(); setOnClickListener { if (editable()) onReset?.invoke(position) } }
         holder.menu?.apply {
-            isEnabled=canEdit()
+            isEnabled = editable()
             contentDescription = activity.getString(R.string.translation_row_options, position + 1)
-            setOnClickListener { if(canEdit()) rowActions?.invoke(position, this) }
+            setOnClickListener { if (editable()) rowActions?.invoke(position, this) }
         }
         var restoring = false
         holder.watcher = holder.input.doAfterTextChanged {
             if (restoring) return@doAfterTextChanged
             val typed = it?.toString().orEmpty()
-            if (canEdit()) onEdit(position, original, typed)
+            if (editable()) onEdit(position, original, typed)
             val accepted = value?.invoke(position) ?: draft[position] ?: original
             if (typed != accepted) {
                 // Rejecting an edit must also restore the visible field; leave valid IME composition alone.

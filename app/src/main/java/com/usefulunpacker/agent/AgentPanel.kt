@@ -1,0 +1,321 @@
+package com.usefulunpacker
+
+import android.content.Context
+import android.graphics.Rect
+import android.view.View
+import android.view.inputmethod.InputMethodManager
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.doOnLayout
+import androidx.core.view.isVisible
+
+/**
+ * Builds the Agent surface and owns its display-only state.
+ *
+ * The panel is deliberately free of session/persistence decisions: [AgentDialog]
+ * keeps the state machine and the transport, while this class answers "what does
+ * the conversation look like". Both hosts (dialog and translation tab) mount the
+ * same [panel] root.
+ */
+internal class AgentPanel(
+    val activity: MainActivity,
+    val workbenchTab: TabState?,
+    private val workspace: () -> String? = { null },
+) {
+    val labels: List<String> = listOf(
+        R.string.agent_perm_read, R.string.agent_perm_archive,
+        R.string.agent_perm_edit, R.string.agent_perm_full,
+    ).map(activity::getString)
+
+    val conversation = activity.agentForm()
+    val scroll = UuScrollView(activity).apply {
+        if (workbenchTab != null) id = R.id.translationWorkbenchChat
+        setBackgroundColor(activity.getColor(R.color.bg_surface_dark))
+        addView(conversation)
+    }
+
+    val sessionRow = UuActionRow(activity)
+    val sessionNameRow = UuActionRow(activity)
+    val workspaceRow = UuActionRow(activity)
+    val engineRow = UuActionRow(activity)
+    val modelRow = UuActionRow(activity)
+    val permissionRow = UuActionRow(activity)
+    val contextRow = UuActionRow(activity)
+    val documentsRow = UuActionRow(activity)
+    val tasksRow = UuActionRow(activity).apply {
+        bind(activity.getString(R.string.task_center_title), navigation = true) { activity.showTaskCenter() }
+    }
+    val referenceRow = UuActionRow(activity).apply {
+        isVisible = false
+        maxLines = 2
+        ellipsize = android.text.TextUtils.TruncateAt.END
+    }
+
+    val rows = listOf(
+        sessionRow, sessionNameRow, workspaceRow, engineRow, modelRow, permissionRow,
+        contextRow, documentsRow, referenceRow,
+    ).onEach {
+        if (it === sessionRow) {
+            it.maxLines = 2
+            it.ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+    }
+
+    val status = TextView(activity).apply {
+        UuMetrics.text(this)
+        setTextIsSelectable(true)
+        maxLines = 2
+        ellipsize = android.text.TextUtils.TruncateAt.END
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        visibility = View.GONE
+    }
+
+    val prompt = activity.agentField(R.string.agent_prompt, MAX_PROMPT_CHARS).apply {
+        inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        imeOptions = imeOptions or android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        minLines = 1
+        maxLines = 3
+    }
+
+    val send = UuButton(activity).apply {
+        actionStyle = ActionStyle.PRIMARY
+        setText(R.string.agent_send)
+    }
+    val stop = UuButton(activity).apply {
+        actionStyle = ActionStyle.TEXT
+        setText(R.string.action_cancel)
+        visibility = View.GONE
+    }
+    val mode = UuButton(activity).apply { actionStyle = ActionStyle.TEXT }
+    val modeBar = UuActionBar(activity).apply {
+        addView(mode, LinearLayout.LayoutParams(0, WRAP, 1f))
+        addView(referenceRow, LinearLayout.LayoutParams(0, WRAP, 1f))
+    }
+
+    val details = activity.agentSection(
+        sessionNameRow, workspaceRow, engineRow, modelRow, permissionRow, contextRow, documentsRow, tasksRow,
+    ).apply { visibility = View.GONE }
+
+    val settings = UuIconButton(activity).apply {
+        setImageResource(R.drawable.ic_settings)
+        contentDescription = activity.getString(R.string.agent_conversation_settings)
+    }
+    val close = UuButton(activity).apply {
+        actionStyle = ActionStyle.TEXT
+        setText(R.string.action_close)
+    }
+    val workbench = UuButton(activity).apply {
+        actionStyle = ActionStyle.TEXT
+        setText(R.string.translation_tab)
+        isVisible = false
+    }
+
+    init {
+        conversation.addView(details)
+        conversation.addSpaced(TextView(activity).apply {
+            UuMetrics.text(this)
+            setTextColor(activity.getColor(R.color.text_secondary))
+            setText(R.string.agent_data_notice)
+        }, R.dimen.space_sm)
+    }
+
+    val turnCards = mutableMapOf<Int, AgentTurnCard>()
+    val earlier = UuButton(activity).apply {
+        actionStyle = ActionStyle.TEXT
+        isVisible = false
+    }
+    val messages = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+
+    init {
+        conversation.addView(earlier)
+        conversation.addView(messages)
+    }
+
+    val conversationHeader = UuActionBar(activity).apply {
+        if (workbenchTab != null) id = R.id.translationWorkbenchHeader
+        setBackgroundColor(activity.getColor(R.color.bg_surface_raised))
+        addView(sessionRow, LinearLayout.LayoutParams(0, WRAP, 1f))
+        addView(settings, LinearLayout.LayoutParams(WRAP, WRAP))
+        addView(workbench, LinearLayout.LayoutParams(WRAP, WRAP))
+        addView(close, LinearLayout.LayoutParams(WRAP, WRAP))
+    }
+
+    val composer = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    val translationHost = FrameLayout(activity).apply { isVisible = false }
+
+    lateinit var changeView: AgentChangesView
+
+    init {
+        changeView = AgentChangesView(activity, { path ->
+            val root = workspace()
+            if (root.isNullOrBlank()) path else java.io.File(root, path).absolutePath
+        }, {
+            returnToConversation()
+            composer.isVisible = true
+        }).apply { isVisible = false }
+    }
+
+    fun returnToConversation() {
+        changeView.isVisible = false
+        scroll.isVisible = true
+        conversationHeader.isVisible = true
+        translationHost.isVisible = false
+        composer.isVisible = true
+        modeBar.isVisible = true
+        workbench.setText(R.string.translation_tab)
+    }
+
+    fun showFileChange(change: AgentFileChange) {
+        (activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
+            ?.hideSoftInputFromWindow(prompt.windowToken, 0)
+        prompt.clearFocus()
+        changeView.show(change)
+        changeView.isVisible = true
+        translationHost.isVisible = false
+        scroll.isVisible = false
+        conversationHeader.isVisible = false
+        composer.isVisible = false
+    }
+
+    val panel = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(conversationHeader)
+        addView(FrameLayout(activity).apply {
+            addView(scroll, FrameLayout.LayoutParams(MATCH, MATCH))
+            addView(changeView, FrameLayout.LayoutParams(MATCH, MATCH))
+            addView(translationHost, FrameLayout.LayoutParams(MATCH, MATCH))
+        }, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        addView(status)
+        addView(composer.apply {
+            if (workbenchTab != null) id = R.id.translationWorkbenchComposer
+            val inset = UuMetrics.px(activity, R.dimen.space_sm)
+            setPadding(inset, 0, inset, inset)
+            setBackgroundColor(activity.getColor(R.color.bg_surface_raised))
+            addView(modeBar)
+            addView(UuActionBar(activity).apply {
+                addView(prompt, LinearLayout.LayoutParams(0, WRAP, 1f))
+                addView(send, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = activity.dp(8) })
+                addView(stop, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = activity.dp(8) })
+            })
+        })
+    }
+
+    /** Shrink secondary chrome before layout when the IME leaves a short viewport. */
+    fun bindCompactChrome() {
+        panel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (activity.isFinishing || activity.isDestroyed) return@addOnLayoutChangeListener
+            val keyboard = ViewCompat.getRootWindowInsets(panel)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+            val compact = keyboard && panel.height < 6 * UuMetrics.px(activity, R.dimen.touch_target)
+            modeBar.isVisible = !compact && !translationHost.isVisible
+            val lines = if (compact) 1 else 3
+            if (prompt.maxLines != lines) prompt.maxLines = lines
+        }
+    }
+
+    fun showTranslation() {
+        scroll.isVisible = false
+        changeView.isVisible = false
+        translationHost.isVisible = true
+        conversationHeader.isVisible = true
+        composer.isVisible = false
+        modeBar.isVisible = false
+        (activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
+            ?.hideSoftInputFromWindow(prompt.windowToken, 0)
+        prompt.clearFocus()
+        workbench.setText(R.string.translation_chat)
+    }
+
+    fun showSettings(expanded: Boolean) {
+        if (expanded && translationHost.isVisible) returnToConversation()
+        details.visibility = if (expanded) View.VISIBLE else View.GONE
+        settings.isSelected = expanded
+        if (expanded) scroll.scrollTo(0, 0)
+    }
+
+    fun toggleSettings() = showSettings(translationHost.isVisible || details.visibility != View.VISIBLE)
+
+    fun setReference(document: AgentReferenceDocument?) {
+        referenceRow.isVisible = document != null
+        referenceRow.valueText = document?.title(activity)
+    }
+
+    private var followPending = false
+    private var followReply: View? = null
+    fun followLatest(reply: View? = null) {
+        if (!scroll.isVisible) return
+        if (reply != null) followReply = reply
+        if (followPending) return
+        followPending = true
+        conversation.doOnLayout {
+            val answer = followReply
+            followReply = null
+            followPending = false
+            if (!scroll.isVisible) return@doOnLayout
+            val bottom = (conversation.height - scroll.height).coerceAtLeast(0)
+            val top = if (answer == null) bottom else {
+                if (!answer.isAttachedToWindow) return@doOnLayout
+                val bounds = Rect().also(answer::getDrawingRect)
+                conversation.offsetDescendantRectToMyCoords(answer, bounds)
+                bounds.top.coerceIn(0, bottom)
+            }
+            scroll.scrollTo(0, top)
+        }
+    }
+
+    fun addTurn(question: String): AgentTurnCard =
+        AgentTurnCard(activity, question, ::showFileChange).also { messages.addSpaced(it.view, R.dimen.space_sm) }
+
+    fun insertTurn(question: String, position: Int): AgentTurnCard =
+        AgentTurnCard(activity, question, ::showFileChange).also { card ->
+            val lp = LinearLayout.LayoutParams(MATCH, WRAP).apply {
+                topMargin = UuMetrics.px(activity, R.dimen.space_sm)
+            }
+            messages.addView(card.view, position, lp)
+        }
+
+    fun setEarlier(visible: Boolean, remaining: Int) {
+        earlier.isVisible = visible
+        if (visible) earlier.text = activity.getString(R.string.agent_load_earlier, remaining)
+    }
+
+    /** Keep the first previously visible card under the user's eye after prepending. */
+    fun reveal(view: View) {
+        if (!scroll.isVisible) return
+        scroll.post {
+            if (!view.isAttachedToWindow) return@post
+            val bounds = Rect().also(view::getDrawingRect)
+            conversation.offsetDescendantRectToMyCoords(view, bounds)
+            scroll.scrollTo(0, bounds.top)
+        }
+    }
+
+    fun showStatus(text: CharSequence) {
+        status.text = text
+        status.visibility = View.VISIBLE
+    }
+
+    fun sessionTitle(item: AgentSession): String =
+        item.title.ifBlank { activity.getString(R.string.agent_new_session) }
+
+    fun refreshRows(session: AgentSession) {
+        sessionRow.valueText = sessionTitle(session)
+        sessionNameRow.valueText = sessionTitle(session)
+        workspaceRow.valueText = session.workspace
+        modelRow.valueText = listOf(session.model, session.baseUrl).filter(String::isNotEmpty).joinToString("\n")
+        permissionRow.valueText = labels[session.permission.ordinal]
+        mode.setText(session.taskMode.labelId)
+        mode.contentDescription = activity.getString(R.string.agent_mode_current, activity.getString(session.taskMode.labelId))
+        contextRow.valueText = activity.getString(
+            if (session.context.isEmpty()) R.string.agent_context_empty else R.string.agent_context_set,
+        )
+    }
+
+    fun refreshChangeReceipts(session: AgentSession) {
+        session.turns.forEachIndexed { index, exchange ->
+            turnCards[index]?.setChanges(exchange.changes, exchange.changesIncomplete)
+        }
+    }
+}

@@ -1,6 +1,6 @@
 # UsefulUnpack
 
-> 開発バージョン：**7.1.0** · `versionCode 37`。この README は `main` のソースに対応します。配布 APK は [Releases](https://github.com/znso4pa/usefulunpack/releases)、[CI とローカル検証](docs/ci.md)も参照してください。
+> 開発バージョン：**7.2.0** · `versionCode 38`。この README は `main` のソースに対応します。配布 APK は [Releases](https://github.com/znso4pa/usefulunpack/releases)、[CI とローカル検証](docs/ci.md)も参照してください。
 
 [**中文**](README-zh.md) | [**English**](README.md) | [**繁體中文**](README-zh-TW.md) | [**日本語**](README-ja.md)
 
@@ -14,7 +14,7 @@
 
 | 機能 | 説明 |
 |------|------|
-| **Agent 翻訳ワークスペース** | テキストプレビューから起動。左側の原文は読み取り専用、右側は AI のバッチ翻訳下書き。手動編集、取り消し、プレビュー、会話再開に対応し、第 3 段階の権限でコピーを確認保存できます。[使い方と端末検証](docs/agent-translation.md)。 |
+| **Agent 翻訳ワークスペース** | テキストプレビューや検索結果から専用タブを開き、指定範囲を翻訳して先頭から一行ずつ試読できます。閉じた後もセッション一覧から再開できます。変更の取り消しと、ファイル編集権限でのコピー保存に対応します。[使い方と端末検証](docs/agent-translation.md)。 |
 | **プロジェクト用語 / 確認済み訳文メモリ** | 作業台メニューで用語・人物カードを明示的に有効化。確認済み行だけを完全一致で再利用し、プレビュー・適用・取り消し。メモリ再利用はモデル呼び出し不要。[使い方](docs/agent-translation.md)。 |
 | **ファイル Agent / タスク管理** | ホームまたはその他メニューから起動。4 段階の権限、タスクモード、ローカル会話、必要時のガイド参照、変更結果を提供。ファイル操作は端末内で実行し、モデルとの会話と許可されたツール結果は設定した Base URL に送信します。[ローカル MCP](docs/local-mcp.md) · [Token 検証](docs/agent-token-matrix.md)。 |
 | **フォルダー比較 / UU チェック** | フォルダー長押しから読み取り専用のバイト比較と同じウィンドウ内の行差分を表示。共有 `COMPARE_DIRECTORY`、`uu dircmp` / `uu check` を UUT からも利用可能。[規則と終了値](docs/directory-comparison.md)。 |

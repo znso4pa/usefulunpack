@@ -29,6 +29,11 @@ jobs:
           python3 scripts/check_ui_components.py --self-test
           python3 scripts/check_ui_components.py
 
+      - name: Agent and translation UI refactor gates
+        run: |
+          python3 scripts/check_agent_ui.py --self-test
+          python3 scripts/check_agent_ui.py
+
       - name: Four-locale resources and help structure
         run: |
           python3 scripts/check_resources.py --self-test

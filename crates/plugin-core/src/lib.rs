@@ -106,6 +106,15 @@ fn call(path: &str, operation: &str, request: &str) -> Result<String, String> {
     Ok(response)
 }
 
+fn forget(path: &str) -> Result<(), String> {
+    let key = std::fs::canonicalize(path)
+        .map_err(|e| format!("plugin path: {e}"))?
+        .to_string_lossy()
+        .to_string();
+    cache().lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
+    Ok(())
+}
+
 fn s(env: &mut JNIEnv, value: &JString) -> String {
     env.get_string(value).map(|v| v.into()).unwrap_or_default()
 }
@@ -134,4 +143,10 @@ pub extern "system" fn Java_com_usefulunpacker_PluginCore_pluginCall(
         Ok(json) => match env.new_string(json) { Ok(value) => value.into_raw(), Err(_) => std::ptr::null_mut() },
         Err(error) => { let _ = env.throw_new("java/io/IOException", error); std::ptr::null_mut() }
     }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_usefulunpacker_PluginCore_pluginForget(mut env: JNIEnv, _: JClass, path: JString) {
+    let path = s(&mut env, &path);
+    let _ = guarded(move || forget(&path));
 }

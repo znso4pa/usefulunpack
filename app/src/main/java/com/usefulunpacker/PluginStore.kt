@@ -119,7 +119,14 @@ internal object PluginStore {
             File(temp, "installed.json").writeText(installed.toString())
             val root = directory(context).apply { mkdirs() }
             val target = File(root, id)
-            if (target.exists() && !deleteOutputChecked(target, recursive = true)) throw IOException("cannot replace the existing plugin")
+            if (target.exists()) {
+                try {
+                    val previous = JSONObject(File(target, "installed.json").readText()).getJSONObject("plugin").optString("library")
+                    if (previous.isNotEmpty()) PluginCore.pluginForget(File(target, previous).absolutePath)
+                } catch (_: Exception) { /* a damaged old record is simply replaced */ }
+                catch (_: LinkageError) { /* host unavailable: nothing cached to drop */ }
+                if (!deleteOutputChecked(target, recursive = true)) throw IOException("cannot replace the existing plugin")
+            }
             try {
                 Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
             } catch (_: java.nio.file.AtomicMoveNotSupportedException) {

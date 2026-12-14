@@ -53,7 +53,7 @@ CRATES=(
     "archive_bgi-core:bgi_core"
     "archive_lpk-core:lpk_core"
     "archive_audio-core:audio_core"
-    "archive_video-core:video_core",
+    "archive_video-core:video_core"
     "archive_plugin-core:plugin_core"
 )
 # Two ABIs only: arm64 for every current device and armeabi-v7a for old ones.

@@ -13,4 +13,7 @@ object PluginCore {
 
     /** `operation` is `list`, `extract` or `pack`; both strings are UTF-8 JSON. */
     external fun pluginCall(path: String, operation: String, request: String): String?
+
+    /** Drop a cached library before its file is replaced on update. */
+    external fun pluginForget(path: String)
 }

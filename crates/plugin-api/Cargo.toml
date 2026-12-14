@@ -1,0 +1,7 @@
+[package]
+name = "archive_plugin-api"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+crate-type = ["rlib"]

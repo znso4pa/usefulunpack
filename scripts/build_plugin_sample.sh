@@ -1,0 +1,31 @@
+#!/bin/bash
+set -euo pipefail
+# Build the reference local plugin and package it for Settings -> Local plugins.
+# Requires ANDROID_NDK_HOME and cargo-ndk (same prerequisites as build.sh).
+PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+OUT="$PROJECT_DIR/dist/plugin-sample"
+rm -rf "$OUT"
+mkdir -p "$OUT/lib/arm64-v8a" "$OUT/lib/armeabi-v7a"
+cd "$PROJECT_DIR"
+for pair in "aarch64-linux-android:arm64-v8a" "armv7-linux-androideabi:armeabi-v7a"; do
+  target="${pair%%:*}"
+  abi="${pair##*:}"
+  cargo ndk --target "$target" --platform 26 build --release -p archive_plugin-sample
+  cp -f "target/$target/release/libarchive_plugin_sample.so" "$OUT/lib/$abi/"
+done
+cat > "$OUT/plugin.json" <<'JSON'
+{
+  "id": "sample-uupk",
+  "name": "Sample UUPK",
+  "version": "1.0",
+  "abi": 1,
+  "extensions": ["uupk"],
+  "library": {
+    "arm64-v8a": "lib/arm64-v8a/libarchive_plugin_sample.so",
+    "armeabi-v7a": "lib/armeabi-v7a/libarchive_plugin_sample.so"
+  }
+}
+JSON
+cd "$OUT"
+zip -qr "$PROJECT_DIR/dist/sample-uupk.zip" .
+echo "Plugin package: $PROJECT_DIR/dist/sample-uupk.zip"

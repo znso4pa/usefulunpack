@@ -220,6 +220,11 @@ class MainActivity : AppCompatActivity() {
                 userIntent("wallpaper") { applyBackgroundImage(uri) }
             }
         }
+        pluginLauncher = registerForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+        ) { uri ->
+            if (uri != null) userIntent("local_plugin_install") { installLocalPlugin(uri) }
+        }
         // Restore saved background
         prefs.getString("bg_image_uri", null)?.let { uriStr ->
             try { applyBackgroundImage(Uri.parse(uriStr)) } catch (failureCause: Exception) { com.usefulunpacker.AppDiagnostics.failure("MainActivity", failureCause);}
@@ -874,6 +879,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     internal var bgImageLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
+    internal var pluginLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
 
     /** Master wallpaper bitmap, decoded once at a resolution big enough for the
      *  long side of the screen. Kept so the wallpaper can be re-fit whenever the

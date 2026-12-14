@@ -1,0 +1,178 @@
+package com.usefulunpacker
+
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.zip.ZipInputStream
+
+internal data class LocalPlugin(
+    val id: String,
+    val name: String,
+    val version: String,
+    val extensions: List<String>,
+    val capabilities: Int,
+    val abi: String,
+    val library: String,
+    val directory: File,
+) {
+    val canList get() = capabilities and 1 != 0
+    val canExtract get() = capabilities and 2 != 0
+    val canPack get() = capabilities and 4 != 0
+}
+
+internal object PluginStore {
+    private const val MAX_ZIP = 64L * 1024 * 1024
+    private const val MAX_TOTAL = 128L * 1024 * 1024
+    private const val MAX_FILES = 64
+    private val ID = Regex("[a-z0-9][a-z0-9._-]{0,63}")
+
+    fun directory(context: Context) = File(context.noBackupFilesDir, "local-plugins")
+    private fun enabledKey() = "local_plugins_enabled"
+
+    fun enabledIds(context: Context): Set<String> =
+        context.getSharedPreferences("bm", Context.MODE_PRIVATE)
+            .getStringSet(enabledKey(), emptySet())?.toSet().orEmpty()
+
+    fun setEnabled(context: Context, id: String, enabled: Boolean) {
+        val prefs = context.getSharedPreferences("bm", Context.MODE_PRIVATE)
+        val next = prefs.getStringSet(enabledKey(), emptySet()).orEmpty().toMutableSet()
+        if (enabled) next += id else next -= id
+        prefs.edit().putStringSet(enabledKey(), next).apply()
+    }
+
+    fun installed(context: Context): List<LocalPlugin> {
+        val root = directory(context)
+        if (!root.isDirectory) return emptyList()
+        return root.listFiles { file -> file.isDirectory }?.mapNotNull { dir ->
+            observedAttempt("plugin_store_read") { readInstalled(context, dir) }.getOrNull()
+        }?.sortedBy { it.name.lowercase() }.orEmpty()
+    }
+
+    private fun readInstalled(context: Context, dir: File): LocalPlugin {
+        val installed = JSONObject(File(dir, "installed.json").readText()).getJSONObject("plugin")
+        val id = installed.getString("id")
+        require(ID.matches(id))
+        val library = installed.getString("library")
+        val file = File(dir, library)
+        require(file.isFile && file.canonicalFile.toPath().startsWith(dir.canonicalFile.toPath()))
+        require(library.endsWith(".so", ignoreCase = true))
+        return LocalPlugin(
+            id = id,
+            name = installed.optString("name", id),
+            version = installed.optString("version", ""),
+            extensions = installed.optJSONArray("extensions")?.let { array ->
+                List(array.length()) { array.optString(it) }.filter(String::isNotBlank)
+            }.orEmpty(),
+            capabilities = installed.optInt("capabilities", 0),
+            abi = installed.optString("abi", ""),
+            library = library,
+            directory = dir,
+        )
+    }
+
+    fun libraryOf(plugin: LocalPlugin): File = File(plugin.directory, plugin.library)
+
+    fun remove(context: Context, plugin: LocalPlugin): Boolean {
+        val removed = deleteOutputChecked(plugin.directory, recursive = true)
+        if (removed) setEnabled(context, plugin.id, false)
+        return removed
+    }
+
+    fun install(context: Context, uri: Uri): LocalPlugin {
+        val temp = File(context.noBackupFilesDir, "plugin-install-${System.nanoTime()}").apply { mkdirs() }
+        try {
+            val zip = File(temp, "plugin.zip")
+            copyBounded(context, uri, zip)
+            extractZip(zip, temp)
+            val manifest = JSONObject(File(temp, "plugin.json").readText())
+            val id = manifest.optString("id")
+            require(ID.matches(id)) { "invalid plugin id" }
+            require(manifest.optInt("abi", 0) == 1) { "unsupported plugin ABI" }
+            val libraries = manifest.optJSONObject("library") ?: throw IOException("missing library map")
+            val abi = Build.SUPPORTED_ABIS.firstOrNull { libraries.has(it) }
+                ?: throw IOException("no plugin library for this CPU")
+            val relative = libraries.getString(abi)
+            val source = File(temp, relative)
+            require(source.isFile && source.canonicalFile.toPath().startsWith(temp.canonicalFile.toPath())) { "invalid plugin library path" }
+            val probe = JSONObject(PluginCore.pluginProbe(source.absolutePath) ?: throw IOException("plugin probe returned null"))
+            require(probe.optInt("abi", 0) == 1) { "unsupported plugin ABI" }
+            require(probe.optString("id") == id) { "plugin id does not match manifest" }
+            val extensions = probe.optJSONArray("extensions")?.let { array ->
+                List(array.length()) { array.optString(it) }.filter(String::isNotBlank)
+            }.orEmpty()
+            require(extensions.isNotEmpty()) { "plugin declares no extensions" }
+            require(relative.endsWith(".so", ignoreCase = true)) { "library must be a .so" }
+            val installed = JSONObject().put("plugin", JSONObject()
+                .put("id", id)
+                .put("name", probe.optString("name", id))
+                .put("version", probe.optString("version", manifest.optString("version", "")))
+                .put("extensions", JSONArray(extensions))
+                .put("capabilities", probe.optInt("capabilities", 0))
+                .put("abi", abi)
+                .put("library", relative))
+            File(temp, "installed.json").writeText(installed.toString())
+            val root = directory(context).apply { mkdirs() }
+            val target = File(root, id)
+            if (target.exists() && !deleteOutputChecked(target, recursive = true)) throw IOException("cannot replace the existing plugin")
+            try {
+                Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+            return readInstalled(context, target)
+        } finally {
+            if (temp.exists()) deleteOutputChecked(temp, recursive = true)
+        }
+    }
+
+    private fun copyBounded(context: Context, uri: Uri, destination: File) {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            destination.outputStream().use { output ->
+                val buffer = ByteArray(8192)
+                var total = 0L
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    if (total > MAX_ZIP) throw IOException("plugin package is too large")
+                    output.write(buffer, 0, count)
+                }
+            }
+        } ?: throw IOException("cannot read plugin package")
+    }
+
+    private fun extractZip(zip: File, destination: File) {
+        var total = 0L
+        var files = 0
+        ZipInputStream(zip.inputStream()).use { input ->
+            while (true) {
+                val entry = input.nextEntry ?: break
+                val name = entry.name.replace('\\', '/')
+                require(!name.startsWith('/') && !name.split('/').any { it == ".." } && !name.contains('\u0000')) {
+                    "unsafe plugin path"
+                }
+                val target = File(destination, name)
+                require(target.canonicalFile.toPath().startsWith(destination.canonicalFile.toPath())) { "unsafe plugin path" }
+                if (entry.isDirectory) { target.mkdirs(); continue }
+                if (++files > MAX_FILES) throw IOException("too many plugin files")
+                target.parentFile?.mkdirs()
+                target.outputStream().use { output ->
+                    val buffer = ByteArray(8192)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > MAX_TOTAL) throw IOException("plugin package is too large")
+                        output.write(buffer, 0, count)
+                    }
+                }
+            }
+        }
+    }
+}

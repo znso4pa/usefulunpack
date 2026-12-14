@@ -470,7 +470,8 @@
         <item>项目术语与人物卡\n翻译工作台更多菜单进入。只附带用户启用、且在选中原文精确命中的术语和确认人物事实；每批最多 1,536 UTF-8 字节，会增加输入 Token。提示不会自动改写文件。目录项目规则由用户手动保存与载入。</item>
         <item>确认译文记忆\n翻译工作台更多菜单进入。点击收录时只保存人工确认行；精确检索选中原文，预览后可逐行套用，也可为未处理行一次套用唯一译法。不同译法分别保留，过期行不覆盖；套用后待确认，可撤销。不请求模型。项目库独立于会话，需要时在面板清空。</item>
         <item>项目汉化交付检查\n文件夹长按 → 目录对比 → 项目汉化交付检查。仅对声明的文本后缀按精确相对路径只读配对，不解析引擎或评价翻译质量。缺失/额外、未知编码语法及超限均保留为未完成。可手动导出本地 JSON 快照，含计数和哈希、不含正文。UU/UUT 项目参数见 uu help；MCP：LOCALIZATION_CHECK 的 scope=project。</item>
-    </string-array>
+            <item>本地插件\n设置 → 本地插件可安装为 arm64/armv7 编译的 .zip。应用会先检查 ABI v1，再允许在选定归档上测试列表/解压。插件是拥有应用权限的原生代码，只安装你信任的插件；归档、Agent、MCP 与 UU/UUT 不会自动加载插件。</item>
+</string-array>
 
 
     <!-- ═══ APK install ═══ -->
@@ -999,6 +1000,37 @@
     <string name="components_slider">滑块</string>
     <string name="search_skipped_dirs">跳过 %1$d 个无法读取的目录，结果不完整</string>
     <string name="mcp_title">📡 本地 MCP</string>
+    <string name="plugins_title">本地插件</string>
+    <string name="plugins_warning">本地插件是为本机编译的原生代码，会在应用进程内运行并可访问应用数据；只安装你信任的插件。归档、Agent、MCP 与 UU/UUT 不会自动加载插件。</string>
+    <string name="plugins_install">安装插件包（.zip）</string>
+    <string name="plugins_installing">正在安装插件…</string>
+    <string name="plugins_listing">正在读取条目…</string>
+    <string name="plugins_host_missing">此 APK 未内置插件宿主。请运行 build.sh 重新构建。</string>
+    <string name="plugins_extracting">正在解压…</string>
+    <string name="plugins_empty">尚未安装本地插件。</string>
+    <string name="plugins_enabled">已启用</string>
+    <string name="plugins_disabled">已停用</string>
+    <string name="plugins_detail">插件详情</string>
+    <string name="plugins_abi">ABI %1$s</string>
+    <string name="plugins_extensions">扩展名：%1$s</string>
+    <string name="plugins_capabilities">列表 %1$s · 解压 %2$s · 封包 %3$s</string>
+    <string name="plugins_yes">是</string>
+    <string name="plugins_no">否</string>
+    <string name="plugins_test_list">列出条目</string>
+    <string name="plugins_test_extract">全部解压</string>
+    <string name="plugins_remove">移除插件</string>
+    <string name="plugins_remove_confirm">移除该插件及其原生库？此操作无法撤销。</string>
+    <string name="plugins_installed_ok">已安装 %1$s</string>
+    <string name="plugins_install_failed">插件安装失败 · %1$s</string>
+    <string name="plugins_probe_failed">插件探测失败 · %1$s</string>
+    <string name="plugins_no_archive">该目录中没有与插件扩展名匹配的归档。</string>
+    <string name="plugins_choose_archive">选择归档</string>
+    <string name="plugins_entries">条目（%1$d）</string>
+    <string name="plugins_entries_more">仅显示前 %1$d 个条目。</string>
+    <string name="plugins_extract_output">选择输出目录</string>
+    <string name="plugins_extract_done">已解压 %1$d 个条目。错误：%2$d。</string>
+    <string name="plugins_extract_failed">插件解压失败 · %1$s</string>
+    <string name="plugins_list_failed">插件列表失败 · %1$s</string>
     <string name="mcp_choose">选择目录</string>
     <string name="mcp_start_default">用默认目录启动</string>
     <string name="mcp_explain">Agent 只能在所选目录内操作。使用默认目录或选择共享存储根目录时，实际使用 %1$s 子目录。关闭应用后端口停止。</string>

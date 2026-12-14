@@ -1,0 +1,11 @@
+[package]
+name = "archive_plugin-sample"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+archive_plugin-api = { path = "../plugin-api" }
+serde_json = "1"

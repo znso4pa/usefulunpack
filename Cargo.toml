@@ -29,6 +29,9 @@ members = [
     "crates/lpk-core",
     "crates/audio-core",
     "crates/video-core",
+    "crates/plugin-api",
+    "crates/plugin-core",
+    "crates/plugin-sample",
 
 ]
 resolver = "2"

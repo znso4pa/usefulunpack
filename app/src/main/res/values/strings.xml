@@ -480,7 +480,8 @@
         <item>Project terms and characters\nWorkbench menu → Project terms and characters. User-confirmed preferred terms and character facts attach only when enabled and exactly matched in selected source rows. At most 1,536 UTF-8 bytes per batch; tokens may increase. Hints do not rewrite files. Project rules are saved and loaded by your choice.</item>
         <item>Confirmed translation memory\nWorkbench menu → Confirmed translation memory. Explicitly collect human-confirmed rows, then preview exact matches for selected rows and apply individually or fill unprocessed rows with a unique match in one step. Variants stay separate; stale rows cannot be overwritten. Results remain unconfirmed and support undo. No model calls. Per-directory memory is independent of sessions; clear it in this panel.</item>
         <item>Project localization delivery check\nFolder comparison → Project localization check. Read-only exact relative-path pairing for declared text suffixes; no engine or quality verdict. Missing/extra files, unknown encoding/grammar and limits remain incomplete. Export a local JSON snapshot with counts and hashes, no body text. UU/UUT project options: see uu help. MCP: LOCALIZATION_CHECK with scope=project.</item>
-    </string-array>
+            <item>Local plugins\nSettings → Local plugins installs a .zip built for arm64/armv7. The app checks ABI v1 before keeping it and lets you test list/extract on a chosen archive. A plugin is native code with the app full access, so install only what you trust; archives, the Agent, MCP and UU/UUT never load plugins automatically.</item>
+</string-array>
 
 
     <!-- ═══ APK install ═══ -->
@@ -1002,6 +1003,37 @@
     <string name="components_slider">Slider</string>
     <string name="search_skipped_dirs">Skipped %1$d unreadable directories; results are incomplete</string>
     <string name="mcp_title">📡 Local MCP</string>
+    <string name="plugins_title">Local plugins</string>
+    <string name="plugins_warning">Local plugins are native code built for this device. They run inside the app with full access to app data; install only plugins you trust. Archives, the Agent, MCP and UU/UUT never load them automatically.</string>
+    <string name="plugins_install">Install plugin package (.zip)</string>
+    <string name="plugins_installing">Installing plugin…</string>
+    <string name="plugins_listing">Reading entries…</string>
+    <string name="plugins_host_missing">The plugin host is not built into this APK. Run build.sh to include it.</string>
+    <string name="plugins_extracting">Extracting…</string>
+    <string name="plugins_empty">No local plugins installed.</string>
+    <string name="plugins_enabled">Enabled</string>
+    <string name="plugins_disabled">Disabled</string>
+    <string name="plugins_detail">Plugin details</string>
+    <string name="plugins_abi">ABI %1$s</string>
+    <string name="plugins_extensions">Extensions: %1$s</string>
+    <string name="plugins_capabilities">List %1$s · Extract %2$s · Pack %3$s</string>
+    <string name="plugins_yes">yes</string>
+    <string name="plugins_no">no</string>
+    <string name="plugins_test_list">List entries</string>
+    <string name="plugins_test_extract">Extract all</string>
+    <string name="plugins_remove">Remove plugin</string>
+    <string name="plugins_remove_confirm">Remove this plugin and its native library? This cannot be undone.</string>
+    <string name="plugins_installed_ok">Installed %1$s</string>
+    <string name="plugins_install_failed">Plugin install failed · %1$s</string>
+    <string name="plugins_probe_failed">Plugin probe failed · %1$s</string>
+    <string name="plugins_no_archive">No archive matching the plugin extensions was found in that folder.</string>
+    <string name="plugins_choose_archive">Choose archive</string>
+    <string name="plugins_entries">Entries (%1$d)</string>
+    <string name="plugins_entries_more">Showing the first %1$d entries.</string>
+    <string name="plugins_extract_output">Choose output folder</string>
+    <string name="plugins_extract_done">Extracted %1$d entries. Errors: %2$d.</string>
+    <string name="plugins_extract_failed">Plugin extraction failed · %1$s</string>
+    <string name="plugins_list_failed">Plugin listing failed · %1$s</string>
     <string name="mcp_choose">Choose folder</string>
     <string name="mcp_start_default">Start with default folder</string>
     <string name="mcp_explain">The agent can work in the selected folder. Starting with the default, or selecting the shared-storage root, uses the %1$s subfolder. The endpoint stops when this app closes.</string>

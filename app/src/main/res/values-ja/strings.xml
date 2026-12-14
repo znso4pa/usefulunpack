@@ -1132,6 +1132,26 @@
     <!-- Read-only directory comparison -->
     <string name="directory_title">フォルダー比較</string>
     <string name="directory_menu">別のフォルダーと比較</string>
+    <string name="engine_text_menu">翻訳可能なテキストを抽出</string>
+    <string name="engine_text_title">エンジンテキスト抽出</string>
+    <string name="engine_text_loading">スクリプト内の会話を走査中…</string>
+    <string name="engine_text_summary">%1$s · %3$d ファイルから %2$d 行</string>
+    <string name="engine_text_search">テキスト・パス・話者を検索</string>
+    <string name="engine_text_empty">対応スクリプトに翻訳可能なテキストが見つかりません。</string>
+    <string name="engine_text_no_match">この検索に一致する行はありません。</string>
+    <string name="engine_text_truncated">結果は上限に達しました。フォルダを絞るかサブディレクトリを確認してください。</string>
+    <string name="engine_text_skipped">読み取れない、または大きすぎる %1$d ファイルをスキップしました。</string>
+    <string name="engine_text_detail_title">抽出した行</string>
+    <string name="engine_text_line_label">%1$d 行目</string>
+    <string name="engine_text_speaker">話者: %1$s</string>
+    <string name="engine_text_preview_source">元ファイルをプレビュー</string>
+    <string name="engine_text_copy">テキストをコピー</string>
+    <string name="engine_text_copied">テキストをコピーしました</string>
+    <string name="engine_text_failed">エンジンテキスト抽出に失敗しました · %1$s</string>
+    <string name="engine_text_kind_dialogue">会話</string>
+    <string name="engine_text_kind_name">名前</string>
+    <string name="engine_text_kind_choice">選択肢</string>
+    <string name="engine_text_kind_translation">既存の翻訳</string>
     <string name="directory_hint">相対パスと実際のバイトを読み取り専用で比較します。コピー・同期・削除はしません。不明な結果は未完了とします。</string>
     <string name="directory_target">比較先：%1$s</string>
     <string name="directory_pick">比較先を選択</string>

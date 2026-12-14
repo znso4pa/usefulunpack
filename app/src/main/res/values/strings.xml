@@ -1140,6 +1140,26 @@
     <!-- Read-only directory comparison -->
     <string name="directory_title">Directory comparison</string>
     <string name="directory_menu">Compare with another directory</string>
+    <string name="engine_text_menu">Extract translatable text</string>
+    <string name="engine_text_title">Engine text extraction</string>
+    <string name="engine_text_loading">Scanning scripts for dialogue…</string>
+    <string name="engine_text_summary">%1$s · %2$d lines from %3$d files</string>
+    <string name="engine_text_search">Search text, path or speaker</string>
+    <string name="engine_text_empty">No translatable text found in the supported script files.</string>
+    <string name="engine_text_no_match">No lines match this search.</string>
+    <string name="engine_text_truncated">Results are capped; narrow the folder or inspect a subdirectory.</string>
+    <string name="engine_text_skipped">Skipped %1$d unreadable or oversized files.</string>
+    <string name="engine_text_detail_title">Extracted line</string>
+    <string name="engine_text_line_label">Line %1$d</string>
+    <string name="engine_text_speaker">Speaker: %1$s</string>
+    <string name="engine_text_preview_source">Preview source</string>
+    <string name="engine_text_copy">Copy text</string>
+    <string name="engine_text_copied">Text copied</string>
+    <string name="engine_text_failed">Engine text extraction failed · %1$s</string>
+    <string name="engine_text_kind_dialogue">Dialogue</string>
+    <string name="engine_text_kind_name">Name</string>
+    <string name="engine_text_kind_choice">Choice</string>
+    <string name="engine_text_kind_translation">Existing translation</string>
     <string name="directory_hint">Read-only comparison of relative paths and actual bytes. No copying, syncing or deletion. Text differences stay in this window; uncertain results remain incomplete.</string>
     <string name="directory_target">Comparison directory: %1$s</string>
     <string name="directory_pick">Choose the comparison directory</string>

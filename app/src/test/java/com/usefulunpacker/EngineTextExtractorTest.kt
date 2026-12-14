@@ -1,0 +1,101 @@
+package com.usefulunpacker
+
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.util.concurrent.CancellationException
+
+class EngineTextExtractorTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    private fun file(path: String, text: String): File =
+        tmp.newFolder().also { root ->
+            File(root, path).apply { parentFile.mkdirs(); writeText(text) }
+        }
+
+    private fun extract(root: File) = EngineTextExtractor.extract(root)
+
+    @Test fun kagKeepsPhysicalLinesAndSpeakerContext() {
+        val root = file("scenario/start.ks", """
+            ; comment
+            *start
+            [name text="Alice"]
+            Hello [r]
+            [p]
+            [text text="Inline"]World
+        """.trimIndent())
+        val report = extract(root)
+        val lines = report.lines
+        assertEquals(4, lines.size)
+        assertEquals(EngineTextKind.NAME, lines[0].kind)
+        assertEquals(3, lines[0].line)
+        assertEquals("Alice", lines[0].text)
+        assertEquals(EngineTextKind.DIALOGUE, lines[1].kind)
+        assertEquals(4, lines[1].line)
+        assertEquals("Alice", lines[1].speaker)
+        assertEquals("Hello", lines[1].text)
+        assertEquals(listOf(6, 6), lines.drop(2).map { it.line })
+        assertEquals(listOf("Inline", "World"), lines.drop(2).map { it.text })
+    }
+
+    @Test fun renpySeparatesDialogueAndTranslationRecords() {
+        val root = file("game/script.rpy", """
+            label start:
+                e "Hello"
+                "Narration"
+                old "Original"
+                new "Translated"
+                voice "voice.ogg"
+                scene bg room
+        """.trimIndent())
+        val report = extract(root)
+        val lines = report.lines
+        assertEquals(4, lines.size)
+        assertEquals(listOf("Hello", "Narration", "Original", "Translated"), lines.map { it.text })
+        assertEquals("e", lines[0].speaker)
+        assertNull(lines[1].speaker)
+        assertEquals(EngineTextKind.DIALOGUE, lines[2].kind)
+        assertEquals("translate old", lines[2].locator)
+        assertEquals(EngineTextKind.EXISTING_TRANSLATION, lines[3].kind)
+        assertEquals("translate new", lines[3].locator)
+    }
+
+    @Test fun rmmvExtractsDialogueAndChoicesWithStableLocators() {
+        val root = tmp.newFolder()
+        File(root, "www/js").mkdirs()
+        File(root, "www/js/rmmz_core.js").writeText("// marker")
+        File(root, "data").mkdirs()
+        File(root, "data/Map001.json").writeText(
+            """{"events":{"1":{"pages":[{"list":[
+                {"code":401,"parameters":["Hello"]},
+                {"code":102,"parameters":[["Yes","No"]]}
+            ]}]}}}""",
+        )
+        val report = extract(root)
+        assertTrue(report.engine.contains("RPG Maker MZ"))
+        assertEquals(listOf("Hello", "Yes", "No"), report.lines.map { it.text })
+        assertTrue(report.lines.all { it.line == 0 && it.locator != null })
+        assertTrue(report.lines[0].locator!!.contains("event 1 / page 1"))
+        assertEquals(EngineTextKind.CHOICE, report.lines[1].kind)
+    }
+
+    @Test fun oversizedTextAndMalformedJsonAreSkippedWithoutDuplicates() {
+        val root = tmp.newFolder()
+        File(root, "www/js").mkdirs()
+        File(root, "www/js/rmmz_core.js").writeText("// marker")
+        File(root, "data").mkdirs()
+        File(root, "data/System.json").writeText("{not json")
+        File(root, "scenario").mkdirs()
+        File(root, "scenario/long.ks").writeText("[name text=\"A\"]\n" + "x".repeat(2500))
+        val report = extract(root)
+        assertEquals(listOf("A"), report.lines.map { it.text })
+        assertTrue(report.notes.isNotEmpty())
+    }
+
+    @Test fun cancellationIsPropagated() {
+        val root = file("scenario/start.ks", "Hello")
+        assertThrows(CancellationException::class.java) { EngineTextExtractor.extract(root) { true } }
+    }
+}

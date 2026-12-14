@@ -1137,6 +1137,26 @@
     <!-- Read-only directory comparison -->
     <string name="directory_title">目录对比</string>
     <string name="directory_menu">与另一个目录对比</string>
+    <string name="engine_text_menu">提取可翻译文本</string>
+    <string name="engine_text_title">引擎文本提取</string>
+    <string name="engine_text_loading">正在扫描脚本中的对话…</string>
+    <string name="engine_text_summary">%1$s · 来自 %3$d 个文件的 %2$d 行</string>
+    <string name="engine_text_search">搜索文本、路径或说话人</string>
+    <string name="engine_text_empty">支持脚本中没有找到可翻译文本。</string>
+    <string name="engine_text_no_match">没有匹配此搜索的行。</string>
+    <string name="engine_text_truncated">结果已截断；请缩小目录或检查子目录。</string>
+    <string name="engine_text_skipped">已跳过 %1$d 个不可读或过大的文件。</string>
+    <string name="engine_text_detail_title">提取行</string>
+    <string name="engine_text_line_label">第 %1$d 行</string>
+    <string name="engine_text_speaker">说话人：%1$s</string>
+    <string name="engine_text_preview_source">预览源文件</string>
+    <string name="engine_text_copy">复制文本</string>
+    <string name="engine_text_copied">已复制文本</string>
+    <string name="engine_text_failed">引擎文本提取失败 · %1$s</string>
+    <string name="engine_text_kind_dialogue">对话</string>
+    <string name="engine_text_kind_name">名称</string>
+    <string name="engine_text_kind_choice">选项</string>
+    <string name="engine_text_kind_translation">已有译文</string>
     <string name="directory_hint">按相对路径和实际字节只读对比，不复制、同步或删除文件。文本增删在本窗口显示，不确定的结果标为未完成。</string>
     <string name="directory_target">对比目录：%1$s</string>
     <string name="directory_pick">选择对比目录</string>

@@ -1132,6 +1132,26 @@
     <!-- Read-only directory comparison -->
     <string name="directory_title">目錄對比</string>
     <string name="directory_menu">與另一個目錄對比</string>
+    <string name="engine_text_menu">擷取可翻譯文字</string>
+    <string name="engine_text_title">引擎文字擷取</string>
+    <string name="engine_text_loading">正在掃描腳本中的對話…</string>
+    <string name="engine_text_summary">%1$s · 來自 %3$d 個檔案的 %2$d 行</string>
+    <string name="engine_text_search">搜尋文字、路徑或說話者</string>
+    <string name="engine_text_empty">支援的腳本中沒有找到可翻譯文字。</string>
+    <string name="engine_text_no_match">沒有符合此搜尋的行。</string>
+    <string name="engine_text_truncated">結果已截斷；請縮小目錄或檢查子目錄。</string>
+    <string name="engine_text_skipped">已略過 %1$d 個無法讀取或過大的檔案。</string>
+    <string name="engine_text_detail_title">擷取行</string>
+    <string name="engine_text_line_label">第 %1$d 行</string>
+    <string name="engine_text_speaker">說話者：%1$s</string>
+    <string name="engine_text_preview_source">預覽來源檔案</string>
+    <string name="engine_text_copy">複製文字</string>
+    <string name="engine_text_copied">已複製文字</string>
+    <string name="engine_text_failed">引擎文字擷取失敗 · %1$s</string>
+    <string name="engine_text_kind_dialogue">對話</string>
+    <string name="engine_text_kind_name">名稱</string>
+    <string name="engine_text_kind_choice">選項</string>
+    <string name="engine_text_kind_translation">既有譯文</string>
     <string name="directory_hint">依相對路徑及實際位元組唯讀比對，不複製、同步或刪除檔案。文字增刪在本視窗顯示，不確定的結果標為未完成。</string>
     <string name="directory_target">比對目錄：%1$s</string>
     <string name="directory_pick">選擇比對目錄</string>

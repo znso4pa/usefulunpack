@@ -56,6 +56,22 @@ class InspectionSmokeInstrumentation : Instrumentation() {
             a.resolve("vendor.txt").writeBytes(byteArrayOf(0x87.toByte(),0x40))
             b.resolve("vendor.txt").writeText("①")
             check(LocalizationChecker.check(a.resolve("vendor.txt"),b.resolve("vendor.txt"),sourceEncoding="CP932",targetEncoding="CP932").errors == 0); checks++
+            stage = "engine-text"
+            val engineGame = root.resolve("engine-game").apply { mkdirs() }
+            engineGame.resolve("scenario").mkdirs()
+            engineGame.resolve("scenario/start.ks").writeText("[name text=\"Alice\"]\nHello [r]\n[p]\n")
+            engineGame.resolve("game").mkdirs()
+            engineGame.resolve("game/script.rpy").writeText("label start:\n    e \"Hello\"\n    old \"Original\"\n    new \"Translated\"\n")
+            engineGame.resolve("www/js").mkdirs()
+            engineGame.resolve("www/js/rmmz_core.js").writeText("// marker")
+            engineGame.resolve("data").mkdirs()
+            engineGame.resolve("data/Map001.json").writeText("""{"events":{"1":{"pages":[{"list":[{"code":401,"parameters":["Choice text"]},{"code":102,"parameters":[["Yes","No"]]}]}]}}}""")
+            val engineReport = EngineTextExtractor.extract(engineGame)
+            check(engineReport.engine.contains("RPG Maker MZ")); checks++
+            check(engineReport.lines.any { it.text == "Hello" && it.line == 2 && it.speaker == "Alice" }); checks++
+            check(engineReport.lines.any { it.text == "Original" && it.locator == "translate old" }); checks++
+            check(engineReport.lines.count { it.kind == EngineTextKind.CHOICE } == 2); checks++
+            check(engineReport.lines.any { it.text == "Choice text" && it.locator?.contains("event 1") == true }); checks++
             val encodingSource=root.resolve("encoding-source.txt").apply { writeText("original") }
             val encodingDraft=TranslationDraft.open(encodingSource,"UTF-8","CP932")
             encodingDraft.edit(0,"①")

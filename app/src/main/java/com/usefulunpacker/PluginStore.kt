@@ -49,7 +49,7 @@ internal object PluginStore {
     fun installed(context: Context): List<LocalPlugin> {
         val root = directory(context)
         if (!root.isDirectory) return emptyList()
-        return root.listFiles { file -> file.isDirectory }?.mapNotNull { dir ->
+        return root.listFiles { file -> file.isDirectory && !file.name.startsWith(".") }?.mapNotNull { dir ->
             observedAttempt("plugin_store_read") { readInstalled(context, dir) }.getOrNull()
         }?.sortedBy { it.name.lowercase() }.orEmpty()
     }
@@ -79,6 +79,7 @@ internal object PluginStore {
     fun libraryOf(plugin: LocalPlugin): File = File(plugin.directory, plugin.library)
 
     fun remove(context: Context, plugin: LocalPlugin): Boolean {
+        try { PluginCore.pluginForget(libraryOf(plugin).absolutePath) } catch (_: LinkageError) { }
         val removed = deleteOutputChecked(plugin.directory, recursive = true)
         if (removed) setEnabled(context, plugin.id, false)
         return removed
@@ -120,19 +121,28 @@ internal object PluginStore {
             try { PluginCore.pluginForget(source.absolutePath) } catch (_: LinkageError) { }
             val root = directory(context).apply { mkdirs() }
             val target = File(root, id)
+            val backup = File(root, ".$id.previous")
+            if (backup.exists() && !target.exists()) backup.renameTo(target)
             if (target.exists()) {
                 try {
                     val previous = JSONObject(File(target, "installed.json").readText()).getJSONObject("plugin").optString("library")
                     if (previous.isNotEmpty()) PluginCore.pluginForget(File(target, previous).absolutePath)
                 } catch (_: Exception) { /* a damaged old record is simply replaced */ }
                 catch (_: LinkageError) { /* host unavailable: nothing cached to drop */ }
-                if (!deleteOutputChecked(target, recursive = true)) throw IOException("cannot replace the existing plugin")
+                if (!deleteOutputChecked(backup, recursive = true)) throw IOException("cannot clear the previous plugin backup")
+                if (!target.renameTo(backup)) throw IOException("cannot stage the existing plugin")
             }
             try {
-                Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
-            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
-                Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                try {
+                    Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+                } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                    Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                }
+            } catch (e: Exception) {
+                if (backup.exists()) backup.renameTo(target)
+                throw e
             }
+            if (backup.exists()) deleteOutputChecked(backup, recursive = true)
             return readInstalled(context, target)
         } finally {
             if (temp.exists()) deleteOutputChecked(temp, recursive = true)

@@ -23,10 +23,10 @@ unsafe impl Sync for Api {}
 
 static API: Api = Api(UuPluginV1 {
     abi_version: UU_PLUGIN_ABI_V1,
-    id: b"sample-uupk\0".as_ptr() as *const c_char,
-    name: b"Sample UUPK\0".as_ptr() as *const c_char,
-    version: b"1.0\0".as_ptr() as *const c_char,
-    extensions: b"uupk\0".as_ptr() as *const c_char,
+    id: c"sample-uupk".as_ptr() as *const c_char,
+    name: c"Sample UUPK".as_ptr() as *const c_char,
+    version: c"1.0".as_ptr() as *const c_char,
+    extensions: c"uupk".as_ptr() as *const c_char,
     capabilities: UU_PLUGIN_CAP_LIST | UU_PLUGIN_CAP_EXTRACT,
     list: Some(plugin_list),
     extract: Some(plugin_extract),

@@ -70,11 +70,7 @@ internal fun MainActivity.showLocalPlugins() {
         for (plugin in installed) {
             val state = getString(if (plugin.id in enabled) R.string.plugins_enabled else R.string.plugins_disabled)
             body.addView(UuActionRow(this).apply {
-                bind(plugin.name, getString(R.string.plugins_capabilities,
-                    if (plugin.canList) getString(R.string.plugins_yes) else getString(R.string.plugins_no),
-                    if (plugin.canExtract) getString(R.string.plugins_yes) else getString(R.string.plugins_no),
-                    if (plugin.canPack) getString(R.string.plugins_yes) else getString(R.string.plugins_no)),
-                    navigation = true) { showPluginDetail(plugin) }
+                bind(plugin.name, navigation = true) { showPluginDetail(plugin) }
                 valueText = "${plugin.version} · ${plugin.extensions.joinToString()} · ${plugin.abi} · $state"
             })
         }
@@ -89,6 +85,7 @@ internal fun MainActivity.showLocalPlugins() {
 }
 
 private fun MainActivity.showPluginDetail(plugin: LocalPlugin) {
+    lateinit var detail: AlertDialog
     val enabled = UuSwitch(this).apply {
         isChecked = plugin.id in PluginStore.enabledIds(this@showPluginDetail)
         setOnCheckedChangeListener { _, value -> PluginStore.setEnabled(this@showPluginDetail, plugin.id, value) }
@@ -127,6 +124,7 @@ private fun MainActivity.showPluginDetail(plugin: LocalPlugin) {
                         .setPositiveButton(R.string.plugins_remove) { _, _ ->
                             if (PluginStore.remove(this@showPluginDetail, plugin)) {
                                 UuNotice.makeText(this@showPluginDetail, getString(R.string.plugins_remove), android.widget.Toast.LENGTH_SHORT).show()
+                                detail.dismiss()
                                 showLocalPlugins()
                             }
                         }.show().keepTabsTappable()
@@ -134,7 +132,7 @@ private fun MainActivity.showPluginDetail(plugin: LocalPlugin) {
             })
         })
     }
-    val detail = UuDialogBuilder(this).setTitle(R.string.plugins_detail)
+    detail = UuDialogBuilder(this).setTitle(R.string.plugins_detail)
         .setView(UuScrollView(this).apply { addView(body) })
         .setNegativeButton(R.string.action_close, null)
         .create()
@@ -209,16 +207,14 @@ private fun MainActivity.showPluginEntries(plugin: LocalPlugin, archive: File, e
         setPadding(UuMetrics.px(this@showPluginEntries, R.dimen.space_lg), UuMetrics.px(this@showPluginEntries, R.dimen.space_md),
             UuMetrics.px(this@showPluginEntries, R.dimen.space_lg), UuMetrics.px(this@showPluginEntries, R.dimen.space_md))
     }
-    val dialog = UuDialogBuilder(this)
+    val builder = UuDialogBuilder(this)
         .setTitle(getString(R.string.plugins_entries, entries.length()))
         .setView(UuScrollView(this).apply { addView(content) })
         .setNegativeButton(R.string.action_close, null)
-        .create()
     if (plugin.canExtract) {
-        dialog.setButton(AlertDialog.BUTTON_POSITIVE, getString(R.string.plugins_test_extract)) { _, _ ->
-            choosePluginOutput(plugin, archive)
-        }
+        builder.setPositiveButton(R.string.plugins_test_extract) { _, _ -> choosePluginOutput(plugin, archive) }
     }
+    val dialog = builder.create()
     dialog.show()
     dialog.keepTabsTappable()
 }

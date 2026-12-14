@@ -94,6 +94,17 @@ class EngineTextExtractorTest {
         assertTrue(report.notes.isNotEmpty())
     }
 
+    @Test fun rmmvJsonIsExtractedEvenWhenEngineMarkersAreMissing() {
+        val root = tmp.newFolder()
+        File(root, "data").mkdirs()
+        File(root, "data/Map001.json").writeText(
+            """{"events":{"1":{"pages":[{"list":[{"code":401,"parameters":["Unmarked"]}]}]}}}""",
+        )
+        val report = extract(root)
+        assertEquals("Unknown", report.engine)
+        assertEquals(listOf("Unmarked"), report.lines.map { it.text })
+    }
+
     @Test fun cancellationIsPropagated() {
         val root = file("scenario/start.ks", "Hello")
         assertThrows(CancellationException::class.java) { EngineTextExtractor.extract(root) { true } }

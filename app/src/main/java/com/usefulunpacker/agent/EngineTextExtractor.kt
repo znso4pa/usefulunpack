@@ -46,6 +46,7 @@ internal object EngineTextExtractor {
     private const val MAX_FILES = 400
     private const val MAX_DIRECTORIES = 800
     private const val MAX_DEPTH = 6
+    private const val MAX_DIRECTORY_ENTRIES = 2000
     private const val MAX_FILE_BYTES = 2 * 1024 * 1024
     private const val MAX_LINES = 5000
     private const val MAX_TEXT = 2000
@@ -85,8 +86,13 @@ internal object EngineTextExtractor {
             if (isCancelled() || Thread.currentThread().isInterrupted) throw CancellationException("cancelled")
             val (directory, depth) = queue.removeFirst()
             if (!seen.add(directory) || seen.size > MAX_DIRECTORIES) { truncated = true; continue }
-            val entries = try {
-                Files.newDirectoryStream(directory).use { stream -> stream.toList() }
+            val entries = ArrayList<Path>()
+            try {
+                Files.newDirectoryStream(directory).use { stream ->
+                    val iterator = stream.iterator()
+                    while (iterator.hasNext() && entries.size < MAX_DIRECTORY_ENTRIES) entries.add(iterator.next())
+                    if (iterator.hasNext()) truncated = true
+                }
             } catch (_: Exception) { skipped++; continue }
             for (entry in entries.sortedBy { it.fileName.toString() }) {
                 if (isCancelled() || Thread.currentThread().isInterrupted) throw CancellationException("cancelled")
@@ -103,7 +109,7 @@ internal object EngineTextExtractor {
                 if (!Files.isRegularFile(entry, NOFOLLOW_LINKS)) continue
                 val extension = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
                 val relative = root.toPath().relativize(entry).toString()
-                val jsonCandidate = engine.startsWith("RPG Maker M") && isRmmvDataJson(relative)
+                val jsonCandidate = isRmmvDataJson(relative)
                 if (!jsonCandidate && extension !in textExtensions) continue
                 val size = try { Files.size(entry) } catch (_: Exception) { skipped++; continue }
                 if (size > MAX_FILE_BYTES) { skipped++; note("Skipped a file larger than 2 MiB"); continue }

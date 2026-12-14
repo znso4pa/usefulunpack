@@ -117,6 +117,7 @@ internal object PluginStore {
                 .put("abi", abi)
                 .put("library", relative))
             File(temp, "installed.json").writeText(installed.toString())
+            try { PluginCore.pluginForget(source.absolutePath) } catch (_: LinkageError) { }
             val root = directory(context).apply { mkdirs() }
             val target = File(root, id)
             if (target.exists()) {

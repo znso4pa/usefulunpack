@@ -996,6 +996,9 @@
     <string name="search_skipped_dirs">読み取れないディレクトリ %1$d 件をスキップしました。結果は不完全です</string>
     <string name="mcp_title">📡 ローカル MCP</string>
     <string name="plugins_title">ローカルプラグイン</string>
+    <string name="plugins_enable_first">先にプラグインを有効にしてください。</string>
+    <string name="plugins_removed">プラグインを削除しました</string>
+    <string name="plugins_remove_failed">プラグインを削除できませんでした · %1$s</string>
     <string name="plugins_warning">ローカルプラグインはこの端末向けにビルドされたネイティブコードです。アプリのプロセス内で動作し、アプリデータにアクセスできます。信頼できるプラグインだけをインストールしてください。アーカイブ、Agent、MCP、UU/UUT は自動的に読み込みません。</string>
     <string name="plugins_install">プラグインパッケージをインストール（.zip）</string>
     <string name="plugins_installing">プラグインをインストール中…</string>
@@ -1180,6 +1183,8 @@
     <string name="engine_text_copy">テキストをコピー</string>
     <string name="engine_text_copied">テキストをコピーしました</string>
     <string name="engine_text_failed">エンジンテキスト抽出に失敗しました · %1$s</string>
+    <string name="engine_text_note_large">2 MiB を超えるファイルをスキップしました。</string>
+    <string name="engine_text_note_malformed">不正な JSON をスキップしました。</string>
     <string name="engine_text_kind_dialogue">会話</string>
     <string name="engine_text_kind_name">名前</string>
     <string name="engine_text_kind_choice">選択肢</string>

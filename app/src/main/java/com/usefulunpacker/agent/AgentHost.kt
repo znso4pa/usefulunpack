@@ -57,6 +57,8 @@ internal class AgentDialogHost(
     override fun releaseInput() {
         val focused = dialog?.window?.decorView?.findFocus() ?: return
         if (!focused.onCheckIsTextEditor()) return
+        focused.context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+            ?.hideSoftInputFromWindow(focused.windowToken, 0)
         focused.clearFocus()
     }
 }

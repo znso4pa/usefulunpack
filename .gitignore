@@ -58,8 +58,9 @@ TODO.md
 # `git add` cannot sweep them back into a commit. The synthetic Token matrix and
 # the `translation-context-story` dataset are intentionally public: they contain
 # no device, endpoint, key or real-path data and the README links to them.
-docs/acceptance/v7.*-release-candidate.md
-docs/acceptance/translation-context-story/project-foundation-tablet-acceptance.json
+docs/acceptance/*-release-candidate.md
+docs/acceptance/translation-context-story/*-tablet-acceptance.json
+docs/acceptance/translation-context-story/*-device-acceptance.json
 docs/agent-drafts/
 docs/static-review-*.md
 

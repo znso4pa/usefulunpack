@@ -212,7 +212,8 @@ private class DirectoryComparisonDialog(private val activity: AppCompatActivity,
                         })
                     }
                     panel.addView(actions)
-                    panel.addView(AgentChangesView(activity, { it }) { showList(result) }.apply {
+                    val rootForPath = if (row.sourceStamp != null) result.source else result.target
+                    panel.addView(AgentChangesView(activity, { path -> java.io.File(rootForPath, path).absolutePath }) { showList(result) }.apply {
                         show(change, if (change.lines.isNotEmpty() && change.lines.none { it.kind != 0 }) activity.getString(R.string.directory_byte_only) else null)
                     }, LinearLayout.LayoutParams(MATCH, 0, 1f))
                     viewport.removeAllViews(); viewport.addView(panel, FrameLayout.LayoutParams(MATCH, MATCH))

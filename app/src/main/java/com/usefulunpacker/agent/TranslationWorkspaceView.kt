@@ -33,6 +33,8 @@ internal class TranslationWorkspaceView(
     private var writingRange = false
     private var showingPreview = false
     private var showingReview = false
+    private var closing = false
+    private var compactChrome = false
     private var previewGeneration = 0L
     private var checkingRevision: Long? = null
     private var checkCancellation: java.util.concurrent.atomic.AtomicBoolean? = null
@@ -275,7 +277,7 @@ internal class TranslationWorkspaceView(
         next.isEnabled = !generating && range != null && range.first + range.second < draft.document.size
         undo.isEnabled = canEdit() && draft.canUndo()
         save.isEnabled = !generating && changed > 0
-        acknowledgement.isVisible = !agreed.isChecked
+        acknowledgement.isVisible = !agreed.isChecked && !(sectionPreview && showingPreview) && !compactChrome
         if (rows) {
             if (showingPreview) returnToTable()
             adapter.notifyDataSetChanged()
@@ -365,6 +367,7 @@ internal class TranslationWorkspaceView(
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val ime = ViewCompat.getRootWindowInsets(this)?.isVisible(WindowInsetsCompat.Type.ime()) == true
         val compact = ime && MeasureSpec.getSize(heightMeasureSpec) < UuMetrics.px(activity, R.dimen.touch_target) * 6
+        compactChrome = compact
         // Change chrome before measuring weights; never hide the focused range editor.
         val reading = sectionPreview && showingPreview
         val rangeNeedsHint = sectionPreview && rangeBar.hasFocus() && validRange() == null
@@ -399,7 +402,7 @@ internal class TranslationWorkspaceView(
                     }
                     activity.runFeatureOnUiThread(onUnavailable = { trace.cancelled() }) {
                         if (activity.isFinishing || activity.isDestroyed) { trace.cancelled(); return@runFeatureOnUiThread }
-                        if (!isAttachedToWindow || cancelled.get() || draft.revision != result.revision) { trace.cancelled(); return@runFeatureOnUiThread }
+                        if ((closing && !isAttachedToWindow) || cancelled.get() || draft.revision != result.revision) { trace.cancelled(); return@runFeatureOnUiThread }
                         trace.note("profile=${result.profile} findings=${result.total} errors=${result.errors} skipped=${result.skipped}")
                         trace.success(); review.show(result)
                     }
@@ -414,10 +417,14 @@ internal class TranslationWorkspaceView(
             }
         } finally { AppDiagnostics.leaveIntent(scope) }
     }
+    fun close() { closing = true }
+
     override fun onDetachedFromWindow() {
         removeCallbacks(scrollToTypedRange)
-        if (sectionPreview && showingReview) returnToTable()
-        else { previewGeneration++; checkCancellation?.set(true) }
+        if (closing) {
+            if (sectionPreview && showingReview) returnToTable()
+            else { previewGeneration++; checkCancellation?.set(true) }
+        }
         super.onDetachedFromWindow()
     }
     fun refreshRange() {
@@ -439,7 +446,7 @@ internal class TranslationWorkspaceView(
                 val text = if (selected == null) TranslationDraft(draft.snapshot()).preview() else ""
                 activity.runFeatureOnUiThread {
                     if (activity.isFinishing || activity.isDestroyed) return@runFeatureOnUiThread
-                    if (!isAttachedToWindow) return@runFeatureOnUiThread
+                    if (closing && !isAttachedToWindow) return@runFeatureOnUiThread
                     if (generation != previewGeneration || showingReview) return@runFeatureOnUiThread
                     if (draft.revision != revision) { failure(TranslationProblem("STALE_DRAFT")); return@runFeatureOnUiThread }
                     if (selected != null) {
@@ -477,6 +484,18 @@ internal class TranslationWorkspaceView(
     }
 }
 
+/** Shared-storage regular file in a user-chosen subdirectory; never Android/data, Android/obb, root children or links. */
+internal fun translationSourceEligible(file: java.io.File): Boolean {
+    return try {
+        val source = file.canonicalFile
+        val storage = android.os.Environment.getExternalStorageDirectory().canonicalFile
+        if (!source.toPath().startsWith(storage.toPath()) || source.parentFile == storage) return false
+        if (java.nio.file.Files.isSymbolicLink(file.toPath()) || !source.isFile || !source.canRead()) return false
+        val parts = storage.toPath().relativize(source.toPath()).map { it.toString().lowercase() }
+        !(parts.size >= 2 && parts[0] == "android" && parts[1] in setOf("data", "obb"))
+    } catch (_: Exception) { false }
+}
+
 internal fun MainActivity.showTranslationAgent(file: java.io.File, sourceEncoding: String, initialLine: Int = 0) {
     if (!hasRoomForTranslationWorkbench()) return
     val ownerTab = activeTab
@@ -487,11 +506,8 @@ internal fun MainActivity.showTranslationAgent(file: java.io.File, sourceEncodin
                 try {
                     featureThread {
                         try {
+                            if (!translationSourceEligible(file)) throw TranslationProblem("CHOOSE_SHARED_SUBDIRECTORY")
                             val source = file.canonicalFile
-                            val storage = android.os.Environment.getExternalStorageDirectory().canonicalFile
-                            if (!source.toPath().startsWith(storage.toPath()) || source.parentFile == storage || java.nio.file.Files.isSymbolicLink(file.toPath())) {
-                                throw TranslationProblem("CHOOSE_SHARED_SUBDIRECTORY")
-                            }
                             val draft = TranslationDraft.open(source, sourceEncoding, LOCALIZATION_ENCODINGS[which])
                             runFeatureOnUiThread(onUnavailable = { scope.trace.cancelled() }) {
                                 if (isFinishing || isDestroyed) return@runFeatureOnUiThread

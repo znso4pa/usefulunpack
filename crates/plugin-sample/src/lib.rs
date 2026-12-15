@@ -17,6 +17,7 @@ const XOR: u8 = 0x55;
 const MAX_COUNT: u32 = 100_000;
 const MAX_NAME: usize = 1024;
 const MAX_DATA: usize = 64 * 1024 * 1024;
+const MAX_ARCHIVE: u64 = 64 * 1024 * 1024;
 
 struct Api(UuPluginV1);
 unsafe impl Sync for Api {}
@@ -47,9 +48,16 @@ fn u32_at(data: &[u8], at: usize) -> Option<u32> {
 }
 
 fn parse(path: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let metadata = std::fs::metadata(path).map_err(|e| format!("read archive: {e}"))?;
+    if metadata.len() > MAX_ARCHIVE {
+        return Err("archive is too large".to_string());
+    }
     let data = std::fs::read(path).map_err(|e| format!("read archive: {e}"))?;
     if data.len() < 9 || &data[..4] != MAGIC {
         return Err("not a UUPK archive".to_string());
+    }
+    if data[4] != 1 {
+        return Err("unsupported UUPK version".to_string());
     }
     let count = u32_at(&data, 5).ok_or("truncated header")?;
     if count > MAX_COUNT {
@@ -75,6 +83,9 @@ fn parse(path: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
         at += data_len;
         for byte in &mut body { *byte ^= XOR; }
         entries.push((name, body));
+    }
+    if at != data.len() {
+        return Err("trailing data after UUPK entries".to_string());
     }
     Ok(entries)
 }
@@ -137,9 +148,19 @@ unsafe extern "C" fn plugin_extract(request: *const c_char) -> *mut c_char {
                 }
             }
             let relative = safe_relative(&name).ok_or_else(|| format!("unsafe entry name: {name}"))?;
+            let root_canon = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
             let destination = root.join(relative);
             if let Some(parent) = destination.parent() {
                 std::fs::create_dir_all(parent).map_err(|e| format!("create parent: {e}"))?;
+                let parent_canon = std::fs::canonicalize(parent).map_err(|e| format!("parent: {e}"))?;
+                if !parent_canon.starts_with(&root_canon) {
+                    return Err(format!("output escapes root for {name}"));
+                }
+            }
+            if let Ok(existing) = std::fs::symlink_metadata(&destination) {
+                if existing.file_type().is_symlink() {
+                    return Err(format!("refusing to overwrite symlink: {name}"));
+                }
             }
             std::fs::write(&destination, body).map_err(|e| format!("write {name}: {e}"))?;
             extracted += 1;

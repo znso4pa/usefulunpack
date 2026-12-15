@@ -132,12 +132,13 @@ internal fun MainActivity.showEngineTextExtraction(folder: File) {
                 line.speaker?.contains(needle, ignoreCase = true) == true
         }
         adapter.notifyDataSetChanged()
-        if (all.isNotEmpty() && shown.isEmpty()) {
-            empty.setText(R.string.engine_text_no_match); empty.visibility = View.VISIBLE
-        } else if (all.isEmpty()) {
-            empty.setText(R.string.engine_text_empty); empty.visibility = View.VISIBLE
+        if (all.isEmpty() || shown.isEmpty()) {
+            empty.setText(if (all.isEmpty()) R.string.engine_text_empty else R.string.engine_text_no_match)
+            empty.visibility = View.VISIBLE
+            list.visibility = View.GONE
         } else {
             empty.visibility = View.GONE
+            list.visibility = View.VISIBLE
         }
     }
     search.doAfterTextChanged { applyFilter(it?.toString().orEmpty()) }
@@ -148,11 +149,16 @@ internal fun MainActivity.showEngineTextExtraction(folder: File) {
         val extra = buildList {
             if (result.truncated) add(getString(R.string.engine_text_truncated))
             if (result.skipped > 0) add(getString(R.string.engine_text_skipped, result.skipped))
-            result.notes.forEach { add(visibleAgentText(it)) }
+            result.notes.forEach { code ->
+                add(getString(when (code) {
+                    "LARGE_FILE" -> R.string.engine_text_note_large
+                    "MALFORMED_JSON" -> R.string.engine_text_note_malformed
+                    else -> R.string.engine_text_note_malformed
+                }))
+            }
         }
         summary.text = (listOf(counts) + extra).joinToString("\n")
         search.visibility = if (result.lines.isEmpty()) View.GONE else View.VISIBLE
-        list.visibility = if (result.lines.isEmpty()) View.GONE else View.VISIBLE
         applyFilter("")
     }
 
@@ -162,6 +168,7 @@ internal fun MainActivity.showEngineTextExtraction(folder: File) {
 
     val scope = AppDiagnostics.enterIntent("engine_text_extract", newChain = true)
     val step = AppDiagnostics.begin("extract_engine_text")
+    try {
     featureThread {
         val result = try {
             EngineTextExtractor.extract(folder) { cancelled.get() || Thread.currentThread().isInterrupted }.also {
@@ -179,8 +186,6 @@ internal fun MainActivity.showEngineTextExtraction(folder: File) {
                 UuNotice.failure(this, getString(R.string.engine_text_failed, failure.logId), android.widget.Toast.LENGTH_LONG).show()
             }
             null
-        } finally {
-            AppDiagnostics.leaveIntent(scope)
         }
         if (result == null) return@featureThread
         runFeatureOnUiThread {
@@ -188,5 +193,8 @@ internal fun MainActivity.showEngineTextExtraction(folder: File) {
             if (!dialog.isShowing || cancelled.get()) return@runFeatureOnUiThread
             render(result)
         }
+    }
+    } finally {
+        AppDiagnostics.leaveIntent(scope)
     }
 }

@@ -29,6 +29,8 @@ internal data class LocalPlugin(
 internal object PluginStore {
     private const val MAX_ZIP = 64L * 1024 * 1024
     private const val MAX_TOTAL = 128L * 1024 * 1024
+    private const val MAX_FILE = 32L * 1024 * 1024
+    private const val MAX_MANIFEST = 64L * 1024
     private const val MAX_FILES = 64
     private val ID = Regex("[a-z0-9][a-z0-9._-]{0,63}")
 
@@ -46,6 +48,7 @@ internal object PluginStore {
         prefs.edit().putStringSet(enabledKey(), next).apply()
     }
 
+    @Synchronized
     fun installed(context: Context): List<LocalPlugin> {
         val root = directory(context)
         if (!root.isDirectory) return emptyList()
@@ -55,13 +58,15 @@ internal object PluginStore {
     }
 
     private fun readInstalled(context: Context, dir: File): LocalPlugin {
-        val installed = JSONObject(File(dir, "installed.json").readText()).getJSONObject("plugin")
+        val manifest = File(dir, "installed.json")
+        require(manifest.isFile && manifest.length() <= MAX_MANIFEST) { "invalid plugin record" }
+        val installed = JSONObject(manifest.readText()).getJSONObject("plugin")
         val id = installed.getString("id")
         require(ID.matches(id))
         val library = installed.getString("library")
+        require(library.endsWith(".so", ignoreCase = true))
         val file = File(dir, library)
         require(file.isFile && file.canonicalFile.toPath().startsWith(dir.canonicalFile.toPath()))
-        require(library.endsWith(".so", ignoreCase = true))
         return LocalPlugin(
             id = id,
             name = installed.optString("name", id),
@@ -78,6 +83,7 @@ internal object PluginStore {
 
     fun libraryOf(plugin: LocalPlugin): File = File(plugin.directory, plugin.library)
 
+    @Synchronized
     fun remove(context: Context, plugin: LocalPlugin): Boolean {
         try { PluginCore.pluginForget(libraryOf(plugin).absolutePath) } catch (_: LinkageError) { }
         val removed = deleteOutputChecked(plugin.directory, recursive = true)
@@ -85,13 +91,18 @@ internal object PluginStore {
         return removed
     }
 
+    @Synchronized
     fun install(context: Context, uri: Uri): LocalPlugin {
         val temp = File(context.noBackupFilesDir, "plugin-install-${System.nanoTime()}").apply { mkdirs() }
+        val download = File(temp, "download").apply { mkdirs() }
+        val stage = File(temp, "stage").apply { mkdirs() }
         try {
-            val zip = File(temp, "plugin.zip")
+            val zip = File(download, "plugin.zip")
             copyBounded(context, uri, zip)
-            extractZip(zip, temp)
-            val manifest = JSONObject(File(temp, "plugin.json").readText())
+            extractZip(zip, stage)
+            val manifestFile = File(stage, "plugin.json")
+            require(manifestFile.isFile && manifestFile.length() <= MAX_MANIFEST) { "invalid plugin manifest" }
+            val manifest = JSONObject(manifestFile.readText())
             val id = manifest.optString("id")
             require(ID.matches(id)) { "invalid plugin id" }
             require(manifest.optInt("abi", 0) == 1) { "unsupported plugin ABI" }
@@ -99,16 +110,21 @@ internal object PluginStore {
             val abi = Build.SUPPORTED_ABIS.firstOrNull { libraries.has(it) }
                 ?: throw IOException("no plugin library for this CPU")
             val relative = libraries.getString(abi)
-            val source = File(temp, relative)
-            require(source.isFile && source.canonicalFile.toPath().startsWith(temp.canonicalFile.toPath())) { "invalid plugin library path" }
-            val probe = JSONObject(PluginCore.pluginProbe(source.absolutePath) ?: throw IOException("plugin probe returned null"))
+            require(relative.endsWith(".so", ignoreCase = true)) { "library must be a .so" }
+            val source = File(stage, relative)
+            require(source.isFile && source.canonicalFile.toPath().startsWith(stage.canonicalFile.toPath())) { "invalid plugin library path" }
+            val probeJson = try {
+                PluginCore.pluginProbe(source.absolutePath) ?: throw IOException("plugin probe returned null")
+            } finally {
+                try { PluginCore.pluginForget(source.absolutePath) } catch (_: LinkageError) { }
+            }
+            val probe = JSONObject(probeJson)
             require(probe.optInt("abi", 0) == 1) { "unsupported plugin ABI" }
             require(probe.optString("id") == id) { "plugin id does not match manifest" }
             val extensions = probe.optJSONArray("extensions")?.let { array ->
                 List(array.length()) { array.optString(it) }.filter(String::isNotBlank)
             }.orEmpty()
             require(extensions.isNotEmpty()) { "plugin declares no extensions" }
-            require(relative.endsWith(".so", ignoreCase = true)) { "library must be a .so" }
             val installed = JSONObject().put("plugin", JSONObject()
                 .put("id", id)
                 .put("name", probe.optString("name", id))
@@ -117,12 +133,13 @@ internal object PluginStore {
                 .put("capabilities", probe.optInt("capabilities", 0))
                 .put("abi", abi)
                 .put("library", relative))
-            File(temp, "installed.json").writeText(installed.toString())
-            try { PluginCore.pluginForget(source.absolutePath) } catch (_: LinkageError) { }
+            File(stage, "installed.json").writeText(installed.toString())
             val root = directory(context).apply { mkdirs() }
             val target = File(root, id)
             val backup = File(root, ".$id.previous")
-            if (backup.exists() && !target.exists()) backup.renameTo(target)
+            if (backup.exists() && !target.exists()) {
+                if (!backup.renameTo(target)) throw IOException("cannot restore the previous plugin")
+            }
             if (target.exists()) {
                 try {
                     val previous = JSONObject(File(target, "installed.json").readText()).getJSONObject("plugin").optString("library")
@@ -134,16 +151,27 @@ internal object PluginStore {
             }
             try {
                 try {
-                    Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+                    Files.move(stage.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
                 } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
-                    Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                    Files.move(stage.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
                 }
             } catch (e: Exception) {
-                if (backup.exists()) backup.renameTo(target)
+                if (backup.exists() && !backup.renameTo(target)) {
+                    throw IOException("cannot restore the previous plugin", e)
+                }
+                throw e
+            }
+            val result = try {
+                readInstalled(context, target)
+            } catch (e: Exception) {
+                if (backup.exists()) {
+                    deleteOutputChecked(target, recursive = true)
+                    backup.renameTo(target)
+                }
                 throw e
             }
             if (backup.exists()) deleteOutputChecked(backup, recursive = true)
-            return readInstalled(context, target)
+            return result
         } finally {
             if (temp.exists()) deleteOutputChecked(temp, recursive = true)
         }
@@ -167,10 +195,11 @@ internal object PluginStore {
 
     private fun extractZip(zip: File, destination: File) {
         var total = 0L
-        var files = 0
+        var entriesCount = 0
         ZipInputStream(zip.inputStream()).use { input ->
             while (true) {
                 val entry = input.nextEntry ?: break
+                if (++entriesCount > MAX_FILES) throw IOException("too many plugin entries")
                 val name = entry.name.replace('\\', '/')
                 require(!name.startsWith('/') && !name.split('/').any { it == ".." } && !name.contains('\u0000')) {
                     "unsafe plugin path"
@@ -178,14 +207,16 @@ internal object PluginStore {
                 val target = File(destination, name)
                 require(target.canonicalFile.toPath().startsWith(destination.canonicalFile.toPath())) { "unsafe plugin path" }
                 if (entry.isDirectory) { target.mkdirs(); continue }
-                if (++files > MAX_FILES) throw IOException("too many plugin files")
                 target.parentFile?.mkdirs()
+                var fileBytes = 0L
                 target.outputStream().use { output ->
                     val buffer = ByteArray(8192)
                     while (true) {
                         val count = input.read(buffer)
                         if (count < 0) break
+                        fileBytes += count
                         total += count
+                        if (fileBytes > MAX_FILE) throw IOException("plugin file is too large")
                         if (total > MAX_TOTAL) throw IOException("plugin package is too large")
                         output.write(buffer, 0, count)
                     }

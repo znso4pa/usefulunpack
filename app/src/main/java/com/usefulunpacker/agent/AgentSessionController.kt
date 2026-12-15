@@ -39,8 +39,24 @@ internal class AgentSessionController(
     }
 
     // ── editor lease ───────────────────────────────────────────────────
-    fun claim(id: String): Boolean = TranslationEditors.claim(id, translationOwner)
-    fun release(id: String) = TranslationEditors.release(id, translationOwner)
+    private var claimId: String? = null
+    private var claimGeneration: Long? = null
+    fun claim(id: String): Boolean {
+        val generation = TranslationEditors.claimVersion(id, translationOwner) ?: return false
+        claimId = id
+        claimGeneration = generation
+        return true
+    }
+    fun generationFor(id: String): Long? = if (claimId == id) claimGeneration else null
+    fun release(id: String) = release(id, generationFor(id))
+    fun release(id: String, generation: Long?) {
+        if (generation != null) TranslationEditors.release(id, translationOwner, generation)
+        else TranslationEditors.release(id, translationOwner)
+        if (claimId == id && (generation == null || generation == claimGeneration)) {
+            claimId = null
+            claimGeneration = null
+        }
+    }
     fun pin(id: String): AutoCloseable = TranslationEditors.pin(id, translationOwner)
     fun heldByOther(id: String): Boolean = TranslationEditors.heldByOther(id, translationOwner)
 

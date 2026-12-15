@@ -76,8 +76,7 @@
       "elapsedSeconds": 170,
       "releaseAssembled": true,
       "deviceApkCompiled": true,
-      "releaseSignatureVerified": true,
-      "releaseSha256": "6a5521680ed37a90de86fd856bd55dd41bec73b54340d159ddc2d9245367ba54"
+      "releaseSignatureVerified": true
     },
     {
       "id": "snapshot-boundary-red",
@@ -98,8 +97,7 @@
       "releaseAssembled": true,
       "deviceApkCompiled": true,
       "deviceExecuted": false,
-      "releaseSignatureVerified": true,
-      "releaseSha256": "87d6132de5d371a13bc18613cf1a1fa59cb63fe8c869a9594970ec6bff97993f"
+      "releaseSignatureVerified": true
     },
     {
       "id": "private-storage-final",
@@ -114,7 +112,6 @@
       "deviceApkCompiled": true,
       "deviceExecuted": false,
       "releaseSignatureVerified": true,
-      "releaseSha256": "cab056e4fc44bf2cc98cdcd123c63d00f34455700aa0f00d1b43b1b89c57c42a",
       "paidModelRequests": 0
     },
     {
@@ -152,7 +149,6 @@
       "deviceExecuted": false,
       "releaseSignatureVerified": true,
       "deviceApkSignatureVerified": true,
-      "releaseSha256": "8166de074e4f220c94a9803e5bda14f352310585bf27dd51df24e45a7ce882db",
       "localJniLibrariesPresentPerArmAbi": 26,
       "pythonOracleCases": 1600,
       "clangFormatTypeChecks": 32,
@@ -187,7 +183,6 @@
       "deviceExecuted": false,
       "releaseSignatureVerified": true,
       "deviceApkSignatureVerified": true,
-      "releaseSha256": "b85bbea9a463e7b4d4975655c1fe3b001b9879ab6acc8ce864c2a588338619eb",
       "localJniLibrariesPresentPerArmAbi": 26,
       "pythonOracleCases": 1600,
       "clangFormatTypeChecks": 32,
@@ -230,7 +225,6 @@
       "deviceExecuted": false,
       "releaseSignatureVerified": true,
       "deviceApkSignatureVerified": true,
-      "releaseSha256": "ed30eeeeba354dd96f7397c5267f60a34cbfe7b14468ffb84067f9ee8b782655",
       "localJniLibrariesPresentPerArmAbi": 26,
       "pythonOracleCases": 1600,
       "clangFormatTypeChecks": 32,

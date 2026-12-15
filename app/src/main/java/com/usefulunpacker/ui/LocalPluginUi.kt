@@ -61,7 +61,7 @@ internal fun MainActivity.showLocalPlugins() {
     body.addView(UuActionRow(this).apply {
         bind(getString(R.string.plugins_install), navigation = true) {
             dialog.dismiss()
-            pluginLauncher?.launch(arrayOf("application/zip", "application/octet-stream"))
+            pluginLauncher?.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/x-zip", "application/octet-stream"))
         }
     })
     if (installed.isEmpty()) {
@@ -86,9 +86,18 @@ internal fun MainActivity.showLocalPlugins() {
 
 private fun MainActivity.showPluginDetail(plugin: LocalPlugin) {
     lateinit var detail: AlertDialog
+    val listButton = UuButton(this).apply {
+        actionStyle = ActionStyle.TEXT
+        setText(R.string.plugins_test_list)
+        isEnabled = plugin.canList && plugin.id in PluginStore.enabledIds(this@showPluginDetail)
+        setOnClickListener { choosePluginArchive(plugin) }
+    }
     val enabled = UuSwitch(this).apply {
         isChecked = plugin.id in PluginStore.enabledIds(this@showPluginDetail)
-        setOnCheckedChangeListener { _, value -> PluginStore.setEnabled(this@showPluginDetail, plugin.id, value) }
+        setOnCheckedChangeListener { _, value ->
+            PluginStore.setEnabled(this@showPluginDetail, plugin.id, value)
+            listButton.isEnabled = plugin.canList && value
+        }
     }
     val info = TextView(this).apply {
         UuMetrics.text(this)
@@ -108,12 +117,7 @@ private fun MainActivity.showPluginDetail(plugin: LocalPlugin) {
         addView(UuToggleRow(this@showPluginDetail).apply { bind(getString(R.string.plugins_enabled), enabled) })
         addView(info)
         addView(UuActionBar(this@showPluginDetail).apply {
-            addView(UuButton(this@showPluginDetail).apply {
-                actionStyle = ActionStyle.TEXT
-                setText(R.string.plugins_test_list)
-                isEnabled = plugin.canList
-                setOnClickListener { choosePluginArchive(plugin) }
-            })
+            addView(listButton)
             addView(UuButton(this@showPluginDetail).apply {
                 actionStyle = ActionStyle.DANGER
                 setText(R.string.plugins_remove)
@@ -123,9 +127,12 @@ private fun MainActivity.showPluginDetail(plugin: LocalPlugin) {
                         .setNegativeButton(R.string.action_cancel, null)
                         .setPositiveButton(R.string.plugins_remove) { _, _ ->
                             if (PluginStore.remove(this@showPluginDetail, plugin)) {
-                                UuNotice.makeText(this@showPluginDetail, getString(R.string.plugins_remove), android.widget.Toast.LENGTH_SHORT).show()
+                                UuNotice.makeText(this@showPluginDetail, getString(R.string.plugins_removed), android.widget.Toast.LENGTH_SHORT).show()
                                 detail.dismiss()
                                 showLocalPlugins()
+                            } else {
+                                val failure = AppDiagnostics.begin("plugin_remove").fail(FailureCode.IO, "Plugin removal failed", notifyUser = false)
+                                UuNotice.failure(this@showPluginDetail, getString(R.string.plugins_remove_failed, failure.logId), android.widget.Toast.LENGTH_LONG).show()
                             }
                         }.show().keepTabsTappable()
                 }
@@ -141,6 +148,10 @@ private fun MainActivity.showPluginDetail(plugin: LocalPlugin) {
 }
 
 private fun MainActivity.choosePluginArchive(plugin: LocalPlugin) {
+    if (plugin.id !in PluginStore.enabledIds(this)) {
+        UuNotice.makeText(this, R.string.plugins_enable_first, android.widget.Toast.LENGTH_SHORT).show()
+        return
+    }
     showFolderPicker(this, Environment.getExternalStorageDirectory(), allowFiles = true) { picked ->
         if (picked.isFile) listPluginArchive(plugin, picked)
     }
@@ -220,12 +231,23 @@ private fun MainActivity.showPluginEntries(plugin: LocalPlugin, archive: File, e
 }
 
 private fun MainActivity.choosePluginOutput(plugin: LocalPlugin, archive: File) {
-    showFolderPicker(this, archive.parentFile ?: Environment.getExternalStorageDirectory()) { output ->
-        runPluginExtract(plugin, archive, output)
+    val parent = archive.parentFile ?: Environment.getExternalStorageDirectory()
+    val base = File(parent, "${archive.nameWithoutExtension}-extracted")
+    var output = base
+    var suffix = 2
+    while (output.exists()) { output = File(parent, "${base.name}-$suffix"); suffix++ }
+    if (!output.mkdirs()) {
+        UuNotice.failure(this, getString(R.string.plugins_extract_failed, "OUTPUT_DIR"), android.widget.Toast.LENGTH_LONG).show()
+        return
     }
+    runPluginExtract(plugin, archive, output)
 }
 
 private fun MainActivity.runPluginExtract(plugin: LocalPlugin, archive: File, output: File) {
+    if (plugin.id !in PluginStore.enabledIds(this)) {
+        UuNotice.makeText(this, R.string.plugins_enable_first, android.widget.Toast.LENGTH_SHORT).show()
+        return
+    }
     val progress = UuProgressDialog(this).apply {
         setMessage(getString(R.string.plugins_extracting))
         setCancelable(false)

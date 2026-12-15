@@ -3,6 +3,9 @@ set -euo pipefail
 # Build the reference local plugin and package it for Settings -> Local plugins.
 # Requires ANDROID_NDK_HOME and cargo-ndk (same prerequisites as build.sh).
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+if [ -z "${ANDROID_NDK_HOME:-}" ] && [ -n "${ANDROID_HOME:-}" ] && [ -d "$ANDROID_HOME/ndk" ]; then
+  export ANDROID_NDK_HOME=$(ls -d "$ANDROID_HOME/ndk/"*/ | sort -r | head -1)
+fi
 OUT="$PROJECT_DIR/dist/plugin-sample"
 rm -rf "$OUT"
 mkdir -p "$OUT/lib/arm64-v8a" "$OUT/lib/armeabi-v7a"
@@ -27,5 +30,6 @@ cat > "$OUT/plugin.json" <<'JSON'
 }
 JSON
 cd "$OUT"
+rm -f "$PROJECT_DIR/dist/sample-uupk.zip"
 zip -qr "$PROJECT_DIR/dist/sample-uupk.zip" .
 echo "Plugin package: $PROJECT_DIR/dist/sample-uupk.zip"

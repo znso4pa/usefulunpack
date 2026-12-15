@@ -109,4 +109,30 @@ class EngineTextExtractorTest {
         val root = file("scenario/start.ks", "Hello")
         assertThrows(CancellationException::class.java) { EngineTextExtractor.extract(root) { true } }
     }
+
+    @Test fun rmmvSpeakerAndCommandOrderStayStoryOrdered() {
+        val root = tmp.newFolder()
+        File(root, "data").mkdirs()
+        val commands = (1..11).joinToString(",") { i -> """{"code":401,"parameters":["Line $i"]}""" }
+        File(root, "data/Map001.json").writeText(
+            """{"events":{"2":{"pages":[{"list":[{"code":101,"parameters":[0,0,0,2,"Alice"]},$commands]}]},"10":{"pages":[{"list":[{"code":401,"parameters":["Later event"]}]}]}}}""",
+        )
+        val report = extract(root)
+        assertEquals((1..11).map { "Line $it" } + "Later event", report.lines.map { it.text })
+        assertTrue(report.lines.take(11).all { it.speaker == "Alice" })
+        assertNull(report.lines.last().speaker)
+    }
+
+    @Test fun dataFolderCanBeSelectedDirectlyAndTroopsAreScanned() {
+        val root = tmp.newFolder()
+        File(root, "Map001.json").writeText(
+            """{"events":{"1":{"pages":[{"list":[{"code":401,"parameters":["Direct"]}]}]}}}""",
+        )
+        File(root, "Troops.json").writeText(
+            """[{"pages":[{"list":[{"code":401,"parameters":["Battle"]}]}]}]""",
+        )
+        val report = extract(root)
+        assertEquals(setOf("Direct", "Battle"), report.lines.map { it.text }.toSet())
+        assertTrue(report.lines.any { it.locator?.contains("troop 1") == true })
+    }
 }

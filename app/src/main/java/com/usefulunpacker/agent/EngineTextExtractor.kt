@@ -56,6 +56,7 @@ internal object EngineTextExtractor {
     private val skipDirectories = setOf(
         ".git", "node_modules", "__pycache__", "save", "saves", "cache", "temp", "tmp",
     )
+    private val renpyNoSpeaker = setOf("extend")
     private val renpySkipPrefixes = setOf(
         "voice", "play", "stop", "queue", "image", "define", "default", "scene", "show",
         "hide", "with", "transform", "style", "screen", "init", "python", "label", "jump",
@@ -112,7 +113,7 @@ internal object EngineTextExtractor {
                 val jsonCandidate = isRmmvDataJson(relative)
                 if (!jsonCandidate && extension !in textExtensions) continue
                 val size = try { Files.size(entry) } catch (_: Exception) { skipped++; continue }
-                if (size > MAX_FILE_BYTES) { skipped++; note("Skipped a file larger than 2 MiB"); continue }
+                if (size > MAX_FILE_BYTES) { skipped++; note("LARGE_FILE"); continue }
                 val bytes = try { Files.readAllBytes(entry) } catch (_: Exception) { skipped++; continue }
                 if (bytes.isEmpty()) continue
                 files++
@@ -122,6 +123,7 @@ internal object EngineTextExtractor {
                     val encoding = textEncodingOf(bytes)
                     if (encoding == null) { skipped++; continue }
                     val text = try { decodeTextStrict(bytes, encoding) } catch (_: Exception) { skipped++; continue }
+                    if (text.isNotEmpty() && text.count { it == '\uFFFD' } * 50 > text.length) { skipped++; continue }
                     when (extension) {
                         "rpy" -> extractRenpy(relative, text, encoding, lines) { full() }
                         "ks", "scn" -> extractKag(relative, text, encoding, lines) { full() }
@@ -133,7 +135,7 @@ internal object EngineTextExtractor {
         if (queue.isNotEmpty()) truncated = true
         return EngineTextReport(
             engine = engine,
-            lines = lines.sortedWith(compareBy({ it.path }, { it.line }, { it.locator.orEmpty() })),
+            lines = lines.sortedBy { it.path },
             filesScanned = files,
             skipped = skipped,
             truncated = truncated,
@@ -148,10 +150,9 @@ internal object EngineTextExtractor {
     } catch (_: Exception) { "Unknown" }
 
     private fun isRmmvDataJson(relative: String): Boolean {
-        val normalized = relative.replace('\\', '/').lowercase(Locale.ROOT)
-        if (!normalized.contains("/data/") && !normalized.startsWith("data/")) return false
-        val name = normalized.substringAfterLast('/')
-        return name == "system.json" || name == "commonevents.json" || Regex("""map\d+\.json""").matches(name)
+        val name = relative.replace('\\', '/').substringAfterLast('/').lowercase(Locale.ROOT)
+        return name == "system.json" || name == "commonevents.json" || name == "troops.json" ||
+            Regex("""map\d+\.json""").matches(name)
     }
 
     private fun add(
@@ -217,7 +218,8 @@ internal object EngineTextExtractor {
             val who = match.groupValues[1].lowercase(Locale.ROOT)
             if (who in renpySkipPrefixes) continue
             val value = unquote(match.groupValues[2])
-            add(lines, path, index + 1, null, match.groupValues[1].takeIf(String::isNotEmpty), value, EngineTextKind.DIALOGUE, encoding)
+            val speaker = match.groupValues[1].takeIf { it.isNotEmpty() && it.lowercase(Locale.ROOT) !in renpyNoSpeaker }
+            add(lines, path, index + 1, null, speaker, value, EngineTextKind.DIALOGUE, encoding)
         }
     }
 
@@ -227,7 +229,7 @@ internal object EngineTextExtractor {
 
     private fun extractRmmv(path: String, bytes: ByteArray, lines: MutableList<EngineTextLine>, note: (String) -> Unit, full: () -> Boolean) {
         val root = try { JSONObject(String(bytes, Charsets.UTF_8)) } catch (_: Exception) {
-            try { JSONArray(String(bytes, Charsets.UTF_8)) } catch (_: Exception) { note("Skipped malformed JSON"); return }
+            try { JSONArray(String(bytes, Charsets.UTF_8)) } catch (_: Exception) { note("MALFORMED_JSON"); return }
         }
         val name = path.substringAfterLast('/').lowercase(Locale.ROOT)
         if (name == "system.json") {
@@ -245,7 +247,8 @@ internal object EngineTextExtractor {
         }
         if (root is JSONObject) {
             val events = root.optJSONObject("events") ?: return
-            for (id in events.keys()) {
+            val ids = events.keys().asSequence().sortedWith(compareBy({ it.toIntOrNull() ?: Int.MAX_VALUE }, { it }))
+            for (id in ids) {
                 val pages = events.optJSONObject(id)?.optJSONArray("pages") ?: continue
                 for (page in 0 until pages.length()) {
                     val list = pages.optJSONObject(page)?.optJSONArray("list") ?: continue
@@ -254,13 +257,23 @@ internal object EngineTextExtractor {
             }
         } else if (root is JSONArray) {
             for (id in 0 until root.length()) {
-                val list = root.optJSONObject(id)?.optJSONArray("list") ?: continue
-                extractCommands(path, list, "common event ${id + 1}", lines, full)
+                val objectAt = root.optJSONObject(id) ?: continue
+                if (name == "troops.json") {
+                    val pages = objectAt.optJSONArray("pages") ?: continue
+                    for (page in 0 until pages.length()) {
+                        val list = pages.optJSONObject(page)?.optJSONArray("list") ?: continue
+                        extractCommands(path, list, "troop ${id + 1} / page ${page + 1}", lines, full)
+                    }
+                } else {
+                    val list = objectAt.optJSONArray("list") ?: continue
+                    extractCommands(path, list, "common event ${id + 1}", lines, full)
+                }
             }
         }
     }
 
     private fun extractCommands(path: String, list: JSONArray, base: String, lines: MutableList<EngineTextLine>, full: () -> Boolean) {
+        var speaker: String? = null
         for (index in 0 until list.length()) {
             if (full()) return
             val command = list.optJSONObject(index) ?: continue
@@ -268,16 +281,15 @@ internal object EngineTextExtractor {
             val parameters = command.optJSONArray("parameters") ?: continue
             val locator = "$base / command ${index + 1}"
             when (code) {
+                101 -> speaker = (parameters.opt(4) as? String)?.trim()?.takeIf(String::isNotEmpty)
                 401, 405 -> (parameters.opt(0) as? String)?.let {
-                    add(lines, path, 0, locator, null, it, EngineTextKind.DIALOGUE, "UTF-8")
-                }
-                101 -> (parameters.opt(4) as? String)?.let {
-                    add(lines, path, 0, locator, null, it, EngineTextKind.DIALOGUE, "UTF-8")
+                    add(lines, path, 0, locator, speaker, it, EngineTextKind.DIALOGUE, "UTF-8")
                 }
                 105 -> (parameters.opt(0) as? String)?.let {
-                    add(lines, path, 0, locator, null, it, EngineTextKind.DIALOGUE, "UTF-8")
+                    add(lines, path, 0, locator, speaker, it, EngineTextKind.DIALOGUE, "UTF-8")
                 }
                 102 -> (parameters.opt(0) as? JSONArray)?.let { choices ->
+                    speaker = null
                     for (choice in 0 until choices.length()) {
                         if (full()) return
                         (choices.opt(choice) as? String)?.let {

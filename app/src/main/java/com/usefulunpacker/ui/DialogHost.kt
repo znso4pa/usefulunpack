@@ -396,6 +396,12 @@ internal fun MainActivity.setRootedDialogHidden(dlg: android.app.Dialog, hidden:
         // Hide the decor AND make the window untouchable, otherwise the
         // invisible window would still swallow taps in its frame on the tab
         // now in front of it.
+        val focused = decor.findFocus()
+        if (focused != null && focused.onCheckIsTextEditor()) {
+            focused.context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                ?.hideSoftInputFromWindow(focused.windowToken, 0)
+            focused.clearFocus()
+        }
         w.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
         decor.visibility = View.GONE
     } else {

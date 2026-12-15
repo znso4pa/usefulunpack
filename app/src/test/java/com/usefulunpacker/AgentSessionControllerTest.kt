@@ -85,4 +85,22 @@ class AgentSessionControllerTest {
         assertNull(sessions.take(saved.id))
         assertThrows(Exception::class.java) { sessions.open(saved.id) }
     }
+
+    @Test fun staleReleaseDoesNotDropANewerClaimOfTheSameSession() {
+        val first = Any()
+        val second = Any()
+        val sessions = controller(store(), first)
+        val id = AgentSession().id
+        assertTrue(sessions.claim(id))
+        val oldGeneration = sessions.generationFor(id)
+        assertTrue(sessions.claim(id))
+        val newGeneration = sessions.generationFor(id)
+        assertNotEquals(oldGeneration, newGeneration)
+
+        sessions.release(id, oldGeneration)
+        assertTrue(controller(store(), second).heldByOther(id))
+
+        sessions.release(id, newGeneration)
+        assertTrue(controller(store(), second).claim(id))
+    }
 }

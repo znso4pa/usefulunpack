@@ -100,9 +100,11 @@ internal class TranslationDraft(snapshot: TranslationSnapshot) {
         document = LineEditDocument(text)
         if (selection?.let { it.revision <= 0 || !it.fits(document.size) } == true) throw TranslationProblem("INVALID_RANGE")
         if (document.size !in 1..20000 || (0 until document.size).any { document.original(it).length > 65536 } || edits.keys.any { it !in 0 until document.size } ||
+            edits.values.any { it.length > 65536 } ||
             rowStates.keys.any { it !in 0 until document.size } || (batch?.plan?.end ?: 0) > document.size || profile !in setOf("encoding", "named", "printf") ||
-            history.any { it.before.keys != it.after.keys || it.before.keys != it.beforeStates.keys || it.after.keys != it.afterStates.keys ||
-                it.before.keys.any { row -> row !in 0 until document.size } }) {
+            history.any { entry -> entry.before.keys != entry.after.keys || entry.before.keys != entry.beforeStates.keys || entry.after.keys != entry.afterStates.keys ||
+                entry.before.keys.any { row -> row !in 0 until document.size } ||
+                (entry.before.values + entry.after.values).any { value -> value != null && value.length > 65536 } } ) {
             throw TranslationProblem("DRAFT_LIMIT")
         }
         if (edits.values.sumOf { it.toByteArray(Charsets.UTF_8).size.toLong() } > 2 * 1024 * 1024) throw TranslationProblem("DRAFT_LIMIT")

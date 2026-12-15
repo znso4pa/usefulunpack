@@ -13,12 +13,26 @@ private const val TRANSLATION_STORAGE_LIMIT = 8 * 1024 * 1024
 
 /** One live table per session. A closing table holds its lease until the final autosave finishes. */
 internal object TranslationEditors {
-    private data class Owner(val token: Any, var pins: Int = 0, var released: Boolean = false)
+    private data class Owner(val token: Any, var pins: Int = 0, var released: Boolean = false, var generation: Long = 0)
     private val owners = mutableMapOf<String, Owner>()
+    private var sequence = 0L
     @Synchronized fun claim(id: String, owner: Any): Boolean {
         val current = owners[id]
         if (current != null) return current.token === owner && !current.released
         owners[id] = Owner(owner); return true
+    }
+    /** A new claim epoch, so a stale async flush cannot release a later claim of the same id. */
+    @Synchronized fun claimVersion(id: String, owner: Any): Long? {
+        val current = owners[id]
+        if (current != null && (current.token !== owner || current.released)) return null
+        val state = current ?: Owner(owner).also { owners[id] = it }
+        state.generation = ++sequence
+        return state.generation
+    }
+    @Synchronized fun release(id: String, owner: Any, generation: Long) {
+        val current = owners[id] ?: return
+        if (current.token !== owner || current.generation != generation) return
+        if (current.pins > 0) current.released = true else owners.remove(id)
     }
     @Synchronized fun pin(id: String, owner: Any): AutoCloseable {
         val current = owners[id]?.takeIf { it.token === owner && !it.released } ?: throw TranslationProblem("DRAFT_BUSY")

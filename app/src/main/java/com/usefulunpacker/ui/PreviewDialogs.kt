@@ -256,7 +256,7 @@ private fun showTextPreviewLoaded(activity: AppCompatActivity, file: File, data:
             bind(activity.getString(R.string.localization_title), navigation = true) { showLocalizationCheck(activity, file) }
         }, LinearLayout.LayoutParams(MATCH, WRAP))
         // Editable ZIP entries use a temporary file and their own repack callback.
-        (activity as? MainActivity)?.takeIf { showEdit && onEdited == null }?.let { host ->
+        (activity as? MainActivity)?.takeIf { showEdit && onEdited == null && translationSourceEligible(file) }?.let { host ->
             addView(UuActionRow(activity).apply {
                 bind(activity.getString(R.string.translation_open_tab), navigation = true) { host.showTranslationAgent(file, curEncoding, workbenchLine) }
             }, LinearLayout.LayoutParams(MATCH, WRAP))

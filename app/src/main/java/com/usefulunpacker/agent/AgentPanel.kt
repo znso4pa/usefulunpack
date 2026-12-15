@@ -172,7 +172,7 @@ internal class AgentPanel(
         (activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
             ?.hideSoftInputFromWindow(prompt.windowToken, 0)
         prompt.clearFocus()
-        changeView.show(change)
+        changeView.show(change, root = workspace())
         changeView.isVisible = true
         translationHost.isVisible = false
         scroll.isVisible = false
@@ -244,6 +244,10 @@ internal class AgentPanel(
 
     private var followPending = false
     private var followReply: View? = null
+    fun resetFollowState() {
+        followPending = false
+        followReply = null
+    }
     fun followLatest(reply: View? = null) {
         if (!scroll.isVisible) return
         if (reply != null) followReply = reply

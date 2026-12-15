@@ -41,7 +41,7 @@ lib/armeabi-v7a/libmy_plugin.so
 The app reads `plugin.json`, chooses the first `Build.SUPPORTED_ABIS` entry
 present in `library`, probes the `.so` through the ABI, and only then moves the
 package under `noBackupFilesDir/local-plugins/<id>/`. Limits: 64 MiB zip,
-128 MiB extracted, 64 files, safe relative paths only.
+128 MiB extracted, 64 entries (directories included), 32 MiB per file, 64 KiB manifest, safe relative paths only.
 
 ## Rust ABI
 
@@ -75,7 +75,10 @@ returns a heap JSON response:
 `entries` in `extract` is optional (omit for all). Return `{"error":"..."}` for
 a controlled failure. Keep names relative and reject `..`, absolute paths and
 backslashes. The host copies the returned string and calls `free_string` when
-provided; return null only on a fatal error.
+provided; return null only on a fatal error. The host checks the capability bit
+for each operation, serializes calls per loaded plugin, and rejects a plugin
+whose capability bits and function pointers disagree. Rust panics must be
+caught inside the plugin: a panic crossing the C ABI can abort the process.
 
 ## Reference plugin
 
@@ -95,7 +98,8 @@ plugin source is for the ABI demonstration only; it is not a real game format.
 ## Current scope and next steps
 
 - Implemented: install/probe/list/extract test lab, ABI/version/arch checks,
-  enable/disable/remove, per-plugin JSON result dialogs, no automatic dispatch.
+  enable enforcement for test calls, enable/disable/remove, bounded zip/extract
+  with update rollback, per-plugin entry list, no automatic dispatch.
 - Not implemented yet: registering plugin extensions in the main format picker,
   signature scan, merge/compress/repack, progress/cancel hooks, and per-plugin
   trust signatures. Those need a separate dispatch design so a plugin can never

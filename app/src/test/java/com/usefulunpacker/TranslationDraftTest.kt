@@ -363,4 +363,14 @@ class TranslationDraftTest {
         TranslationEditors.release(id,a);assertTrue(TranslationEditors.heldByOther(id,a))
         TranslationEditors.release(id,b)
     }
+
+    @Test fun snapshotRejectsOversizedEditOrUndoValue() {
+        val snapshot = draft().snapshot()
+        assertThrows(TranslationProblem::class.java) {
+            TranslationDraft(snapshot.copy(edits = mapOf(0 to "x".repeat(65537))))
+        }
+        assertThrows(TranslationProblem::class.java) {
+            TranslationDraft(snapshot.copy(undo = listOf(TranslationEdit(mapOf(0 to null), mapOf(0 to "x".repeat(65537))))))
+        }
+    }
 }

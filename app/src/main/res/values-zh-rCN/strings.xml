@@ -1001,6 +1001,9 @@
     <string name="search_skipped_dirs">跳过 %1$d 个无法读取的目录，结果不完整</string>
     <string name="mcp_title">📡 本地 MCP</string>
     <string name="plugins_title">本地插件</string>
+    <string name="plugins_enable_first">请先启用插件。</string>
+    <string name="plugins_removed">插件已移除</string>
+    <string name="plugins_remove_failed">移除插件失败 · %1$s</string>
     <string name="plugins_warning">本地插件是为本机编译的原生代码，会在应用进程内运行并可访问应用数据；只安装你信任的插件。归档、Agent、MCP 与 UU/UUT 不会自动加载插件。</string>
     <string name="plugins_install">安装插件包（.zip）</string>
     <string name="plugins_installing">正在安装插件…</string>
@@ -1185,6 +1188,8 @@
     <string name="engine_text_copy">复制文本</string>
     <string name="engine_text_copied">已复制文本</string>
     <string name="engine_text_failed">引擎文本提取失败 · %1$s</string>
+    <string name="engine_text_note_large">已跳过超过 2 MiB 的文件。</string>
+    <string name="engine_text_note_malformed">已跳过格式错误的 JSON。</string>
     <string name="engine_text_kind_dialogue">对话</string>
     <string name="engine_text_kind_name">名称</string>
     <string name="engine_text_kind_choice">选项</string>

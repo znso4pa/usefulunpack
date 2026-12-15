@@ -996,6 +996,9 @@
     <string name="search_skipped_dirs">略過 %1$d 個無法讀取的目錄，結果不完整</string>
     <string name="mcp_title">📡 本機 MCP</string>
     <string name="plugins_title">本機外掛</string>
+    <string name="plugins_enable_first">請先啟用外掛。</string>
+    <string name="plugins_removed">外掛已移除</string>
+    <string name="plugins_remove_failed">移除外掛失敗 · %1$s</string>
     <string name="plugins_warning">本機外掛是為本機編譯的原生程式碼，會在應用程式程序內執行並可存取應用程式資料；只安裝你信任的外掛。封存、Agent、MCP 與 UU/UUT 不會自動載入外掛。</string>
     <string name="plugins_install">安裝外掛套件（.zip）</string>
     <string name="plugins_installing">正在安裝外掛…</string>
@@ -1180,6 +1183,8 @@
     <string name="engine_text_copy">複製文字</string>
     <string name="engine_text_copied">已複製文字</string>
     <string name="engine_text_failed">引擎文字擷取失敗 · %1$s</string>
+    <string name="engine_text_note_large">已略過超過 2 MiB 的檔案。</string>
+    <string name="engine_text_note_malformed">已略過格式錯誤的 JSON。</string>
     <string name="engine_text_kind_dialogue">對話</string>
     <string name="engine_text_kind_name">名稱</string>
     <string name="engine_text_kind_choice">選項</string>

@@ -1004,6 +1004,9 @@
     <string name="search_skipped_dirs">Skipped %1$d unreadable directories; results are incomplete</string>
     <string name="mcp_title">📡 Local MCP</string>
     <string name="plugins_title">Local plugins</string>
+    <string name="plugins_enable_first">Enable the plugin first.</string>
+    <string name="plugins_removed">Plugin removed</string>
+    <string name="plugins_remove_failed">Could not remove the plugin · %1$s</string>
     <string name="plugins_warning">Local plugins are native code built for this device. They run inside the app with full access to app data; install only plugins you trust. Archives, the Agent, MCP and UU/UUT never load them automatically.</string>
     <string name="plugins_install">Install plugin package (.zip)</string>
     <string name="plugins_installing">Installing plugin…</string>
@@ -1188,6 +1191,8 @@
     <string name="engine_text_copy">Copy text</string>
     <string name="engine_text_copied">Text copied</string>
     <string name="engine_text_failed">Engine text extraction failed · %1$s</string>
+    <string name="engine_text_note_large">Skipped a file larger than 2 MiB.</string>
+    <string name="engine_text_note_malformed">Skipped malformed JSON.</string>
     <string name="engine_text_kind_dialogue">Dialogue</string>
     <string name="engine_text_kind_name">Name</string>
     <string name="engine_text_kind_choice">Choice</string>

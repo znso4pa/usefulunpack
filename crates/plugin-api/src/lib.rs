@@ -31,13 +31,3 @@ pub struct UuPluginV1 {
     /// copies the string and leaks the plugin allocation (bounded, never UB).
     pub free_string: Option<unsafe extern "C" fn(*mut c_char)>,
 }
-
-/// Request for `list`: `{"archive":"/abs/path"}`.
-/// Response: `{"entries":[{"n":"name","s":123,"d":false}]}` or `{"error":"..."}`.
-pub const LIST_REQUEST: &str = "archive";
-
-/// Request for `extract`:
-/// `{"archive":"/abs/path","output":"/abs/dir","entries":["a","b"]}`.
-/// `entries` is optional; omission means all. Response:
-/// `{"extracted":N,"errors":0}` or `{"error":"..."}`.
-pub const EXTRACT_REQUEST: &str = "output";

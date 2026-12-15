@@ -16,12 +16,22 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[1]
 AGENT = ROOT / "app/src/main/java/com/usefulunpacker/agent"
 LOCALES = ("values", "values-zh-rCN", "values-zh-rTW", "values-ja")
-REQUIRED_STRINGS = ("agent_load_earlier", "agent_change_copy_path", "agent_change_copied")
+REQUIRED_STRINGS = (
+    "agent_load_earlier", "agent_change_copy_path", "agent_change_copied",
+    "translation_open_tab", "translation_tab", "translation_reader_edit",
+    "translation_options", "translation_batch_title", "translation_memory_title",
+    "translation_project_title",
+)
+REQUIRED_FILES = (
+    "AgentHost.kt", "AgentPanel.kt", "AgentSessionController.kt",
+    "TranslationWorkspaceView.kt", "TranslationWorkbenchTab.kt",
+    "TranslationSectionReader.kt", "TranslationDraft.kt", "TranslationStorage.kt",
+)
 
 
 def source_failures(agent: Path, locales=LOCALES, res: Path = ROOT / "app/src/main/res"):
     failures = []
-    for name in ("AgentHost.kt", "AgentPanel.kt", "AgentSessionController.kt"):
+    for name in REQUIRED_FILES:
         if not (agent / name).is_file():
             failures.append(f"agent/{name}: refactor file is missing")
 
@@ -45,6 +55,19 @@ def source_failures(agent: Path, locales=LOCALES, res: Path = ROOT / "app/src/ma
     changes = (agent / "AgentChangesView.kt").read_text(encoding="utf-8") if (agent / "AgentChangesView.kt").is_file() else ""
     if "copyToClipboard" not in changes or "R.string.agent_change_copy_path" not in changes:
         failures.append("AgentChangesView.kt: receipt copy path action is missing")
+
+    workbench = (agent / "TranslationWorkspaceView.kt").read_text(encoding="utf-8") if (agent / "TranslationWorkspaceView.kt").is_file() else ""
+    for token in ("translationSourceEligible", "fun close()", "compactChrome", "fun backToTable("):
+        if token not in workbench:
+            failures.append(f"TranslationWorkspaceView.kt: missing {token}")
+    tab = (agent / "TranslationWorkbenchTab.kt").read_text(encoding="utf-8") if (agent / "TranslationWorkbenchTab.kt").is_file() else ""
+    for token in ("fun releaseInput()", "onBack", "onClose"):
+        if token not in tab:
+            failures.append(f"TranslationWorkbenchTab.kt: missing {token}")
+    storage = (agent / "TranslationStorage.kt").read_text(encoding="utf-8") if (agent / "TranslationStorage.kt").is_file() else ""
+    for token in ("claimVersion", "release(id: String, owner: Any, generation: Long)"):
+        if token not in storage:
+            failures.append(f"TranslationStorage.kt: missing {token}")
 
     for name in ("AgentPanel.kt", "TranslationWorkspaceView.kt", "TranslationReviewView.kt"):
         path = agent / name
@@ -82,7 +105,11 @@ def self_test():
             "AgentSessionController.kt": "class AgentSessionController",
             "AgentDialog.kt": "val panel = AgentPanel( sessions.switchPlan(",
             "AgentChangesView.kt": "copyToClipboard R.string.agent_change_copy_path",
-            "TranslationWorkspaceView.kt": "setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, R.dimen.text_lg)",
+            "TranslationWorkspaceView.kt": "translationSourceEligible fun close() compactChrome fun backToTable( setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, R.dimen.text_lg)",
+            "TranslationWorkbenchTab.kt": "fun releaseInput() onBack onClose",
+            "TranslationSectionReader.kt": "class TranslationSectionReader",
+            "TranslationDraft.kt": "class TranslationDraft",
+            "TranslationStorage.kt": "claimVersion release(id: String, owner: Any, generation: Long)",
             "TranslationReviewView.kt": "",
         }.items():
             (agent / name).write_text(body, encoding="utf-8")

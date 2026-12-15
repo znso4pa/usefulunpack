@@ -83,9 +83,10 @@ internal fun MainActivity.showAgent(
     panel.workbench.setOnClickListener {
         if (panel.translationHost.isVisible) panel.returnToConversation() else showTranslation()
     }
-    panel.referenceRow.bind(getString(R.string.agent_document_remove), onClick = { panel.setReference(null) })
+    panel.referenceRow.bind(getString(R.string.agent_document_remove), onClick = { pendingReference = null; panel.setReference(null) })
     panel.documentsRow.bind(getString(R.string.agent_documents), navigation = true, onClick = {
         showAgentDocumentPicker(ownerTabId) { document ->
+            pendingReference = document
             panel.setReference(document)
             panel.showSettings(false)
         }
@@ -197,6 +198,7 @@ internal fun MainActivity.showAgent(
         val draft = translation ?: return
         val owner = session.id
         if (claimedTranslation != owner) return
+        val claimGeneration = sessions.generationFor(owner)
         val snapshot = draft.snapshot()
         featureThread {
             try { sessions.saveTranslation(owner, snapshot) }
@@ -208,7 +210,7 @@ internal fun MainActivity.showAgent(
                     if (isOpen() && session.id == owner) showStatus(getString(R.string.agent_storage_failed, failure.logId))
                     else UuNotice.failure(this, getString(R.string.agent_storage_failed, failure.logId), android.widget.Toast.LENGTH_LONG).show()
                 }
-            } finally { if (release) sessions.release(owner) }
+            } finally { if (release) sessions.release(owner, claimGeneration) }
         }
     }
     releaseTranslation = { flushTranslation(release = true); claimedTranslation = null }
@@ -220,7 +222,7 @@ internal fun MainActivity.showAgent(
     fun sessionTitle(item: AgentSession): String = panel.sessionTitle(item)
     fun refreshRows() = panel.refreshRows(session)
     fun applySession(next: AgentSession) {
-        if (next.id != session.id) { releaseTranslation(); panel.setReference(null) }
+        if (next.id != session.id) { releaseTranslation(); pendingReference = null; panel.setReference(null) }
         session = next
         refreshRows()
     }
@@ -233,6 +235,7 @@ internal fun MainActivity.showAgent(
         panel.composer.isVisible = true
         panel.turnCards.clear()
         applySession(next)
+        panel.resetFollowState()
         panel.messages.removeAllViews()
         visibleStart = (session.turns.size - historyPage).coerceAtLeast(0)
         for (index in visibleStart until session.turns.size) bindTurn(index)
@@ -975,6 +978,8 @@ internal fun MainActivity.showAgent(
     refreshRows()
     val closeWorkbench: () -> Unit = {
         closed = true
+        host.releaseInput()
+        translationView?.close()
         activeRequest?.cancel()
         releaseTranslation()
         activeApproval?.dismiss()

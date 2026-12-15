@@ -15,6 +15,7 @@ internal class AgentChangesView(
     onBack: () -> Unit,
 ) : LinearLayout(context) {
     private var currentPath: String? = null
+    private var shownRoot: String? = null
     private val title = TextView(context).apply {
         UuMetrics.text(this)
         maxLines = 2
@@ -47,7 +48,9 @@ internal class AgentChangesView(
                 setText(R.string.agent_change_copy_path)
                 setOnClickListener {
                     val path = currentPath ?: return@setOnClickListener
-                    copyToClipboard(context, resolvePath(path))
+                    val root = shownRoot
+                    val resolved = if (root.isNullOrBlank()) resolvePath(path) else java.io.File(root, path).normalize().absolutePath
+                    copyToClipboard(context, resolved)
                     UuNotice.makeText(context, R.string.agent_change_copied, android.widget.Toast.LENGTH_SHORT).show()
                 }
             })
@@ -56,8 +59,9 @@ internal class AgentChangesView(
         addView(list, LayoutParams(MATCH, 0, 1f))
     }
 
-    fun show(change: AgentFileChange, note: String? = null) {
+    fun show(change: AgentFileChange, note: String? = null, root: String? = null) {
         currentPath = change.path
+        shownRoot = root
         title.text = context.agentChangeLabel(change)
         summary.text = context.getString(R.string.agent_change_sizes, change.beforeSize, change.afterSize) +
             if (change.limited) "\n" + context.getString(R.string.agent_changes_metadata)

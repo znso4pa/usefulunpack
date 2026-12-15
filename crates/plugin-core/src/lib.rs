@@ -2,7 +2,9 @@
 //! versioned `uu_plugin_v1` C ABI; this crate is the only place that `dlopen`s
 //! it, so the Kotlin layer never links native code directly.
 
-use archive_plugin_api::{UuPluginV1, UU_PLUGIN_ABI_V1};
+use archive_plugin_api::{
+    UuPluginV1, UU_PLUGIN_ABI_V1, UU_PLUGIN_CAP_EXTRACT, UU_PLUGIN_CAP_LIST, UU_PLUGIN_CAP_PACK,
+};
 use jni::objects::{JClass, JString};
 use jni::sys::jstring;
 use jni::JNIEnv;
@@ -16,6 +18,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 struct Entry {
     _library: Library,
     api: *const UuPluginV1,
+    calls: Mutex<()>,
 }
 // The plugin ABI struct lives in the loaded library and is immutable. The
 // host only calls its function pointers while holding an Arc, so the pointers
@@ -40,7 +43,8 @@ fn load(path: &str) -> Result<Arc<Entry>, String> {
         .map_err(|e| format!("plugin path: {e}"))?
         .to_string_lossy()
         .to_string();
-    if let Some(entry) = cache().lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+    let mut cache = cache().lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(entry) = cache.get(&key) {
         return Ok(entry.clone());
     }
     let library = unsafe { Library::new(&key) }.map_err(|e| format!("load plugin: {e}"))?;
@@ -56,8 +60,19 @@ fn load(path: &str) -> Result<Arc<Entry>, String> {
     if abi != UU_PLUGIN_ABI_V1 {
         return Err(format!("unsupported plugin ABI {abi}"));
     }
-    let entry = Arc::new(Entry { _library: library, api });
-    cache().lock().unwrap_or_else(|e| e.into_inner()).insert(key, entry.clone());
+    let declared = unsafe { &*api };
+    let caps = declared.capabilities;
+    let known = UU_PLUGIN_CAP_LIST | UU_PLUGIN_CAP_EXTRACT | UU_PLUGIN_CAP_PACK;
+    if caps & !known != 0 {
+        return Err("plugin declares unknown capabilities".to_string());
+    }
+    if (caps & UU_PLUGIN_CAP_LIST != 0) != declared.list.is_some() ||
+        (caps & UU_PLUGIN_CAP_EXTRACT != 0) != declared.extract.is_some() ||
+        (caps & UU_PLUGIN_CAP_PACK != 0) != declared.pack.is_some() {
+        return Err("plugin capabilities do not match function pointers".to_string());
+    }
+    let entry = Arc::new(Entry { _library: library, api, calls: Mutex::new(()) });
+    cache.insert(key, entry.clone());
     Ok(entry)
 }
 
@@ -87,12 +102,17 @@ fn probe(path: &str) -> Result<String, String> {
 fn call(path: &str, operation: &str, request: &str) -> Result<String, String> {
     let entry = load(path)?;
     let api = unsafe { &*entry.api };
-    let function = match operation {
-        "list" => api.list,
-        "extract" => api.extract,
-        "pack" => api.pack,
+    let (capability, function) = match operation {
+        "list" => (UU_PLUGIN_CAP_LIST, api.list),
+        "extract" => (UU_PLUGIN_CAP_EXTRACT, api.extract),
+        "pack" => (UU_PLUGIN_CAP_PACK, api.pack),
         other => return Err(format!("unknown plugin operation {other}")),
-    }.ok_or_else(|| format!("plugin does not support {operation}"))?;
+    };
+    if api.capabilities & capability == 0 {
+        return Err(format!("plugin does not advertise {operation}"));
+    }
+    let function = function.ok_or_else(|| format!("plugin does not support {operation}"))?;
+    let _guard = entry.calls.lock().unwrap_or_else(|e| e.into_inner());
     let request = CString::new(request).map_err(|_| "request contains NUL".to_string())?;
     let returned = catch_unwind(AssertUnwindSafe(|| unsafe { function(request.as_ptr()) }))
         .map_err(|_| "plugin panicked".to_string())?;
@@ -108,10 +128,14 @@ fn call(path: &str, operation: &str, request: &str) -> Result<String, String> {
 
 fn forget(path: &str) -> Result<(), String> {
     let key = std::fs::canonicalize(path)
-        .map_err(|e| format!("plugin path: {e}"))?
+        .unwrap_or_else(|_| std::path::PathBuf::from(path))
         .to_string_lossy()
         .to_string();
-    cache().lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
+    let mut cache = cache().lock().unwrap_or_else(|e| e.into_inner());
+    cache.remove(&key);
+    if !path.is_empty() && std::path::Path::new(path).is_absolute() {
+        cache.remove(path);
+    }
     Ok(())
 }
 

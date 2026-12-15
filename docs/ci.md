@@ -20,6 +20,8 @@ python3 scripts/check_ui_components.py --self-test
 python3 scripts/check_ui_components.py
 python3 scripts/check_resources.py --self-test
 python3 scripts/check_resources.py
+python3 scripts/check_agent_ui.py --self-test
+python3 scripts/check_agent_ui.py
 python3 scripts/localization_oracle.py --check-printf > /tmp/uu-localization-oracle.json
 UU_LOCALIZATION_ORACLE=/tmp/uu-localization-oracle.json ./gradlew --no-daemon --max-workers=2 \
   '-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8 -XX:ActiveProcessorCount=2' \

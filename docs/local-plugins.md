@@ -102,7 +102,11 @@ plugin source is for the ABI demonstration only; it is not a real game format.
   with update rollback, per-plugin entry list, and main file preview/extraction
   for enabled plugin extensions (`formatOfName` → `plugin:<id>` →
   `listEntriesJson`/`extractByFormat`).
-- Not implemented yet: plugin formats in the manual format picker, signature
-  scan, merge/compress/repack (`pack` reserved), progress/cancel hooks, and
-  per-plugin trust signatures. The File Agent, local MCP and UU/UUT still do
-  not invoke plugins.
+- Implemented pack/merge: a plugin advertising `pack` appears in compression and
+  merge format pickers (`plugin:<id>` → `compressDispatch`), and the reference
+  sample implements `UUPK` packing. The merge pipeline extracts both sides and
+  repacks through the same `pack` call.
+- Not implemented yet: plugin formats in the manual extraction format picker,
+  signature scan, progress/cancel hooks (ABI v1 has none; extraction/packing
+  show indeterminate progress), and per-plugin trust signatures. The File Agent,
+  local MCP and UU/UUT still do not invoke plugins.

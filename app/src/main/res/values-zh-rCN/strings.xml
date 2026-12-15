@@ -311,6 +311,7 @@
     <string name="msg_disclaimer_agree">同意并继续</string>
     <string name="title_preview_archive">%1$s (%2$s)</string>
     <string name="format_group_other">其他格式</string>
+    <string name="format_group_plugin">插件</string>
     <string name="format_group_generic">通用压缩格式</string>
     <string name="format_group_single">单文件压缩</string>
     <string name="msg_single_file_compress">单文件压缩仅支持单个文件</string>

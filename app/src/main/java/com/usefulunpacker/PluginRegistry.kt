@@ -6,17 +6,26 @@ import android.content.Context
 internal object PluginRegistry {
     @Volatile private var byExtension: Map<String, String> = emptyMap()
     @Volatile private var byId: Map<String, LocalPlugin> = emptyMap()
+    @Volatile private var enabledPlugins: List<LocalPlugin> = emptyList()
 
     @Synchronized
     fun refresh(context: Context) {
         val enabled = PluginStore.enabledIds(context)
-        val plugins = PluginStore.installed(context).filter { it.id in enabled && it.canList }
+        val plugins = PluginStore.installed(context).filter { it.id in enabled }
+        enabledPlugins = plugins
         byId = plugins.associateBy { it.id }
         byExtension = buildMap {
-            for (plugin in plugins) for (extension in plugin.extensions) {
+            for (plugin in plugins.filter { it.canList }) for (extension in plugin.extensions) {
                 put(extension.lowercase(), plugin.id)
             }
         }
+    }
+
+    fun packablePlugins(): List<LocalPlugin> = enabledPlugins.filter { it.canPack }
+    fun extensionFor(id: String): String? = byId[id]?.extensions?.firstOrNull()
+    fun labelFor(id: String): String? = byId[id]?.let { plugin ->
+        val extension = plugin.extensions.firstOrNull()
+        if (extension.isNullOrEmpty()) plugin.name else "${plugin.name} (.$extension)"
     }
 
     fun formatFor(name: String): String? {

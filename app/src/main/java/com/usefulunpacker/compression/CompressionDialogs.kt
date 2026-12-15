@@ -34,8 +34,8 @@ fun showCompressFormatPicker(
                 true
             }
         },
-        groups = COMPRESS_GROUPS,
-        labels = COMPRESS_LABELS
+        groups = compressGroupsWithPlugins(),
+        labels = compressLabelsWithPlugins()
     )
 }
 
@@ -332,7 +332,7 @@ private fun runCompress(
 ) {
     val _intentScope = com.usefulunpacker.AppDiagnostics.enterIntent("compress", newChain = true)
     try {
-    val ext = COMPRESS_EXT[fmt] ?: fmt
+    val ext = compressExtension(fmt)
     // 产物名的三种规则：
     //  - MV/MZ：替换扩展名（hero.png → hero.rpgmvp）——RPG Maker 只按 .rpgm* 找
     //  - KSD：同样替换（save.txt → save.ksd）
@@ -374,7 +374,11 @@ private fun runCompress(
         try {
             // 产物名在【拿到槽位之后】解析：入队时解析的话，排队中的第二次封包
             // 会和第一次拿到同一个名字，后完成者覆盖先完成者（产物丢失）。
-            val outFile = if (fmt == "lpk") File(outDir, outName) else resolvePfsOutName(uniqueFile(outDir, outName), artemisNaming)
+            val outFile = when {
+                fmt == "lpk" -> File(outDir, outName)
+                fmt.startsWith("plugin:") -> uniqueFile(outDir, outName)
+                else -> resolvePfsOutName(uniqueFile(outDir, outName), artemisNaming)
+            }
             if (fmt == "lpk" && outFile.exists()) {
                 AppDiagnostics.begin("pack_output").fail(FailureCode.IO, "LPK output already exists")
                 activity.runFeatureOnUiThread {
@@ -527,7 +531,16 @@ fun compressDispatch(src: File, outFile: File, fmt: String, level: Int, password
             "lzma" -> LzmaCore.lzmaCompress("", src.path, outFile.path, level.toString())
             "lz4" -> Lz4Core.lz4Compress("", src.path, outFile.path, level.toString())
             "br" -> BrotliCore.brotliCompress("", src.path, outFile.path, level.toString())
-            else -> false
+            else -> if (fmt.startsWith("plugin:")) {
+                val id = fmt.removePrefix("plugin:")
+                val plugin = PluginRegistry.plugin(id) ?: throw IllegalStateException("Plugin is disabled")
+                if (!plugin.canPack) throw IllegalStateException("Plugin does not support packing")
+                val response = org.json.JSONObject(PluginCore.pluginCall(PluginStore.libraryOf(plugin).absolutePath, "pack",
+                    org.json.JSONObject().put("source", src.path).put("output", outFile.path).toString()) ?: "{}")
+                val error = response.optString("error")
+                if (error.isNotEmpty()) throw IllegalStateException(error)
+                response.optInt("packed", 0) >= 0
+            } else false
         }
         if (ok) trace.success() else {
             PackErrors.last = "Packing returned no successful result ($fmt)"

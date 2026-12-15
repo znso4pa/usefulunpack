@@ -5,7 +5,7 @@
 //! This is not a real game format; it exists to exercise the host/ABI without
 //! shipping a built-in parser.
 
-use archive_plugin_api::{UuPluginV1, UU_PLUGIN_ABI_V1, UU_PLUGIN_CAP_EXTRACT, UU_PLUGIN_CAP_LIST};
+use archive_plugin_api::{UuPluginV1, UU_PLUGIN_ABI_V1, UU_PLUGIN_CAP_EXTRACT, UU_PLUGIN_CAP_LIST, UU_PLUGIN_CAP_PACK};
 use serde_json::{json, Value};
 use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
@@ -28,10 +28,10 @@ static API: Api = Api(UuPluginV1 {
     name: c"Sample UUPK".as_ptr() as *const c_char,
     version: c"1.0".as_ptr() as *const c_char,
     extensions: c"uupk".as_ptr() as *const c_char,
-    capabilities: UU_PLUGIN_CAP_LIST | UU_PLUGIN_CAP_EXTRACT,
+    capabilities: UU_PLUGIN_CAP_LIST | UU_PLUGIN_CAP_EXTRACT | UU_PLUGIN_CAP_PACK,
     list: Some(plugin_list),
     extract: Some(plugin_extract),
-    pack: None,
+    pack: Some(plugin_pack),
     free_string: Some(plugin_free),
 });
 
@@ -174,6 +174,77 @@ unsafe extern "C" fn plugin_extract(request: *const c_char) -> *mut c_char {
     }
 }
 
+
+unsafe extern "C" fn plugin_pack(request: *const c_char) -> *mut c_char {
+    let result = catch_unwind(AssertUnwindSafe(|| -> Result<Value, String> {
+        let request = unsafe { CStr::from_ptr(request) }.to_string_lossy();
+        let value: Value = serde_json::from_str(&request).map_err(|e| format!("request: {e}"))?;
+        let source = value.get("source").and_then(Value::as_str).ok_or("missing source")?;
+        let output = value.get("output").and_then(Value::as_str).ok_or("missing output")?;
+        let root = Path::new(source);
+        let mut files = Vec::new();
+        if root.is_file() {
+            let name = root.file_name().and_then(|n| n.to_str()).ok_or("invalid source file name")?.to_string();
+            if safe_relative(&name).is_none() { return Err("unsafe source file name".to_string()); }
+            files.push((name, root.to_path_buf()));
+        } else if root.is_dir() {
+            collect_files(root, root, &mut files)?;
+        } else {
+            return Err("source does not exist".to_string());
+        }
+        files.sort_by(|a, b| a.0.cmp(&b.0));
+        if files.is_empty() { return Err("source directory has no files".to_string()); }
+        if files.len() > 100_000 { return Err("too many files".to_string()); }
+        let mut out = Vec::new();
+        out.extend_from_slice(MAGIC);
+        out.push(1);
+        out.extend_from_slice(&(files.len() as u32).to_le_bytes());
+        let mut total = 0usize;
+        for (name, path) in &files {
+            let body = std::fs::read(path).map_err(|e| format!("read {name}: {e}"))?;
+            if body.len() > MAX_DATA { return Err(format!("file too large: {name}")); }
+            total += body.len() + name.len() + 6;
+            if total > MAX_DATA { return Err("packed archive would be too large".to_string()); }
+            let name_bytes = name.as_bytes();
+            if name_bytes.len() > MAX_NAME { return Err(format!("name too long: {name}")); }
+            out.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
+            out.extend_from_slice(name_bytes);
+            out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+            out.extend(body.iter().map(|b| b ^ XOR));
+        }
+        std::fs::write(output, out).map_err(|e| format!("write output: {e}"))?;
+        Ok(json!({ "packed": files.len() }))
+    }));
+    match result {
+        Ok(Ok(value)) => respond(value),
+        Ok(Err(message)) => error(&message),
+        Err(_) => error("plugin panicked"),
+    }
+}
+
+fn collect_files(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) -> Result<(), String> {
+    let mut entries: Vec<_> = std::fs::read_dir(dir)
+        .map_err(|e| format!("read_dir {}: {e}", dir.display()))?
+        .collect::<Result<_, _>>()
+        .map_err(|e| format!("read_dir entry: {e}"))?;
+    entries.sort_by_key(|entry| entry.file_name());
+    for entry in entries {
+        let path = entry.path();
+        if path.file_name().and_then(|n| n.to_str()).map(|n| n.starts_with('.')).unwrap_or(false) { continue; }
+        let metadata = std::fs::symlink_metadata(&path).map_err(|e| format!("metadata {}: {e}", path.display()))?;
+        if metadata.file_type().is_symlink() { continue; }
+        if metadata.is_dir() {
+            collect_files(root, &path, out)?;
+        } else if metadata.is_file() {
+            let relative = path.strip_prefix(root).map_err(|_| "relative path")?;
+            let name = relative.components().map(|part| part.as_os_str().to_string_lossy().to_string()).collect::<Vec<_>>().join("/");
+            if safe_relative(&name).is_none() { return Err(format!("unsafe file name: {name}")); }
+            out.push((name, path));
+        }
+    }
+    Ok(())
+}
+
 unsafe extern "C" fn plugin_free(value: *mut c_char) {
     if !value.is_null() { drop(CString::from_raw(value)); }
 }
@@ -242,5 +313,30 @@ mod tests {
         assert!(!output.join("dir/b.txt").exists());
         std::fs::remove_dir_all(output).ok();
         std::fs::remove_file(archive).ok();
+    }
+
+    #[test]
+    fn pack_round_trips_directory_and_single_file() {
+        let source = temp("pack-src");
+        std::fs::create_dir_all(source.join("sub")).unwrap();
+        std::fs::write(source.join("a.txt"), b"one").unwrap();
+        std::fs::write(source.join("sub/b.txt"), b"two").unwrap();
+        let output = temp("packed.uupk");
+        let request = CString::new(serde_json::json!({"source": source, "output": output}).to_string()).unwrap();
+        let response = unsafe { CStr::from_ptr(plugin_pack(request.as_ptr())) }.to_string_lossy().to_string();
+        let value: Value = serde_json::from_str(&response).unwrap();
+        assert_eq!(value["packed"], 2);
+        let entries = parse(output.to_str().unwrap()).unwrap();
+        assert_eq!(entries.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), vec!["a.txt", "sub/b.txt"]);
+        assert_eq!(entries[1].1, b"two");
+
+        let single = temp("packed-one.uupk");
+        let request = CString::new(serde_json::json!({"source": source.join("a.txt"), "output": single}).to_string()).unwrap();
+        let response = unsafe { CStr::from_ptr(plugin_pack(request.as_ptr())) }.to_string_lossy().to_string();
+        let value: Value = serde_json::from_str(&response).unwrap();
+        assert_eq!(value["packed"], 1);
+        std::fs::remove_dir_all(source).ok();
+        std::fs::remove_file(output).ok();
+        std::fs::remove_file(single).ok();
     }
 }

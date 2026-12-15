@@ -49,7 +49,7 @@ fun extractAccessors(fmt: String): ProgressAccessors = when (fmt) {
     "tar" -> ProgressAccessors({ TarCore.tarExtractProgressCount() }, { TarCore.tarExtractProgressTotal() }, { TarCore.tarExtractProgressFileCount() }, { TarCore.tarExtractProgressFileTotal() }, { TarCore.tarExtractProgressName() }, { TarCore.tarExtractCancel() })
     "rpgmv" -> ProgressAccessors({ RgssCore.rgssMvProgressCount() }, { RgssCore.rgssMvProgressTotal() }, { RgssCore.rgssMvProgressFileCount() }, { RgssCore.rgssMvProgressFileTotal() }, { RgssCore.rgssMvProgressName() }, { RgssCore.rgssMvCancel() })
     "rgss" -> ProgressAccessors({ RgssCore.rgssExtractProgressCount() }, { RgssCore.rgssExtractProgressTotal() }, { RgssCore.rgssExtractProgressFileCount() }, { RgssCore.rgssExtractProgressFileTotal() }, { RgssCore.rgssExtractProgressName() }, { RgssCore.rgssExtractCancel() })
-    else -> throw IllegalArgumentException("unsupported extract format: $fmt")
+    else -> if (fmt.startsWith("plugin:")) pluginProgressAccessors() else throw IllegalArgumentException("unsupported extract format: $fmt")
 }
 
 fun compressAccessors(fmt: String): ProgressAccessors = when (fmt) {
@@ -79,8 +79,11 @@ fun compressAccessors(fmt: String): ProgressAccessors = when (fmt) {
     // dies silently.
     "rgss", "rgssad", "rgss2a", "rgss3a", "rpgmvp", "rpgmvo", "rpgmvm" -> ProgressAccessors({ RgssCore.rgssCompressProgressCount() }, { RgssCore.rgssCompressProgressTotal() }, { RgssCore.rgssCompressProgressFileCount() }, { RgssCore.rgssCompressProgressFileTotal() }, { RgssCore.rgssCompressProgressName() }, { RgssCore.rgssCompressCancel() })
     "tar", "tgz", "tbz2", "txz", "tzst" -> ProgressAccessors({ TarCore.tarCompressProgressCount() }, { TarCore.tarCompressProgressTotal() }, { TarCore.tarCompressProgressFileCount() }, { TarCore.tarCompressProgressFileTotal() }, { TarCore.tarCompressProgressName() }, { TarCore.tarCompressCancel() })
-    else -> throw IllegalArgumentException("unsupported compress format: $fmt")
+    else -> if (fmt.startsWith("plugin:")) pluginProgressAccessors() else throw IllegalArgumentException("unsupported compress format: $fmt")
 }
+
+/** ABI v1 plugins have no native progress/cancel callbacks yet; show indeterminate progress. */
+private fun pluginProgressAccessors() = ProgressAccessors({ 0L }, { 0L }, { 0L }, { 0L }, { null }, {})
 
 /**
  * In-window floating layer hosting operation progress cards.

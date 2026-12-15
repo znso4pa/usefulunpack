@@ -28,9 +28,9 @@ internal fun MainActivity.compressMerged(items: List<File>) {
     try {
         // 合并只支持多条目归档格式，先选格式再命名；压缩选项（等级/分卷）内联
         showFormatPicker(this, getString(R.string.title_select_format),
-            groups = MERGE_COMPRESS_GROUPS, labels = COMPRESS_LABELS
+            groups = mergeCompressGroupsWithPlugins(), labels = compressLabelsWithPlugins()
         ) { fmt ->
-            val ext = COMPRESS_EXT[fmt] ?: fmt
+            val ext = compressExtension(fmt)
             val inp = com.usefulunpacker.UuTextField(this).apply {
                 setText("archive")
                 setSingleLine()
@@ -151,9 +151,9 @@ internal fun MainActivity.compressSeparate(items: List<File>) {
     val _intentScope = com.usefulunpacker.AppDiagnostics.enterIntent("batch_compress_separate")
     try {
         showFormatPicker(this, getString(R.string.title_select_format),
-            groups = COMPRESS_GROUPS, labels = COMPRESS_LABELS
+            groups = compressGroupsWithPlugins(), labels = compressLabelsWithPlugins()
         ) { fmt ->
-            val ext = COMPRESS_EXT[fmt] ?: fmt
+            val ext = compressExtension(fmt)
             if (fmt in SINGLE_FILE_COMPRESS && items.any { it.isDirectory }) {
                 toast(getString(R.string.msg_single_file_compress)); return@showFormatPicker
             }

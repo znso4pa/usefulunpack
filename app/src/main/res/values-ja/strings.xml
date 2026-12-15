@@ -299,6 +299,7 @@
     <string name="msg_disclaimer_agree">同意して続行</string>
     <string name="title_preview_archive">%1$s (%2$s)</string>
     <string name="format_group_other">その他の形式</string>
+    <string name="format_group_plugin">プラグイン</string>
     <string name="format_group_generic">汎用圧縮形式</string>
     <string name="format_group_single">単一ファイル圧縮</string>
     <string name="msg_single_file_compress">単一ファイル圧縮は単一ファイルのみ対応</string>

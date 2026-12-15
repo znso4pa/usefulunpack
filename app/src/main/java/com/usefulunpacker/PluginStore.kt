@@ -68,6 +68,8 @@ internal object PluginStore {
         require(library.endsWith(".so", ignoreCase = true))
         val file = File(dir, library)
         require(file.isFile && file.canonicalFile.toPath().startsWith(dir.canonicalFile.toPath()))
+        val expectedHash = installed.optString("sha256")
+        if (expectedHash.isNotEmpty()) require(sha256(file) == expectedHash) { "plugin library changed" }
         return LocalPlugin(
             id = id,
             name = installed.optString("name", id),
@@ -127,6 +129,7 @@ internal object PluginStore {
                 List(array.length()) { array.optString(it) }.filter(String::isNotBlank)
             }.orEmpty()
             require(extensions.isNotEmpty()) { "plugin declares no extensions" }
+            val libraryHash = sha256(source)
             val installed = JSONObject().put("plugin", JSONObject()
                 .put("id", id)
                 .put("name", probe.optString("name", id))
@@ -134,7 +137,8 @@ internal object PluginStore {
                 .put("extensions", JSONArray(extensions))
                 .put("capabilities", probe.optInt("capabilities", 0))
                 .put("abi", abi)
-                .put("library", relative))
+                .put("library", relative)
+                .put("sha256", libraryHash))
             File(stage, "installed.json").writeText(installed.toString())
             val root = directory(context).apply { mkdirs() }
             val target = File(root, id)
@@ -178,6 +182,19 @@ internal object PluginStore {
         } finally {
             if (temp.exists()) deleteOutputChecked(temp, recursive = true)
         }
+    }
+
+    private fun sha256(file: File): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(8192)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     private fun copyBounded(context: Context, uri: Uri, destination: File) {

@@ -36,7 +36,7 @@ internal fun MainActivity.showMergeTargetPicker(src: File, selectedPaths: List<S
         // Re-resolve here rather than trusting the list: the directory can have
         // changed between listing and tapping.
         val targetFmt = detectFormat(target) ?: detectFormatByMagic(target)
-        if (targetFmt == null || targetFmt !in MERGE_COMPRESS_GROUPS.flatMap { g -> g.second }) {
+        if (targetFmt == null || targetFmt !in mergeableFormats()) {
             toast(getString(R.string.merge_target_unsupported))
             return@showFormatPicker
         }
@@ -65,7 +65,7 @@ internal data class MergeTarget(val file: File, val window: TabState?)
 private fun MainActivity.mergeTargetGroups(
     ownerTab: TabState, src: File
 ): List<Pair<Int, List<MergeTarget>>> {
-    val mergeable = MERGE_COMPRESS_GROUPS.flatMap { it.second }.toSet()
+    val mergeable = mergeableFormats()
     fun fmtOf(f: File): String? = detectFormat(f) ?: detectFormatByMagic(f)
     val srcKey = archiveKey(src)
 

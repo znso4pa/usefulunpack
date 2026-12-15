@@ -13,7 +13,7 @@ private fun MainActivity.spx(id: Int) = resources.getDimension(id) / resources.d
 
 @Volatile internal var showBatchPreview_all: List<Pair<File, List<ArchiveEntry>>>? = null
 
-internal fun MainActivity.batchArchives(): List<File> = allSelectedFiles().values.flatten().filter { it.isFile && (it.extension.lowercase() in ARCHIVE_EXTS || isVolumeFile(it) != null) }
+internal fun MainActivity.batchArchives(): List<File> = allSelectedFiles().values.flatten().filter { it.isFile && (isArchiveFile(it) || isVolumeFile(it) != null) }
 
 internal fun MainActivity.resolveBatchPath(mergedPath: String): Pair<File, String>? {
         // mergedPath is like "📦 data.xp3/scenario/main.ks". Extract the archive name and original path.

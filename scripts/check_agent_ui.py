@@ -20,7 +20,9 @@ REQUIRED_STRINGS = (
     "agent_load_earlier", "agent_change_copy_path", "agent_change_copied",
     "translation_open_tab", "translation_tab", "translation_reader_edit",
     "translation_options", "translation_batch_title", "translation_memory_title",
-    "translation_project_title",
+    "translation_project_title", "engine_text_title", "engine_text_open_workbench",
+    "plugins_title", "plugins_install", "plugins_enabled", "plugins_remove",
+    "plugins_entry_dir", "format_group_plugin",
 )
 REQUIRED_FILES = (
     "AgentHost.kt", "AgentPanel.kt", "AgentSessionController.kt",

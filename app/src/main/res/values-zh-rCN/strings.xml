@@ -471,7 +471,8 @@
         <item>项目术语与人物卡\n翻译工作台更多菜单进入。只附带用户启用、且在选中原文精确命中的术语和确认人物事实；每批最多 1,536 UTF-8 字节，会增加输入 Token。提示不会自动改写文件。目录项目规则由用户手动保存与载入。</item>
         <item>确认译文记忆\n翻译工作台更多菜单进入。点击收录时只保存人工确认行；精确检索选中原文，预览后可逐行套用，也可为未处理行一次套用唯一译法。不同译法分别保留，过期行不覆盖；套用后待确认，可撤销。不请求模型。项目库独立于会话，需要时在面板清空。</item>
         <item>项目汉化交付检查\n文件夹长按 → 目录对比 → 项目汉化交付检查。仅对声明的文本后缀按精确相对路径只读配对，不解析引擎或评价翻译质量。缺失/额外、未知编码语法及超限均保留为未完成。可手动导出本地 JSON 快照，含计数和哈希、不含正文。UU/UUT 项目参数见 uu help；MCP：LOCALIZATION_CHECK 的 scope=project。</item>
-            <item>本地插件\n设置 → 本地插件可安装为 arm64/armv7 编译的 .zip。应用会先检查 ABI v1，再允许在选定归档上测试列表/解压。插件是拥有应用权限的原生代码，只安装你信任的插件；归档、Agent、MCP 与 UU/UUT 不会自动加载插件。</item>
+            <item>本地插件\n设置 → 本地插件可安装为 arm64/armv7 编译的 .zip。应用会先检查 ABI v1，再允许测试列表/解压/封包。启用的插件扩展名参与预览/解压/压缩/合并。插件是拥有应用权限的原生代码，只安装你信任的插件；Agent、MCP 与 UU/UUT 不会自动加载插件。</item>
+        <item>引擎文本提取\n长按游戏文件夹 → 提取可翻译文本。扫描 KAG/Tyrano 的 .ks/.scn、Ren\'Py 的 .rpy 与 RPG Maker MV/MZ 的 data JSON。文本行可在翻译工作台打开或另存为 原名.edited.扩展名 副本；结构化行可只读预览源文件。不请求模型；暂不支持原地回写。</item>
 </string-array>
 
 
@@ -1030,6 +1031,7 @@
     <string name="plugins_no_archive">该目录中没有与插件扩展名匹配的归档。</string>
     <string name="plugins_choose_archive">选择归档</string>
     <string name="plugins_entries">条目（%1$d）</string>
+    <string name="plugins_entry_dir">目录</string>
     <string name="plugins_entries_more">仅显示前 %1$d 个条目。</string>
     <string name="plugins_extract_output">选择输出目录</string>
     <string name="plugins_extract_done">已解压 %1$d 个条目。错误：%2$d。</string>

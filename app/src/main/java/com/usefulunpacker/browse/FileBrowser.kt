@@ -183,7 +183,7 @@ internal fun MainActivity.navTab(tab: TabState, dir: File) {
                 }
             }
             // Background password detection for archive files → 🔒 badge.
-            val archives = files.filter { it.isFile && (it.extension.lowercase() in ARCHIVE_EXTS || isVolumeFile(it) != null) }
+            val archives = files.filter { it.isFile && isArchiveFile(it) }
             if (archives.isNotEmpty()) {
                 val pw = archives.filter { isPasswordProtected(it) }.map { it.absolutePath }.toSet()
                 if (pw.isNotEmpty()) {
@@ -228,7 +228,7 @@ internal fun MainActivity.restoreSelectedFileUi(tab: TabState, f: File) {
     val ext = f.name.lowercase().substringAfterLast('.')
     val volumeFmt = isVolumeFile(f)
     val isApk = ext == "apk"
-    val isArchive = !isApk && (ext in ARCHIVE_EXTS || volumeFmt != null || detectFormatByMagic(f) != null)
+    val isArchive = !isApk && (isArchiveFile(f) || volumeFmt != null || detectFormatByMagic(f) != null)
     if (isArchive && !isCompress || isApk || ext == "cso" || ext == "ciso" || (!isArchive && isCompress)) {
         select(tab, f)
     } else {
@@ -243,7 +243,7 @@ internal fun MainActivity.extract(tab: TabState) {
         val ext = src.name.lowercase().substringAfterLast('.')
         // Accept magic-detected archives too — the manual format picker must
         // be reachable for extensionless / mislabeled files.
-        if (ext !in ARCHIVE_EXTS && isVolumeFile(src) == null && detectFormatByMagic(src) == null && src.isDirectory.not()) {
+        if (!isArchiveFile(src) && isVolumeFile(src) == null && detectFormatByMagic(src) == null && !src.isDirectory) {
             com.usefulunpacker.UuDialogBuilder(this)
                 .setTitle(getString(R.string.title_extract_failed))
                                 .setMessage(getString(R.string.err_not_archive))
@@ -266,7 +266,7 @@ internal fun MainActivity.select(tab: TabState, f: File) {
         // APK files are NEVER treated as archives — magic sniffing would read
         // them as ZIP (they are zip containers), which would make the app look
         // like an unpacker. APKs only ever go through the system installer.
-        if (!isApk && (ext in ARCHIVE_EXTS || volumeFmt != null || detectFormatByMagic(f) != null)) {
+        if (!isApk && (isArchiveFile(f) || volumeFmt != null || detectFormatByMagic(f) != null)) {
             if (prefs.getInt("work_mode", 0) == 1) {
                 toast(getString(R.string.msg_compress_mode_block))
                 return

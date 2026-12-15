@@ -535,11 +535,16 @@ fun compressDispatch(src: File, outFile: File, fmt: String, level: Int, password
                 val id = fmt.removePrefix("plugin:")
                 val plugin = PluginRegistry.plugin(id) ?: throw IllegalStateException("Plugin is disabled")
                 if (!plugin.canPack) throw IllegalStateException("Plugin does not support packing")
-                val response = org.json.JSONObject(PluginCore.pluginCall(PluginStore.libraryOf(plugin).absolutePath, "pack",
-                    org.json.JSONObject().put("source", src.path).put("output", outFile.path).toString()) ?: "{}")
+                val raw = PluginCore.pluginCall(PluginStore.verifiedLibrary(plugin).absolutePath, "pack",
+                    org.json.JSONObject().put("source", src.path).put("output", outFile.path).toString())
+                    ?: throw IllegalStateException("Plugin returned no response")
+                val response = org.json.JSONObject(raw)
                 val error = response.optString("error")
                 if (error.isNotEmpty()) throw IllegalStateException(error)
-                response.optInt("packed", 0) >= 0
+                if (!response.has("packed")) throw IllegalStateException("Plugin did not report packed entries")
+                val packed = response.optInt("packed", -1)
+                if (packed <= 0 || !outFile.isFile) throw IllegalStateException("Plugin did not produce an output archive")
+                true
             } else false
         }
         if (ok) trace.success() else {
@@ -552,6 +557,10 @@ fun compressDispatch(src: File, outFile: File, fmt: String, level: Int, password
     } catch (e: Exception) {
         PackErrors.last = e.message ?: e.javaClass.simpleName
         trace.fail(FailureCode.IO, PackErrors.last, e)
+        false
+    } catch (e: LinkageError) {
+        PackErrors.last = "Plugin host is unavailable"
+        trace.fail(FailureCode.UNSUPPORTED, PackErrors.last, e)
         false
     }
     }

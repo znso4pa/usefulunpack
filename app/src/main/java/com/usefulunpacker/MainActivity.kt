@@ -886,6 +886,7 @@ class MainActivity : AppCompatActivity() {
 
     internal var bgImageLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
     internal var pluginLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
+    internal var pendingWorkbenchRestore: String? = null
 
     /** Master wallpaper bitmap, decoded once at a resolution big enough for the
      *  long side of the screen. Kept so the wallpaper can be re-fit whenever the

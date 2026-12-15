@@ -29,7 +29,7 @@ fun showTextPreview(activity: AppCompatActivity, file: File, highlightLine: Int 
     thread {
         val prefs = (activity as? MainActivity)?.prefs
         val data = com.usefulunpacker.observedAttempt("PreviewDialogs") { readPrefix(file, 1 shl 20) }.getOrNull()
-        activity.runFeatureOnUiThread {
+        activity.runFeatureOnUiThread(onUnavailable = { com.usefulunpacker.observedAttempt("PreviewDialogs") { pd.dismiss() } }) {
             if (activity.isFinishing || activity.isDestroyed) return@runFeatureOnUiThread
             pd.dismiss()
             if (data == null) {

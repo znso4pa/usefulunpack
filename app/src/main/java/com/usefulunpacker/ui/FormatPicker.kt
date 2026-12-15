@@ -22,8 +22,8 @@ import androidx.appcompat.app.AppCompatActivity
 fun showFormatPicker(
     activity: AppCompatActivity,
     title: String,
-    groups: List<Pair<Int, List<String>>> = FORMAT_GROUPS,
-    labels: Map<String, String> = FORMAT_LABELS,
+    groups: List<Pair<Int, List<String>>> = formatGroupsWithPlugins(),
+    labels: Map<String, String> = formatLabelsWithPlugins(),
     columns: Int = 3,
     onPick: (String) -> Unit,
 ) {

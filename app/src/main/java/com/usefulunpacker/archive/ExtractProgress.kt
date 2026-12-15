@@ -352,7 +352,7 @@ class PollingProgressDialog(
         taskControl = control
         thread {
             try {
-                var last = 0L
+                var last = Long.MIN_VALUE
                 var lastQueueLabel: String? = null
                 while (!stopped) {
                     Thread.sleep(200)
@@ -390,14 +390,16 @@ class PollingProgressDialog(
                     val fc = accessors.getFileCount()
                     val ft = accessors.getFileTotal()
                     val name = accessors.getName() ?: ""
-                    if (cur < last) last = 0
-                    if (cur != last) {
-                        last = cur
+                    val indeterminate = tot <= 0
+                    if (!indeterminate && cur < last) last = 0
+                    val key = if (indeterminate) -2L else cur
+                    if (key != last) {
+                        last = key
                         postUi { c ->
                             c.overallBar.max = 100
-                            c.overallBar.isIndeterminate = tot <= 0
-                            c.overallBar.progress = if (tot > 0) (cur * 100 / tot).coerceAtMost(100).toInt() else 0
-                            c.overallText.text = if (tot > 0) "${fmt(cur)} / ${fmt(tot)}" else fmt(cur)
+                            c.overallBar.isIndeterminate = indeterminate
+                            c.overallBar.progress = if (!indeterminate) (cur * 100 / tot).coerceAtMost(100).toInt() else 0
+                            c.overallText.text = if (!indeterminate) "${fmt(cur)} / ${fmt(tot)}" else fmt(cur)
                             c.msg.text = if (name.isNotEmpty()) messageFn(name, cur, tot) else titleText
                             updateFileBar(c, fc, ft, name)
                         }

@@ -60,7 +60,7 @@ internal fun MainActivity.showHelpDialog() {
         // Older entries store the separator as the two characters `\n` in XML;
         // AAPT2 passes them through literally, so split them here too.
         val escaped = raw.indexOf("\\n")
-        if (escaped >= 0) return raw.substring(0, escaped) to raw.substring(escaped + 2)
+        if (escaped >= 0) return raw.substring(0, escaped) to raw.substring(escaped + 2).replace("\\n", "\n")
         // No newline (AAPT2 would have folded a literal one into a space):
         // fall back to splitting at the first " — "/" - " separator so a
         // title/body entry still renders with a distinct heading instead of

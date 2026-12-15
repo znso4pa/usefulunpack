@@ -33,6 +33,7 @@ internal object PluginStore {
     private const val MAX_MANIFEST = 64L * 1024
     private const val MAX_FILES = 64
     private val ID = Regex("[a-z0-9][a-z0-9._-]{0,63}")
+    private val mutationLock = Any()
 
     fun directory(context: Context) = File(context.noBackupFilesDir, "local-plugins")
     private fun enabledKey() = "local_plugins_enabled"
@@ -42,14 +43,10 @@ internal object PluginStore {
             .getStringSet(enabledKey(), emptySet())?.toSet().orEmpty()
 
     fun setEnabled(context: Context, id: String, enabled: Boolean) {
-        val prefs = context.getSharedPreferences("bm", Context.MODE_PRIVATE)
-        val next = prefs.getStringSet(enabledKey(), emptySet()).orEmpty().toMutableSet()
-        if (enabled) next += id else next -= id
-        prefs.edit().putStringSet(enabledKey(), next).apply()
+        setEnabledInternal(context, id, enabled)
         PluginRegistry.refresh(context)
     }
 
-    @Synchronized
     fun installed(context: Context): List<LocalPlugin> {
         val root = directory(context)
         if (!root.isDirectory) return emptyList()
@@ -68,8 +65,6 @@ internal object PluginStore {
         require(library.endsWith(".so", ignoreCase = true))
         val file = File(dir, library)
         require(file.isFile && file.canonicalFile.toPath().startsWith(dir.canonicalFile.toPath()))
-        val expectedHash = installed.optString("sha256")
-        if (expectedHash.isNotEmpty()) require(sha256(file) == expectedHash) { "plugin library changed" }
         return LocalPlugin(
             id = id,
             name = installed.optString("name", id),
@@ -86,17 +81,42 @@ internal object PluginStore {
 
     fun libraryOf(plugin: LocalPlugin): File = File(plugin.directory, plugin.library)
 
-    @Synchronized
+    /** Verifies the stored SHA-256 before a native call; metadata-only listing stays fast on the UI thread. */
+    fun verifiedLibrary(plugin: LocalPlugin): File {
+        val file = libraryOf(plugin)
+        require(file.isFile && file.canonicalFile.toPath().startsWith(plugin.directory.canonicalFile.toPath())) { "invalid plugin library" }
+        val record = JSONObject(File(plugin.directory, "installed.json").readText()).getJSONObject("plugin")
+        val expected = record.optString("sha256")
+        require(expected.matches(Regex("[0-9a-f]{64}"))) { "Plugin integrity metadata is missing" }
+        require(sha256(file) == expected) { "Plugin library changed" }
+        return file
+    }
+
+    private fun setEnabledInternal(context: Context, id: String, enabled: Boolean) {
+        val prefs = context.getSharedPreferences("bm", Context.MODE_PRIVATE)
+        val next = prefs.getStringSet(enabledKey(), emptySet()).orEmpty().toMutableSet()
+        if (enabled) next += id else next -= id
+        prefs.edit().putStringSet(enabledKey(), next).apply()
+    }
+
     fun remove(context: Context, plugin: LocalPlugin): Boolean {
-        try { PluginCore.pluginForget(libraryOf(plugin).absolutePath) } catch (_: LinkageError) { }
-        val removed = deleteOutputChecked(plugin.directory, recursive = true)
-        if (removed) setEnabled(context, plugin.id, false)
-        else PluginRegistry.refresh(context)
+        val removed = synchronized(mutationLock) {
+            try { PluginCore.pluginForget(libraryOf(plugin).absolutePath) } catch (_: LinkageError) { }
+            val ok = deleteOutputChecked(plugin.directory, recursive = true)
+            if (ok) setEnabledInternal(context, plugin.id, false)
+            ok
+        }
+        PluginRegistry.refresh(context)
         return removed
     }
 
-    @Synchronized
     fun install(context: Context, uri: Uri): LocalPlugin {
+        val result = synchronized(mutationLock) { installLocked(context, uri) }
+        PluginRegistry.refresh(context)
+        return result
+    }
+
+    private fun installLocked(context: Context, uri: Uri): LocalPlugin {
         val temp = File(context.noBackupFilesDir, "plugin-install-${System.nanoTime()}").apply { mkdirs() }
         val download = File(temp, "download").apply { mkdirs() }
         val stage = File(temp, "stage").apply { mkdirs() }
@@ -126,9 +146,12 @@ internal object PluginStore {
             require(probe.optInt("abi", 0) == 1) { "unsupported plugin ABI" }
             require(probe.optString("id") == id) { "plugin id does not match manifest" }
             val extensions = probe.optJSONArray("extensions")?.let { array ->
-                List(array.length()) { array.optString(it) }.filter(String::isNotBlank)
-            }.orEmpty()
-            require(extensions.isNotEmpty()) { "plugin declares no extensions" }
+                List(array.length()) { array.optString(it) }
+            }.orEmpty().map { it.trim().removePrefix(".").lowercase() }
+                .filter { Regex("[a-z0-9][a-z0-9._-]{0,15}").matches(it) }
+                .distinct()
+            require(extensions.isNotEmpty()) { "plugin declares no valid extensions" }
+            require(extensions.none { it in ARCHIVE_EXTS }) { "plugin extension conflicts with a built-in format" }
             val libraryHash = sha256(source)
             val installed = JSONObject().put("plugin", JSONObject()
                 .put("id", id)
@@ -177,7 +200,6 @@ internal object PluginStore {
                 throw e
             }
             if (backup.exists()) deleteOutputChecked(backup, recursive = true)
-            PluginRegistry.refresh(context)
             return result
         } finally {
             if (temp.exists()) deleteOutputChecked(temp, recursive = true)

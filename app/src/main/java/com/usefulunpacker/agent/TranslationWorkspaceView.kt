@@ -402,7 +402,7 @@ internal class TranslationWorkspaceView(
                     }
                     activity.runFeatureOnUiThread(onUnavailable = { trace.cancelled() }) {
                         if (activity.isFinishing || activity.isDestroyed) { trace.cancelled(); return@runFeatureOnUiThread }
-                        if ((closing && !isAttachedToWindow) || cancelled.get() || draft.revision != result.revision) { trace.cancelled(); return@runFeatureOnUiThread }
+                        if (closing || cancelled.get() || draft.revision != result.revision) { trace.cancelled(); return@runFeatureOnUiThread }
                         trace.note("profile=${result.profile} findings=${result.total} errors=${result.errors} skipped=${result.skipped}")
                         trace.success(); review.show(result)
                     }
@@ -411,13 +411,19 @@ internal class TranslationWorkspaceView(
                     trace.fail(FailureCode.INVALID_RESULT, "TRANSLATION_CHECK_FAILED", notifyUser = false)
                     activity.runFeatureOnUiThread {
                         if (activity.isFinishing || activity.isDestroyed) return@runFeatureOnUiThread
-                        if (isAttachedToWindow && !cancelled.get()) { review.failed(); failure(e) }
+                        if (!closing && isAttachedToWindow && !cancelled.get()) { review.failed(); failure(e) }
                     }
                 }
             }
         } finally { AppDiagnostics.leaveIntent(scope) }
     }
-    fun close() { closing = true }
+    fun close() {
+        closing = true
+        previewGeneration++
+        checkCancellation?.set(true)
+        checkCancellation = null
+        checkingRevision = null
+    }
 
     override fun onDetachedFromWindow() {
         removeCallbacks(scrollToTypedRange)
@@ -430,8 +436,8 @@ internal class TranslationWorkspaceView(
     fun refreshRange() {
         if (showingPreview) { refresh(); return }
         refresh(false)
-        val (start, size) = range()
-        adapter.notifyItemRangeChanged(start, size)
+        val range = validRange() ?: return
+        adapter.notifyItemRangeChanged(range.first, range.second)
     }
     private fun preview() {
         if (showingReview) returnToTable()
@@ -446,7 +452,7 @@ internal class TranslationWorkspaceView(
                 val text = if (selected == null) TranslationDraft(draft.snapshot()).preview() else ""
                 activity.runFeatureOnUiThread {
                     if (activity.isFinishing || activity.isDestroyed) return@runFeatureOnUiThread
-                    if (closing && !isAttachedToWindow) return@runFeatureOnUiThread
+                    if (closing) return@runFeatureOnUiThread
                     if (generation != previewGeneration || showingReview) return@runFeatureOnUiThread
                     if (draft.revision != revision) { failure(TranslationProblem("STALE_DRAFT")); return@runFeatureOnUiThread }
                     if (selected != null) {
@@ -468,7 +474,7 @@ internal class TranslationWorkspaceView(
             } catch (e: Exception) {
                 activity.runFeatureOnUiThread {
                     if (activity.isFinishing || activity.isDestroyed) return@runFeatureOnUiThread
-                    if (!isAttachedToWindow || generation != previewGeneration || showingReview) return@runFeatureOnUiThread
+                    if (closing || !isAttachedToWindow || generation != previewGeneration || showingReview) return@runFeatureOnUiThread
                     if (draft.revision != revision) { failure(TranslationProblem("STALE_DRAFT")); return@runFeatureOnUiThread }
                     (e as? TranslationProblem)?.issue?.let(::revealOutputIssue)
                     failure(e)
@@ -491,7 +497,7 @@ internal fun translationSourceEligible(file: java.io.File): Boolean {
         val storage = android.os.Environment.getExternalStorageDirectory().canonicalFile
         if (!source.toPath().startsWith(storage.toPath()) || source.parentFile == storage) return false
         if (java.nio.file.Files.isSymbolicLink(file.toPath()) || !source.isFile || !source.canRead()) return false
-        val parts = storage.toPath().relativize(source.toPath()).map { it.toString().lowercase() }
+        val parts = storage.toPath().relativize(source.toPath()).map { it.toString().lowercase(java.util.Locale.ROOT) }
         !(parts.size >= 2 && parts[0] == "android" && parts[1] in setOf("data", "obb"))
     } catch (_: Exception) { false }
 }

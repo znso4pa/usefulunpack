@@ -16,12 +16,15 @@ internal object PluginRegistry {
         byId = plugins.associateBy { it.id }
         byExtension = buildMap {
             for (plugin in plugins.filter { it.canList }) for (extension in plugin.extensions) {
-                put(extension.lowercase(), plugin.id)
+                val key = extension.lowercase()
+                if (key !in this) put(key, plugin.id)
             }
         }
     }
 
+    fun listablePlugins(): List<LocalPlugin> = enabledPlugins.filter { it.canList }
     fun packablePlugins(): List<LocalPlugin> = enabledPlugins.filter { it.canPack }
+    fun mergeablePlugins(): List<LocalPlugin> = enabledPlugins.filter { it.canList && it.canExtract && it.canPack }
     fun extensionFor(id: String): String? = byId[id]?.extensions?.firstOrNull()
     fun labelFor(id: String): String? = byId[id]?.let { plugin ->
         val extension = plugin.extensions.firstOrNull()

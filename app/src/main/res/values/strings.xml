@@ -481,7 +481,8 @@
         <item>Project terms and characters\nWorkbench menu → Project terms and characters. User-confirmed preferred terms and character facts attach only when enabled and exactly matched in selected source rows. At most 1,536 UTF-8 bytes per batch; tokens may increase. Hints do not rewrite files. Project rules are saved and loaded by your choice.</item>
         <item>Confirmed translation memory\nWorkbench menu → Confirmed translation memory. Explicitly collect human-confirmed rows, then preview exact matches for selected rows and apply individually or fill unprocessed rows with a unique match in one step. Variants stay separate; stale rows cannot be overwritten. Results remain unconfirmed and support undo. No model calls. Per-directory memory is independent of sessions; clear it in this panel.</item>
         <item>Project localization delivery check\nFolder comparison → Project localization check. Read-only exact relative-path pairing for declared text suffixes; no engine or quality verdict. Missing/extra files, unknown encoding/grammar and limits remain incomplete. Export a local JSON snapshot with counts and hashes, no body text. UU/UUT project options: see uu help. MCP: LOCALIZATION_CHECK with scope=project.</item>
-            <item>Local plugins\nSettings → Local plugins installs a .zip built for arm64/armv7. The app checks ABI v1 before keeping it and lets you test list/extract on a chosen archive. A plugin is native code with the app full access, so install only what you trust; archives, the Agent, MCP and UU/UUT never load plugins automatically.</item>
+            <item>Local plugins\nSettings → Local plugins installs a .zip built for arm64/armv7. The app checks ABI v1 before keeping it and lets you test list/extract/pack. Enabled plugin extensions join preview/extract/compress/merge. A plugin is native code with the app full access, so install only what you trust; the Agent, MCP and UU/UUT never load plugins automatically.</item>
+        <item>Engine text extraction\nLong-press a game folder → Extract translatable text. Scans KAG/Tyrano .ks/.scn, Ren\'Py .rpy and RPG Maker MV/MZ data JSON. Text rows open in the translation workbench or save as name.edited.ext copies; structured rows open a read-only source preview. No model request; no in-place write-back.</item>
 </string-array>
 
 
@@ -1033,6 +1034,7 @@
     <string name="plugins_no_archive">No archive matching the plugin extensions was found in that folder.</string>
     <string name="plugins_choose_archive">Choose archive</string>
     <string name="plugins_entries">Entries (%1$d)</string>
+    <string name="plugins_entry_dir">folder</string>
     <string name="plugins_entries_more">Showing the first %1$d entries.</string>
     <string name="plugins_extract_output">Choose output folder</string>
     <string name="plugins_extract_done">Extracted %1$d entries. Errors: %2$d.</string>

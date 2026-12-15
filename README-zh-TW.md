@@ -19,10 +19,10 @@
 | **檔案 Agent / 任務中心** | 從首頁或更多選單進入。四級權限、任務模式、本機對話、按需文件與變更回執。檔案工具在本機執行；模型對話及獲准工具結果傳送至使用者設定的 Base URL。[本機 MCP](docs/local-mcp.md) · [Token 驗收](docs/agent-token-matrix.md)。 |
 | **目錄比對 / UU 檢查** | 長按資料夾 → 與另一個目錄比對。唯讀比較實際位元組、篩選變化，在原視窗查看文字增刪。共用 `COMPARE_DIRECTORY`、`uu dircmp` / `uu check`，UUT 可直接呼叫。[規則與結束碼](docs/directory-comparison.md)。 |
 | **專案交付檢查** | 目錄對比進入，配對文字目錄，保留缺失/額外與未涵蓋範圍，手動匯出本機雜湊報告；重用 `uu check --project` / MCP 介面。[範圍](docs/agent-translation.md)。 |
-| **引擎文字擷取** | 長按遊戲資料夾 → **擷取可翻譯文字**。唯讀掃描 KAG/Tyrano 腳本、Ren'Py `.rpy` 與 RPG Maker MV/MZ 的 data JSON；結果顯示實際行號或事件/頁面/指令定位、說話者、搜尋與來源檔案預覽。不請求模型、不寫入檔案；暫不支援回寫。 |
+| **引擎文字擷取** | 長按遊戲資料夾 → **擷取可翻譯文字**。唯讀掃描 KAG/Tyrano 腳本、Ren'Py `.rpy` 與 RPG Maker MV/MZ 的 data JSON；結果顯示實際行號或事件/頁面/指令定位、說話者、搜尋與來源檔案預覽。文字行可在工作台開啟或另存 `原名.edited.副檔名` 副本（原檔案不變）；暫不支援原地回寫。 |
 | **漢化檢查** | 文字預覽 → 漢化檢查。完全本機唯讀，預設僅嚴格編碼；確認語法與逐行對應後可啟用 Python 格式欄位 / POSIX printf 參數檢查。明確顯示跳過範圍，Agent/MCP 共用分頁摘要。[規則與限制](docs/localization-check.md)。 |
 | **日誌與通用元件** | 設定 → 日誌與診斷 / 通用元件。依使用者操作分鏈，介面與本機日誌共用短 ID，取消與清理失敗可追溯；日誌由使用者主動分享。 |
-| **本機原生外掛** | 實驗性外掛入口：安裝為 arm64/armv7 編譯的 `.zip`，探測 ABI v1，再測試列表/解壓。外掛擁有應用程式權限，封存、Agent、MCP 與 UU/UUT 不會自動載入。[ABI](docs/local-plugins.md)。 |
+| **本機原生外掛** | 實驗性外掛入口：安裝為 arm64/armv7 編譯的 `.zip`，探測 ABI v1，再測試列表/解壓；啟用副檔名進入預覽/解壓/壓縮/合併。外掛擁有應用程式權限，Agent、MCP 與 UU/UUT 不會自動載入。[ABI](docs/local-plugins.md)。 |
 | ✂️ **XP3** | 解壓 + 封包吉里吉里 `.xp3`；**cxdec 內容過濾**（經典）可識別、可顯示（預覽標題 / 掃描 / `uu l`）並**可回寫** —— 重封 cxdec 遊戲的封包會保持原加密 |
 | 📦 **PFS** | 解壓 + 封包 Artemis `.pfs` / `.pf6` / `.pf8` |
 | 📜 **NSA/SAR** | 解壓 NScripter `.nsa` / `.sar` 封包（LZSS + SPB） |

@@ -363,15 +363,19 @@ fun extractByFormat(
             else -> if (format.startsWith("plugin:")) {
                 val id = format.removePrefix("plugin:")
                 val plugin = PluginRegistry.plugin(id) ?: throw IllegalStateException("Plugin is disabled")
+                if (!plugin.canExtract) throw IllegalStateException("Plugin does not support extraction")
                 val request = org.json.JSONObject().put("archive", src).put("output", out)
                 val entries = selected.lines().filter(String::isNotBlank)
                 if (entries.isNotEmpty()) request.put("entries", org.json.JSONArray(entries))
-                val response = org.json.JSONObject(PluginCore.pluginCall(PluginStore.libraryOf(plugin).absolutePath, "extract",
-                    request.toString()) ?: "{}")
+                val raw = PluginCore.pluginCall(PluginStore.verifiedLibrary(plugin).absolutePath, "extract",
+                    request.toString()) ?: throw IllegalStateException("Plugin returned no response")
+                val response = org.json.JSONObject(raw)
                 val error = response.optString("error")
                 if (error.isNotEmpty()) throw IllegalStateException(error)
-                val extracted = response.optInt("extracted", 0)
+                if (!response.has("extracted")) throw IllegalStateException("Plugin did not report extracted entries")
+                val extracted = response.optInt("extracted", -1)
                 val errors = response.optInt("errors", 0)
+                if (extracted < 0) throw IllegalStateException("Plugin returned invalid counts")
                 org.json.JSONObject().put("total", extracted + errors).put("success", extracted).put("error", errors).toString()
             } else null
         }
@@ -384,6 +388,9 @@ fun extractByFormat(
         trace.cancelled(); throw e
     } catch (e: Exception) {
         val failure = trace.fail(FailureCode.IO, e.message ?: e.javaClass.simpleName, e)
+        ExtractOutcome(ExtractCounts(0, 0, 1), failure.detail, failure)
+    } catch (e: LinkageError) {
+        val failure = trace.fail(FailureCode.UNSUPPORTED, "Plugin host is unavailable", e)
         ExtractOutcome(ExtractCounts(0, 0, 1), failure.detail, failure)
     }
     }

@@ -70,7 +70,7 @@ returns a heap JSON response:
 |---|---|---|
 | `list` | `{"archive":"/abs/path"}` | `{"entries":[{"n":"name","s":123,"d":false}]}` |
 | `extract` | `{"archive":"/abs/path","output":"/abs/dir","entries":["a"]}` | `{"extracted":1,"errors":0}` |
-| `pack` | reserved | reserved |
+| `pack` | `{"source":"/abs/dir-or-file","output":"/abs/out.uupk"}` | `{"packed":N}` or `{"error":"..."}` |
 
 `entries` in `extract` is optional (omit for all). Return `{"error":"..."}` for
 a controlled failure. Keep names relative and reject `..`, absolute paths and
@@ -83,7 +83,7 @@ caught inside the plugin: a panic crossing the C ABI can abort the process.
 ## Reference plugin
 
 `crates/plugin-sample` implements the synthetic `UUPK` container (magic +
-entry table + XOR 0x55) and exercises list/extract. It is built separately and
+entry table + XOR 0x55) and exercises list/extract/pack. It is built separately and
 is **not** part of the APK:
 
 ```bash

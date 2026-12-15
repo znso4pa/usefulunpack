@@ -466,7 +466,8 @@
         <item>專案術語與人物卡\n翻譯工作台更多選單進入。只附帶使用者啟用、且在選取原文精確命中的術語和確認人物事實；每批最多 1,536 UTF-8 位元組，會增加輸入 Token。提示不會自動改寫檔案。目錄專案規則由使用者手動儲存與載入。</item>
         <item>確認譯文記憶\n翻譯工作台更多選單進入。點擊收錄時只儲存人工確認行；精確搜尋選取原文，預覽後可逐行套用，也可為未處理行一次套用唯一譯法。不同譯法分別保留，過期行不覆寫；套用後待確認，可復原。不請求模型。專案庫獨立於會話，需要時在面板清空。</item>
         <item>專案漢化交付檢查\n資料夾長按 → 目錄對比 → 專案漢化交付檢查。僅對宣告的文字副檔名按精確相對路徑唯讀配對，不解析引擎或評價翻譯品質。缺失/額外、未知編碼語法及超限均保留為未完成。可手動匯出本機 JSON 快照，含計數和雜湊、不含正文。UU/UUT 專案參數見 uu help；MCP：LOCALIZATION_CHECK 的 scope=project。</item>
-            <item>本機外掛\n設定 → 本機外掛可安裝為 arm64/armv7 編譯的 .zip。應用程式會先檢查 ABI v1，再允許在選定封存上測試列表/解壓。外掛是擁有應用程式權限的原生程式碼，只安裝你信任的外掛；封存、Agent、MCP 與 UU/UUT 不會自動載入外掛。</item>
+            <item>本機外掛\n設定 → 本機外掛可安裝為 arm64/armv7 編譯的 .zip。應用程式會先檢查 ABI v1，再允許測試列表/解壓/封裝。啟用的外掛副檔名參與預覽/解壓/壓縮/合併。外掛是擁有應用程式權限的原生程式碼，只安裝你信任的外掛；Agent、MCP 與 UU/UUT 不會自動載入外掛。</item>
+        <item>引擎文字擷取\n長按遊戲資料夾 → 擷取可翻譯文字。掃描 KAG/Tyrano 的 .ks/.scn、Ren\'Py 的 .rpy 與 RPG Maker MV/MZ 的 data JSON。文字行可在翻譯工作台開啟或另存為 原名.edited.副檔名 副本；結構化行可唯讀預覽來源檔案。不請求模型；暫不支援原地回寫。</item>
 </string-array>
 
 
@@ -1025,6 +1026,7 @@
     <string name="plugins_no_archive">該目錄中沒有符合外掛副檔名的封存。</string>
     <string name="plugins_choose_archive">選擇封存</string>
     <string name="plugins_entries">項目（%1$d）</string>
+    <string name="plugins_entry_dir">目錄</string>
     <string name="plugins_entries_more">僅顯示前 %1$d 個項目。</string>
     <string name="plugins_extract_output">選擇輸出目錄</string>
     <string name="plugins_extract_done">已解壓 %1$d 個項目。錯誤：%2$d。</string>

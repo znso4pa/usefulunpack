@@ -164,4 +164,31 @@ class EngineTextExtractorTest {
         assertTrue(line.spanStart < 0)
         assertThrows(IllegalArgumentException::class.java) { EngineTextExtractor.replaceCopy(root, line, "X") }
     }
+
+    @Test fun replaceCopyPreservesUtf16BigEndianAndRejectsNonEditableStructures() {
+        val root = tmp.newFolder()
+        val source = File(root, "scenario/be.ks").apply {
+            parentFile.mkdirs()
+            writeBytes(byteArrayOf(0xFE.toByte(), 0xFF.toByte()) + "Hello\n".toByteArray(Charsets.UTF_16BE))
+        }
+        val line = extract(root).lines.first { it.text == "Hello" }
+        val output = EngineTextExtractor.replaceCopy(root, line, "Bonjour")
+        val bytes = output.readBytes()
+        assertArrayEquals(byteArrayOf(0xFE.toByte(), 0xFF.toByte()) + "Bonjour\n".toByteArray(Charsets.UTF_16BE), bytes)
+    }
+
+    @Test fun renpyAttributesWithAndBomJsonAreHandled() {
+        val root = tmp.newFolder()
+        File(root, "game").mkdirs()
+        File(root, "game/script.rpy").writeText("label start:\n    e happy \"Hello\" with dissolve\n    \"Narration\" with vpunch\n")
+        val rpy = extract(root)
+        assertEquals(listOf("Hello", "Narration"), rpy.lines.map { it.text })
+        assertEquals("e", rpy.lines[0].speaker)
+
+        val jsonRoot = tmp.newFolder()
+        File(jsonRoot, "data").mkdirs()
+        File(jsonRoot, "data/Map001.json").writeBytes(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) +
+            """{"events":{"1":{"pages":[{"list":[{"code":401,"parameters":["BOM text"]}]}]}}}""".toByteArray(Charsets.UTF_8))
+        assertEquals(listOf("BOM text"), extract(jsonRoot).lines.map { it.text })
+    }
 }

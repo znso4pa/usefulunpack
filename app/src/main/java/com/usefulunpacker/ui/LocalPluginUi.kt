@@ -168,7 +168,7 @@ private fun MainActivity.listPluginArchive(plugin: LocalPlugin, archive: File) {
         var failure: AppFailure? = null
         var hostMissing = false
         val result = try {
-            PluginCore.pluginCall(PluginStore.libraryOf(plugin).absolutePath, "list",
+            PluginCore.pluginCall(PluginStore.verifiedLibrary(plugin).absolutePath, "list",
                 JSONObject().put("archive", archive.absolutePath).toString())
         } catch (_: LinkageError) {
             hostMissing = true
@@ -206,7 +206,7 @@ private fun MainActivity.showPluginEntries(plugin: LocalPlugin, archive: File, e
             val entry = entries.optJSONObject(index) ?: continue
             append(visibleAgentText(entry.optString("n")))
             append("  ·  ").append(entry.optLong("s", 0)).append(" B")
-            if (entry.optBoolean("d")) append("  ·  dir")
+            if (entry.optBoolean("d")) append("  ·  ").append(getString(R.string.plugins_entry_dir))
             append('\n')
         }
         if (entries.length() > shown) append(getString(R.string.plugins_entries_more, shown))
@@ -231,6 +231,10 @@ private fun MainActivity.showPluginEntries(plugin: LocalPlugin, archive: File, e
 }
 
 private fun MainActivity.choosePluginOutput(plugin: LocalPlugin, archive: File) {
+    if (plugin.id !in PluginStore.enabledIds(this)) {
+        UuNotice.makeText(this, R.string.plugins_enable_first, android.widget.Toast.LENGTH_SHORT).show()
+        return
+    }
     val parent = archive.parentFile ?: Environment.getExternalStorageDirectory()
     val base = File(parent, "${archive.nameWithoutExtension}-extracted")
     var output = base
@@ -258,7 +262,7 @@ private fun MainActivity.runPluginExtract(plugin: LocalPlugin, archive: File, ou
         var failure: AppFailure? = null
         var hostMissing = false
         val result = try {
-            PluginCore.pluginCall(PluginStore.libraryOf(plugin).absolutePath, "extract",
+            PluginCore.pluginCall(PluginStore.verifiedLibrary(plugin).absolutePath, "extract",
                 JSONObject().put("archive", archive.absolutePath).put("output", output.absolutePath).toString())
         } catch (_: LinkageError) {
             hostMissing = true
@@ -275,12 +279,14 @@ private fun MainActivity.runPluginExtract(plugin: LocalPlugin, archive: File, ou
                 return@runFeatureOnUiThread
             }
             if (result == null) {
+                deleteOutputChecked(output, recursive = true)
                 UuNotice.failure(this, getString(R.string.plugins_extract_failed, failure?.logId.orEmpty()), android.widget.Toast.LENGTH_LONG).show()
                 return@runFeatureOnUiThread
             }
             val json = try { JSONObject(result) } catch (_: Exception) { null }
             val error = json?.optString("error").orEmpty()
             if (json == null || error.isNotEmpty()) {
+                deleteOutputChecked(output, recursive = true)
                 UuNotice.failure(this, getString(R.string.plugins_extract_failed, error.ifEmpty { result }), android.widget.Toast.LENGTH_LONG).show()
             } else {
                 UuNotice.makeText(this, getString(R.string.plugins_extract_done,

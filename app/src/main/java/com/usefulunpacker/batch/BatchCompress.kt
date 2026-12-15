@@ -11,7 +11,7 @@ import com.usefulunpacker.featureThread as thread
 internal fun MainActivity.startBatchCompress() {
         // 跨 tab：聚合所有 tab 的选中文件
         val sel = allSelectedFiles().values.flatten().toList(); if (sel.isEmpty()) return
-        val items = sel.filter { it.isDirectory || (it.isFile && it.extension.lowercase() !in ARCHIVE_EXTS) }
+        val items = sel.filter { it.isDirectory || (it.isFile && !isArchiveFile(it)) }
         if (items.isEmpty()) { toast(getString(R.string.no_compressible)); return }
         com.usefulunpacker.UuDialogBuilder(this)
             .setTitle(getString(R.string.title_compress_items, items.size))
@@ -45,8 +45,8 @@ internal fun MainActivity.compressMerged(items: List<File>) {
                         val password = if (pwEnabled) prefs.getString("compress_password", "") ?: "" else ""
                         // Sanitize the staging subdir name (reject ../ and path
                         // separators) so a weird name can't escape cacheDir.
-                        val safeName = name.replace(Regex("[/\\\\:*?\"<>|]"), "_")
-                        val tmpDir = File(cacheDir, "batch_compress/$safeName")
+                        val safeName = name.replace(Regex("[/\\\\:*?\"<>|]"), "_").trim().trim('.').ifEmpty { "archive" }
+                        val tmpDir = File(cacheDir, "batch_compress/${java.util.UUID.randomUUID()}")
                         // Lock first, then the progress dialog (see extractAll);
                         // busy just queues — position/ETA show in the dialog.
                         val opH = tryStartOperation(this, fmt)
@@ -69,7 +69,7 @@ internal fun MainActivity.compressMerged(items: List<File>) {
                                 // 产物名在【拿到槽位之后】解析：入队时解析的话，排队
                                 // 中的第二次封包会和第一次拿到同一个名字互相覆盖。
                                 val (outF, renamed) = resolveRgssOutName(
-                                    resolvePfsOutName(uniqueFile(currentDir, "$name.$ext"), artemisNaming),
+                                    resolvePfsOutName(uniqueFile(currentDir, "$safeName.$ext"), artemisNaming),
                                     gameNaming, ext
                                 )
                                 // Copy off the UI thread — large batches would
@@ -205,7 +205,7 @@ internal fun MainActivity.compressSeparate(items: List<File>) {
                             val ok2 = if (f.isDirectory || fmt !in setOf("zip", "7z", "tar", "tgz", "tbz2", "txz", "tzst")) {
                                 compressDispatch(f, outF, fmt, level, if (isMvPackKey(fmt)) mvKey else password, prefs, chosenSplit, xp3Enc)
                             } else {
-                                val tmpDir = File(cacheDir, "batch_compress/${f.nameWithoutExtension}")
+                                val tmpDir = File(cacheDir, "batch_compress/${java.util.UUID.randomUUID()}")
                                 // 先清掉上次崩溃/失败可能留下的残留，否则旧文件会被
                                 // 打进本次产物；异常路径也要保证清理（finally 语义）。
                                 com.usefulunpacker.deleteOutputChecked(tmpDir, recursive = true)

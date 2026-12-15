@@ -68,7 +68,7 @@ internal object EngineTextExtractor {
     )
     private val kagAttr = Regex("""([A-Za-z_][\w]*)\s*=\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)')""")
     private val kagTag = Regex("""\[([A-Za-z_][\w]*)([^\]]*)]""")
-    private val renpySay = Regex("""^\s*(?:([A-Za-z_][\w.]*)\s+)?("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')\s*(?:#.*)?$""")
+    private val renpySay = Regex("""^\s*(?:([A-Za-z_][\w.]*)(?:\s+[A-Za-z_][\w.]*)*\s+)?("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')(?:\s+with\s+[A-Za-z_][\w.]*)?\s*(?:#.*)?$""")
     private val renpyOld = Regex("""^\s*old\s+("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')\s*(?:#.*)?$""")
     private val renpyNew = Regex("""^\s*new\s+("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')\s*(?:#.*)?$""")
 
@@ -162,6 +162,10 @@ internal object EngineTextExtractor {
         }
         val bytes = source.readBytes()
         val encoding = line.encoding ?: textEncodingOf(bytes) ?: "UTF-8"
+        val encoder = LineEditEncoding.forSnapshot(encoding, bytes)
+        try { encoder.verifySource(bytes) } catch (_: java.nio.charset.CharacterCodingException) {
+            throw IllegalArgumentException("The source contains bytes that are not valid in its encoding")
+        }
         val text = decodeTextStrict(bytes, encoding)
         val start = physicalLineStart(text, line.line)
         val from = start + line.spanStart
@@ -170,13 +174,24 @@ internal object EngineTextExtractor {
             throw IllegalStateException("STALE_SOURCE")
         }
         val updated = text.substring(0, from) + newText + text.substring(to)
-        val encoded = encodeText(updated, encoding, hasBom(bytes))
+        val encoded = try { encoder.encode(updated) } catch (_: java.nio.charset.CharacterCodingException) {
+            throw IllegalArgumentException("The target encoding cannot represent this text")
+        }
         if (decodeTextStrict(encoded, encoding) != updated) {
             throw IllegalArgumentException("The target encoding cannot represent this text")
         }
-        val output = uniqueFile(source.parentFile!!, lineEditCopyName(source))
-        output.writeBytes(encoded)
-        return output
+        val parent = source.parentFile ?: throw IllegalArgumentException("Source has no parent directory")
+        val name = lineEditCopyName(source)
+        var attempts = 0
+        while (true) {
+            val output = uniqueFile(parent, name)
+            try {
+                writeOutputAtomically(output, replaceExisting = false) { staged -> staged.writeBytes(encoded); true }
+                return output
+            } catch (e: java.nio.file.FileAlreadyExistsException) {
+                if (++attempts > 20) throw e
+            }
+        }
     }
 
     private fun physicalLineStart(text: String, line: Int): Int {
@@ -298,8 +313,9 @@ internal object EngineTextExtractor {
             value.substring(1, value.length - 1) else value
 
     private fun extractRmmv(path: String, bytes: ByteArray, lines: MutableList<EngineTextLine>, note: (String) -> Unit, full: () -> Boolean) {
-        val root = try { JSONObject(String(bytes, Charsets.UTF_8)) } catch (_: Exception) {
-            try { JSONArray(String(bytes, Charsets.UTF_8)) } catch (_: Exception) { note("MALFORMED_JSON"); return }
+        val text = try { decodeTextStrict(bytes, "UTF-8") } catch (_: Exception) { note("MALFORMED_JSON"); return }
+        val root = try { JSONObject(text) } catch (_: Exception) {
+            try { JSONArray(text) } catch (_: Exception) { note("MALFORMED_JSON"); return }
         }
         val name = path.substringAfterLast('/').lowercase(Locale.ROOT)
         if (name == "system.json") {
@@ -352,11 +368,14 @@ internal object EngineTextExtractor {
             val locator = "$base / command ${index + 1}"
             when (code) {
                 101 -> speaker = (parameters.opt(4) as? String)?.trim()?.takeIf(String::isNotEmpty)
-                401, 405 -> (parameters.opt(0) as? String)?.let {
+                401 -> (parameters.opt(0) as? String)?.let {
                     add(lines, path, 0, locator, speaker, it, EngineTextKind.DIALOGUE, "UTF-8")
                 }
-                105 -> (parameters.opt(0) as? String)?.let {
-                    add(lines, path, 0, locator, speaker, it, EngineTextKind.DIALOGUE, "UTF-8")
+                405 -> {
+                    speaker = null
+                    (parameters.opt(0) as? String)?.let {
+                        add(lines, path, 0, locator, null, it, EngineTextKind.DIALOGUE, "UTF-8")
+                    }
                 }
                 102 -> (parameters.opt(0) as? JSONArray)?.let { choices ->
                     speaker = null

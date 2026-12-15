@@ -819,7 +819,8 @@ class InspectionSmokeInstrumentation : Instrumentation() {
             check(original.contentEquals(a.resolve("script.txt").readBytes()));checks++
             stage = "translation-workbench-tab"
             val act = checkNotNull(activity)
-            val external = checkNotNull(targetContext.getExternalFilesDir(null)).canonicalFile
+            val external = File(android.os.Environment.getExternalStorageDirectory(), "Download").takeIf { it.isDirectory && it.canWrite() }?.canonicalFile
+                ?: checkNotNull(targetContext.getExternalFilesDir(null)).canonicalFile
             val sampleDir = Files.createTempDirectory(external.toPath(), "uu-workbench-").toFile()
             val tabSource = sampleDir.resolve("passage.txt").apply { writeBytes(original) }
             var sourcePreview: AlertDialog? = null

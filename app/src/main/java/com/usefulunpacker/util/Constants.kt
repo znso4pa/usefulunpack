@@ -199,6 +199,16 @@ val FORMAT_GROUPS = listOf(
 )
 
 // 压缩模式格式选择器分组（zip/7z + tar 变体 = 归档打包；单流 = 单文件压缩）
+internal fun formatGroupsWithPlugins(): List<Pair<Int, List<String>>> {
+    val formats = PluginRegistry.listablePlugins().map { "plugin:${it.id}" }
+    return FORMAT_GROUPS + formats.takeIf { it.isNotEmpty() }?.let { listOf(R.string.format_group_plugin to it) }.orEmpty()
+}
+
+internal fun formatLabelsWithPlugins(): Map<String, String> = buildMap {
+    putAll(FORMAT_LABELS)
+    for (plugin in PluginRegistry.listablePlugins()) put("plugin:${plugin.id}", PluginRegistry.labelFor(plugin.id) ?: plugin.name)
+}
+
 val COMPRESS_GROUPS = listOf(
     Pair(R.string.format_group_generic, listOf("zip", "7z", "tar", "tgz", "tbz2", "txz", "tzst")),
     Pair(R.string.format_group_single, listOf("gz", "bz2", "xz", "zst", "lzma", "lz4", "br", "ksd")),
@@ -255,7 +265,7 @@ internal fun compressExtension(fmt: String): String =
     else COMPRESS_EXT[fmt] ?: fmt
 
 internal fun mergeableFormats(): Set<String> =
-    MERGE_COMPRESS_GROUPS.flatMap { it.second }.toSet() + pluginCompressFormats()
+    MERGE_COMPRESS_GROUPS.flatMap { it.second }.toSet() + PluginRegistry.mergeablePlugins().map { "plugin:${it.id}" }
 
 val COMPRESS_LABELS = mapOf(
     "xp3" to "XP3 (.xp3)", "pfs" to "PFS/PF8 (.pfs)", "pf6" to "PF6 (.pfs)", "nsa" to "NSA (.nsa/.sar)", "iso" to "ISO (.iso)", "ypf" to "YPF (.ypf)",

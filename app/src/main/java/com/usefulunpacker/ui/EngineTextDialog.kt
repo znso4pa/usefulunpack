@@ -31,6 +31,7 @@ internal fun MainActivity.showEngineTextExtraction(folder: File) {
     val empty = TextView(this).apply {
         UuMetrics.text(this)
         gravity = Gravity.CENTER
+        setText(R.string.engine_text_empty)
         visibility = View.GONE
     }
     val search = UuTextField(this).apply {
@@ -88,7 +89,9 @@ internal fun MainActivity.showEngineTextExtraction(folder: File) {
                     return@setOnClickListener
                 }
                 val button = editDialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                val cancel = editDialog.getButton(AlertDialog.BUTTON_NEGATIVE)
                 button.isEnabled = false
+                cancel.isEnabled = false
                 input.isEnabled = false
                 val scope = AppDiagnostics.enterIntent("engine_text_edit", newChain = true)
                 try {
@@ -107,8 +110,9 @@ internal fun MainActivity.showEngineTextExtraction(folder: File) {
                         if (output != null) {
                             if (editDialog.isShowing) editDialog.dismiss()
                             UuNotice.makeText(this, getString(R.string.engine_text_saved, visibleAgentText(output.name)), android.widget.Toast.LENGTH_LONG).show()
-                        } else {
+                        } else if (editDialog.isShowing) {
                             button.isEnabled = true
+                            cancel.isEnabled = true
                             input.isEnabled = true
                             input.error = getString(R.string.engine_text_edit_failed, reason ?: failure?.logId.orEmpty())
                         }
@@ -270,6 +274,8 @@ internal fun MainActivity.showEngineTextExtraction(folder: File) {
             runFeatureOnUiThread {
                 if (isFinishing || isDestroyed) return@runFeatureOnUiThread
                 summary.setText(getString(R.string.engine_text_failed, failure.logId))
+                empty.setText(R.string.engine_text_empty)
+                empty.visibility = View.VISIBLE
                 UuNotice.failure(this, getString(R.string.engine_text_failed, failure.logId), android.widget.Toast.LENGTH_LONG).show()
             }
             null

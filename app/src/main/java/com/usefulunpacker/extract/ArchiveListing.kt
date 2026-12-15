@@ -73,11 +73,17 @@ internal fun listEntriesJson(
         else -> if (format.startsWith("plugin:")) {
             val id = format.removePrefix("plugin:")
             val plugin = PluginRegistry.plugin(id) ?: throw IllegalStateException("Plugin is disabled")
-            val response = org.json.JSONObject(PluginCore.pluginCall(PluginStore.libraryOf(plugin).absolutePath, "list",
-                org.json.JSONObject().put("archive", src.absolutePath).toString()) ?: "{}")
+            val raw = PluginCore.pluginCall(PluginStore.verifiedLibrary(plugin).absolutePath, "list",
+                org.json.JSONObject().put("archive", src.absolutePath).toString())
+                ?: throw IllegalStateException("Plugin returned no response")
+            val response = org.json.JSONObject(raw)
             val error = response.optString("error")
             if (error.isNotEmpty()) { onError?.invoke(error); notApplicable = true; null }
-            else response.optJSONArray("entries")?.toString() ?: "[]"
+            else {
+                val entries = response.optJSONArray("entries")
+                    ?: throw IllegalStateException("Plugin listing has no entries field")
+                entries.toString()
+            }
         } else { notApplicable = true; null }
     }
     if (notApplicable) trace.skipped()
@@ -95,7 +101,8 @@ internal fun listEntriesJson(
     onError?.invoke((e.message ?: "").removePrefix("listEntries: "))
     null
 } catch (e: LinkageError) {
-    trace.fail(FailureCode.UNSUPPORTED, "Native archive library unavailable")
+    trace.fail(FailureCode.UNSUPPORTED, "Native archive library unavailable", e)
+    if (format.startsWith("plugin:")) onError?.invoke("Plugin host is unavailable")
     null
 }
     }

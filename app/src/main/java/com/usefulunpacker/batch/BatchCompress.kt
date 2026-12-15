@@ -104,7 +104,7 @@ internal fun MainActivity.compressMerged(items: List<File>) {
                                 com.usefulunpacker.deleteOutputChecked(tmpDir, recursive = true)
                                 // 失败/取消必须清掉半成品：产物名可能是 root.pfs，
                                 // 留个截断的 root.pfs 会被游戏当分层补丁挂载。
-                                if (!ok) com.usefulunpacker.deleteOutputChecked(outF)
+                                if (!ok) deleteSplitOutputs(outF)
                                 runFeatureOnUiThread {
                                     if (isFinishing || isDestroyed) return@runFeatureOnUiThread
                                     pd.dismiss()
@@ -218,7 +218,7 @@ internal fun MainActivity.compressSeparate(items: List<File>) {
                                 }
                                 result
                             }
-                            if (!ok2) { com.usefulunpacker.deleteOutputChecked(outF); ok = false; break }
+                            if (!ok2) { deleteSplitOutputs(outF); ok = false; break }
                             if (!cancelled) recordPackedTaskOutput(outF)
                         }
                         runFeatureOnUiThread {

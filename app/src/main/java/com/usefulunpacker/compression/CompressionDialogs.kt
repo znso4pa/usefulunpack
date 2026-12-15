@@ -483,6 +483,19 @@ object PackErrors {
         set(value) = errors.set(value)
 }
 
+/** Remove a failed/cancelled output including `.001/.002/...` byte-split volumes. */
+internal fun deleteSplitOutputs(base: File) {
+    base.parentFile?.listFiles()?.filter { f ->
+        f.name.startsWith(base.name + ".") &&
+            f.name.substringAfterLast('.').isNotEmpty() &&
+            f.name.substringAfterLast('.').all(Char::isDigit)
+    }?.forEach { com.usefulunpacker.deleteOutputChecked(it) }
+    for (i in 0..10) {
+        if (com.usefulunpacker.deleteOutputChecked(base)) break
+        Thread.sleep(200)
+    }
+}
+
 fun compressDispatch(src: File, outFile: File, fmt: String, level: Int, password: String, prefs: SharedPreferences, splitOverride: Long? = null, enc: String = ""): Boolean {
     PackErrors.last = ""
     val trace = AppDiagnostics.begin("pack:$fmt", listOf(password))

@@ -40,6 +40,7 @@ internal class McpListener(
             } else {
                 bind(InetSocketAddress(loopback, 0), 8)
             }
+            soTimeout = 250
         } catch (e: IOException) {
             close()
             throw e
@@ -53,12 +54,12 @@ internal class McpListener(
     private val sockets = mutableSetOf<Socket>()
     private val deadlines = ScheduledThreadPoolExecutor(1).apply { removeOnCancelPolicy = true }
     private val workers = ThreadPoolExecutor(3, 3, 0, TimeUnit.MILLISECONDS, ArrayBlockingQueue(4))
-
-    init { featureThread(trace = null) { accept() } }
+    private val acceptThread: Thread = featureThread(trace = null) { accept() }
 
     private fun accept() {
         while (!server.isClosed) {
             val client = try { server.accept() }
+            catch (_: SocketTimeoutException) { continue }
             catch (e: IOException) {
                 if (!server.isClosed) {
                     recordMcpFailure("listener", FailureCode.IO, "Local MCP listener stopped", e.javaClass.simpleName)
@@ -221,6 +222,9 @@ internal class McpListener(
                 }
             }
         } finally {
+            if (Thread.currentThread() !== acceptThread) {
+                try { acceptThread.join(500) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+            }
             tasks.close()
         }
     }

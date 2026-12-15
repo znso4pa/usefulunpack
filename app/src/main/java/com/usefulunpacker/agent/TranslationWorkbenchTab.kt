@@ -90,7 +90,7 @@ internal fun MainActivity.restoreWorkbenchTabs(savedInstanceState: android.os.Bu
             var session: AgentSession? = null
             var draft: TranslationDraft? = null
             var owner: Any? = null
-            for (attempt in 0 until 12) {
+            for (attempt in 0 until 50) {
                 if (isFinishing || isDestroyed) break
                 val candidate = Any()
                 if (!TranslationEditors.heldByOther(item.sessionId, candidate)) {
@@ -116,6 +116,14 @@ internal fun MainActivity.restoreWorkbenchTabs(savedInstanceState: android.os.Bu
         runFeatureOnUiThread {
             if (isFinishing || isDestroyed) return@runFeatureOnUiThread
             var activeTab: TabState? = null
+            val soleHome = tabs.size == 1 && tabs[0].let { tab ->
+                tab.homeVisible && tab.currentDir == android.os.Environment.getExternalStorageDirectory() &&
+                    tab.previewSrc == null && tab.wsDir == null && tab.translationWorkbench == null
+            }
+            if (loaded.isNotEmpty() && soleHome) {
+                tabs.removeAt(0)
+                activeTabIndex = 0
+            }
             for (entry in loaded) {
                 if (tabs.size >= MainActivity.MAX_TABS) {
                     toast(getString(R.string.msg_max_tabs))

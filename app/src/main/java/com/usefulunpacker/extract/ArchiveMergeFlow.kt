@@ -231,7 +231,7 @@ internal fun MainActivity.mergeIntoArchive(
                         }
                     }
                     // 失败/取消清半成品（产物名可能是 root.pfs）。
-                    if (cancelled.get() || !ok) deleteOutputChecked(outF)
+                    if (cancelled.get() || !ok) deleteSplitOutputs(outF)
                     if (cancelled.get()) trace.cancelled() else if (ok) {
                         recordPackedTaskOutput(outF)
                         trace.success()

@@ -121,7 +121,7 @@ internal object EngineTextExtractor {
                 if (bytes.isEmpty()) continue
                 files++
                 if (jsonCandidate) {
-                    extractRmmv(relative, bytes, lines, ::note) { full() }
+                    if (!extractRmmv(relative, bytes, lines, ::note) { full() }) skipped++
                 } else {
                     val encoding = textEncodingOf(bytes)
                     if (encoding == null) { skipped++; continue }
@@ -316,14 +316,14 @@ internal object EngineTextExtractor {
         if (value.length >= 2 && (value.first() == '"' || value.first() == '\'') && value.last() == value.first())
             value.substring(1, value.length - 1) else value
 
-    private fun extractRmmv(path: String, bytes: ByteArray, lines: MutableList<EngineTextLine>, note: (String) -> Unit, full: () -> Boolean) {
-        val text = try { decodeTextStrict(bytes, "UTF-8") } catch (_: Exception) { note("MALFORMED_JSON"); return }
+    private fun extractRmmv(path: String, bytes: ByteArray, lines: MutableList<EngineTextLine>, note: (String) -> Unit, full: () -> Boolean): Boolean {
+        val text = try { decodeTextStrict(bytes, "UTF-8") } catch (_: Exception) { note("MALFORMED_JSON"); return false }
         val root = try { JSONObject(text) } catch (_: Exception) {
-            try { JSONArray(text) } catch (_: Exception) { note("MALFORMED_JSON"); return }
+            try { JSONArray(text) } catch (_: Exception) { note("MALFORMED_JSON"); return false }
         }
         val name = path.substringAfterLast('/').lowercase(Locale.ROOT)
         if (name == "system.json") {
-            val terms = (root as? JSONObject)?.optJSONObject("terms") ?: return
+            val terms = (root as? JSONObject)?.optJSONObject("terms") ?: return true
             fun strings(value: Any?, locator: String) {
                 if (full()) return
                 when (value) {
@@ -333,10 +333,10 @@ internal object EngineTextExtractor {
                 }
             }
             for (key in listOf("messages", "commands", "params")) strings(terms.opt(key), "terms.$key")
-            return
+            return true
         }
         if (root is JSONObject) {
-            val events = root.optJSONObject("events") ?: return
+            val events = root.optJSONObject("events") ?: return true
             val ids = events.keys().asSequence().sortedWith(compareBy({ it.toIntOrNull() ?: Int.MAX_VALUE }, { it }))
             for (id in ids) {
                 val pages = events.optJSONObject(id)?.optJSONArray("pages") ?: continue
@@ -360,6 +360,7 @@ internal object EngineTextExtractor {
                 }
             }
         }
+        return true
     }
 
     private fun extractCommands(path: String, list: JSONArray, base: String, lines: MutableList<EngineTextLine>, full: () -> Boolean) {

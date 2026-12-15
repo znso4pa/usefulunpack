@@ -360,7 +360,20 @@ fun extractByFormat(
             "br" -> BrotliCore.brotliExtract("", src, out)
             "tar" -> if (selected.isEmpty()) TarCore.tarExtract("", src, out)
                      else TarCore.tarExtractSelected("", src, out, selected)
-            else -> null
+            else -> if (format.startsWith("plugin:")) {
+                val id = format.removePrefix("plugin:")
+                val plugin = PluginRegistry.plugin(id) ?: throw IllegalStateException("Plugin is disabled")
+                val request = org.json.JSONObject().put("archive", src).put("output", out)
+                val entries = selected.lines().filter(String::isNotBlank)
+                if (entries.isNotEmpty()) request.put("entries", org.json.JSONArray(entries))
+                val response = org.json.JSONObject(PluginCore.pluginCall(PluginStore.libraryOf(plugin).absolutePath, "extract",
+                    request.toString()) ?: "{}")
+                val error = response.optString("error")
+                if (error.isNotEmpty()) throw IllegalStateException(error)
+                val extracted = response.optInt("extracted", 0)
+                val errors = response.optInt("errors", 0)
+                org.json.JSONObject().put("total", extracted + errors).put("success", extracted).put("error", errors).toString()
+            } else null
         }
         val counts = ExtractCounts.fromJson(json)
         trace.note("total=${counts.total} success=${counts.success} errors=${counts.error}")

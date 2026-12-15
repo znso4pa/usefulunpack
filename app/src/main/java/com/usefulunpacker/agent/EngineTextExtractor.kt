@@ -25,6 +25,9 @@ internal data class EngineTextLine(
     val text: String,
     val kind: EngineTextKind,
     val encoding: String?,
+    /** Character offsets inside the physical line; -1 when a safe copy-edit is not available. */
+    val spanStart: Int = -1,
+    val spanEnd: Int = -1,
 )
 
 internal data class EngineTextReport(
@@ -143,6 +146,56 @@ internal object EngineTextExtractor {
         )
     }
 
+
+    /** Writes an edited text line to a new `name.edited.ext` copy; the source is never modified. */
+    fun replaceCopy(root: File, line: EngineTextLine, newText: String): File {
+        if (line.line <= 0 || line.spanStart < 0 || line.spanEnd <= line.spanStart) {
+            throw IllegalArgumentException("This line cannot be edited safely")
+        }
+        if (newText.contains('\n') || newText.contains('\r')) {
+            throw IllegalArgumentException("A single physical line is required")
+        }
+        val rootCanon = root.canonicalFile.toPath()
+        val source = File(root, line.path).canonicalFile
+        if (!source.toPath().startsWith(rootCanon) || !source.isFile || Files.isSymbolicLink(File(root, line.path).toPath())) {
+            throw IllegalArgumentException("Unsafe source path")
+        }
+        val bytes = source.readBytes()
+        val encoding = line.encoding ?: textEncodingOf(bytes) ?: "UTF-8"
+        val text = decodeTextStrict(bytes, encoding)
+        val start = physicalLineStart(text, line.line)
+        val from = start + line.spanStart
+        val to = start + line.spanEnd
+        if (from < start || to > text.length || text.substring(from, to) != line.text) {
+            throw IllegalStateException("STALE_SOURCE")
+        }
+        val updated = text.substring(0, from) + newText + text.substring(to)
+        val encoded = encodeText(updated, encoding, hasBom(bytes))
+        if (decodeTextStrict(encoded, encoding) != updated) {
+            throw IllegalArgumentException("The target encoding cannot represent this text")
+        }
+        val output = uniqueFile(source.parentFile!!, lineEditCopyName(source))
+        output.writeBytes(encoded)
+        return output
+    }
+
+    private fun physicalLineStart(text: String, line: Int): Int {
+        var pos = 0
+        var current = 1
+        while (pos < text.length && current < line) {
+            when (text[pos]) {
+                '\r' -> {
+                    if (pos + 1 < text.length && text[pos + 1] == '\n') pos++
+                    current++
+                }
+                '\n' -> current++
+            }
+            pos++
+        }
+        if (current != line) throw IllegalArgumentException("Line out of range")
+        return pos
+    }
+
     private fun detectedEngine(root: Path): String = try {
         val result = detectGameEngine(root)
         val matches = result.optJSONArray("matches")
@@ -164,10 +217,14 @@ internal object EngineTextExtractor {
         text: String,
         kind: EngineTextKind,
         encoding: String?,
+        spanStart: Int = -1,
+        spanEnd: Int = -1,
     ): Boolean {
         val clean = text.trim()
         if (clean.isEmpty() || clean.length > MAX_TEXT) return false
-        lines += EngineTextLine(path, line, locator, speaker?.trim()?.takeIf(String::isNotEmpty), clean, kind, encoding)
+        lines += EngineTextLine(path, line, locator, speaker?.trim()?.takeIf(String::isNotEmpty), clean, kind, encoding,
+            if (spanStart >= 0 && spanEnd > spanStart && text == clean) spanStart else -1,
+            if (spanStart >= 0 && spanEnd > spanStart && text == clean) spanEnd else -1)
         return lines.size >= MAX_LINES
     }
 
@@ -180,21 +237,29 @@ internal object EngineTextExtractor {
             val tags = kagTag.findAll(raw).toList()
             for (tag in tags) {
                 val name = tag.groupValues[1].lowercase(Locale.ROOT)
-                val attrs = kagAttr.findAll(tag.groupValues[2]).associate {
-                    it.groupValues[1].lowercase(Locale.ROOT) to (it.groupValues[2].ifEmpty { it.groupValues[3] })
-                }
-                val value = attrs["text"] ?: attrs["name"] ?: attrs["label"]
-                if (value != null) {
+                val bodyRange = tag.groups[2]
+                for (attr in kagAttr.findAll(tag.groupValues[2])) {
+                    val attrName = attr.groupValues[1].lowercase(Locale.ROOT)
+                    if (attrName !in setOf("text", "name", "label")) continue
+                    val group = attr.groups[2]?.takeIf { it.value.isNotEmpty() } ?: attr.groups[3] ?: continue
+                    val value = group.value
+                    val spanStart = if (bodyRange != null) bodyRange.range.first + group.range.first else -1
+                    val spanEnd = if (bodyRange != null) bodyRange.range.first + group.range.last + 1 else -1
                     when (name) {
-                        "name" -> { speaker = value.trim().takeIf(String::isNotEmpty); add(lines, path, index + 1, null, null, value, EngineTextKind.NAME, encoding) }
+                        "name" -> {
+                            speaker = value.trim().takeIf(String::isNotEmpty)
+                            add(lines, path, index + 1, null, null, value, EngineTextKind.NAME, encoding, spanStart, spanEnd)
+                        }
                         "text", "link", "button", "glink", "sel", "select" ->
-                            add(lines, path, index + 1, null, speaker, value, EngineTextKind.DIALOGUE, encoding)
+                            add(lines, path, index + 1, null, speaker, value, EngineTextKind.DIALOGUE, encoding, spanStart, spanEnd)
                     }
                 }
             }
             val stripped = kagTag.replace(raw, " ").trim()
             if (stripped.isNotEmpty() && stripped.any(Char::isLetterOrDigit)) {
-                add(lines, path, index + 1, null, speaker, stripped, EngineTextKind.DIALOGUE, encoding)
+                val start = if (tags.isEmpty()) raw.indexOf(trimmed) else -1
+                val end = if (start >= 0) start + trimmed.length else -1
+                add(lines, path, index + 1, null, speaker, stripped, EngineTextKind.DIALOGUE, encoding, start, end)
             }
         }
     }
@@ -206,12 +271,16 @@ internal object EngineTextExtractor {
             if (trimmed.isEmpty() || trimmed.startsWith("#")) continue
             val old = renpyOld.matchEntire(raw)
             if (old != null) {
-                add(lines, path, index + 1, "translate old", null, unquote(old.groupValues[1]), EngineTextKind.DIALOGUE, encoding)
+                val range = old.groups[1]!!.range
+                add(lines, path, index + 1, "translate old", null, unquote(old.groupValues[1]), EngineTextKind.DIALOGUE, encoding,
+                    range.first + 1, range.last)
                 continue
             }
             val new = renpyNew.matchEntire(raw)
             if (new != null) {
-                add(lines, path, index + 1, "translate new", null, unquote(new.groupValues[1]), EngineTextKind.EXISTING_TRANSLATION, encoding)
+                val range = new.groups[1]!!.range
+                add(lines, path, index + 1, "translate new", null, unquote(new.groupValues[1]), EngineTextKind.EXISTING_TRANSLATION, encoding,
+                    range.first + 1, range.last)
                 continue
             }
             val match = renpySay.matchEntire(raw) ?: continue
@@ -219,7 +288,8 @@ internal object EngineTextExtractor {
             if (who in renpySkipPrefixes) continue
             val value = unquote(match.groupValues[2])
             val speaker = match.groupValues[1].takeIf { it.isNotEmpty() && it.lowercase(Locale.ROOT) !in renpyNoSpeaker }
-            add(lines, path, index + 1, null, speaker, value, EngineTextKind.DIALOGUE, encoding)
+            val range = match.groups[2]!!.range
+            add(lines, path, index + 1, null, speaker, value, EngineTextKind.DIALOGUE, encoding, range.first + 1, range.last)
         }
     }
 

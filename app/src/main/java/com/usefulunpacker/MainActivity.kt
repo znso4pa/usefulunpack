@@ -291,6 +291,7 @@ class MainActivity : AppCompatActivity() {
         })
         // Initial tabs: restore the saved session if enabled, else one tab.
         restoreSession()
+        restoreWorkbenchTabs(savedInstanceState)
 
         findViewById<ImageButton>(R.id.btnDrawer).setOnClickListener { drawer.open() }
         // 工具栏 home 图标 = 回到本 tab 的主界面（hub）。「回到根目录」挪成了
@@ -380,6 +381,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val diagnosticsUi by lazy { DiagnosticsUi(this) }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        saveWorkbenchTabs(outState)
+    }
 
     override fun onPause() {
         diagnosticsUi.pause()

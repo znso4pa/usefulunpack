@@ -70,7 +70,15 @@ internal fun listEntriesJson(
         "br" -> if (nestedOnly) { notApplicable = true; null } else BrotliCore.brotliListEntries(src.absolutePath)
         "tar" -> if (nestedOnly) { notApplicable = true; null } else TarCore.tarListEntries(src.absolutePath)
         "ksd" -> if (nestedOnly) { notApplicable = true; null } else KsdCore.ksdListEntries(src.absolutePath)
-        else -> { notApplicable = true; null }
+        else -> if (format.startsWith("plugin:")) {
+            val id = format.removePrefix("plugin:")
+            val plugin = PluginRegistry.plugin(id) ?: throw IllegalStateException("Plugin is disabled")
+            val response = org.json.JSONObject(PluginCore.pluginCall(PluginStore.libraryOf(plugin).absolutePath, "list",
+                org.json.JSONObject().put("archive", src.absolutePath).toString()) ?: "{}")
+            val error = response.optString("error")
+            if (error.isNotEmpty()) { onError?.invoke(error); notApplicable = true; null }
+            else response.optJSONArray("entries")?.toString() ?: "[]"
+        } else { notApplicable = true; null }
     }
     if (notApplicable) trace.skipped()
     else if (json == null) trace.fail(FailureCode.INVALID_RESULT, "Listing returned no result")

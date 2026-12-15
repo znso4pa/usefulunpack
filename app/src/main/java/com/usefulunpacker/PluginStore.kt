@@ -46,6 +46,7 @@ internal object PluginStore {
         val next = prefs.getStringSet(enabledKey(), emptySet()).orEmpty().toMutableSet()
         if (enabled) next += id else next -= id
         prefs.edit().putStringSet(enabledKey(), next).apply()
+        PluginRegistry.refresh(context)
     }
 
     @Synchronized
@@ -88,6 +89,7 @@ internal object PluginStore {
         try { PluginCore.pluginForget(libraryOf(plugin).absolutePath) } catch (_: LinkageError) { }
         val removed = deleteOutputChecked(plugin.directory, recursive = true)
         if (removed) setEnabled(context, plugin.id, false)
+        else PluginRegistry.refresh(context)
         return removed
     }
 
@@ -171,6 +173,7 @@ internal object PluginStore {
                 throw e
             }
             if (backup.exists()) deleteOutputChecked(backup, recursive = true)
+            PluginRegistry.refresh(context)
             return result
         } finally {
             if (temp.exists()) deleteOutputChecked(temp, recursive = true)

@@ -1180,6 +1180,13 @@
     <string name="engine_text_line_label">%1$d 行目</string>
     <string name="engine_text_speaker">話者: %1$s</string>
     <string name="engine_text_preview_source">元ファイルをプレビュー</string>
+    <string name="engine_text_open_workbench">翻訳ワークベンチで開く</string>
+    <string name="engine_text_edit_copy_title">テキストコピーを編集</string>
+    <string name="engine_text_edit_hint">編集後の行</string>
+    <string name="engine_text_edit_notice">元ファイルの隣に 名前.edited.拡張子 として保存します。元ファイルは変更しません。</string>
+    <string name="engine_text_edit_single_line">読み取り専用抽出では一度に 1 つの物理行だけ編集できます。</string>
+    <string name="engine_text_edit_failed">編集コピーを保存できませんでした: %1$s</string>
+    <string name="engine_text_saved">編集コピーを保存しました: %1$s</string>
     <string name="engine_text_copy">テキストをコピー</string>
     <string name="engine_text_copied">テキストをコピーしました</string>
     <string name="engine_text_failed">エンジンテキスト抽出に失敗しました · %1$s</string>

@@ -12,6 +12,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         initTokens(this)
+        PluginRegistry.refresh(this)
         val prefs = getSharedPreferences("bm", MODE_PRIVATE)
         AppDiagnostics.store = DiagnosticStore(java.io.File(filesDir, "logs"), onNewFailure = { id, feature ->
             if (feature.startsWith("mcp_")) prefs.edit().putString(PREF_MCP_FAILURE, id).apply()

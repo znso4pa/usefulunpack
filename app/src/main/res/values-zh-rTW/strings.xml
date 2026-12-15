@@ -1180,6 +1180,13 @@
     <string name="engine_text_line_label">第 %1$d 行</string>
     <string name="engine_text_speaker">說話者：%1$s</string>
     <string name="engine_text_preview_source">預覽來源檔案</string>
+    <string name="engine_text_open_workbench">在翻譯工作台開啟</string>
+    <string name="engine_text_edit_copy_title">編輯文字副本</string>
+    <string name="engine_text_edit_hint">修改後的行</string>
+    <string name="engine_text_edit_notice">在來源檔案旁另存為 原名.edited.副檔名；原檔案保持不變。</string>
+    <string name="engine_text_edit_single_line">唯讀擷取一次只能修改一個實際行。</string>
+    <string name="engine_text_edit_failed">無法儲存修改副本：%1$s</string>
+    <string name="engine_text_saved">已儲存修改副本：%1$s</string>
     <string name="engine_text_copy">複製文字</string>
     <string name="engine_text_copied">已複製文字</string>
     <string name="engine_text_failed">引擎文字擷取失敗 · %1$s</string>

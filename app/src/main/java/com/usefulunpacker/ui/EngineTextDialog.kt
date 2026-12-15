@@ -70,7 +70,62 @@ internal fun MainActivity.showEngineTextExtraction(folder: File) {
         EngineTextKind.EXISTING_TRANSLATION -> R.string.engine_text_kind_translation
     })
 
+    fun editCopy(line: EngineTextLine) {
+        val input = agentField(R.string.engine_text_edit_hint, 2000, line.text)
+        val body = agentForm().apply { addView(input) }
+        val editDialog = UuDialogBuilder(this, keepChainOpen = false)
+            .setTitle(R.string.engine_text_edit_copy_title)
+            .setMessage(R.string.engine_text_edit_notice)
+            .setView(UuScrollView(this).apply { addView(body) })
+            .setNegativeButton(R.string.action_cancel, null)
+            .setPositiveButton(R.string.line_edit_save_copy, null)
+            .create()
+        editDialog.setOnShowListener {
+            editDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val text = input.text?.toString().orEmpty()
+                if (text.contains('\n') || text.contains('\r')) {
+                    input.error = getString(R.string.engine_text_edit_single_line)
+                    return@setOnClickListener
+                }
+                val button = editDialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                button.isEnabled = false
+                input.isEnabled = false
+                val scope = AppDiagnostics.enterIntent("engine_text_edit", newChain = true)
+                try {
+                featureThread {
+                    var output: File? = null
+                    var failure: AppFailure? = null
+                    var reason: String? = null
+                    try {
+                        output = EngineTextExtractor.replaceCopy(folder, line, text)
+                    } catch (e: Exception) {
+                        reason = e.message
+                        failure = AppDiagnostics.begin("engine_text_edit").fail(FailureCode.IO, "Engine text copy failed (${e.javaClass.simpleName})", notifyUser = false)
+                    }
+                    runFeatureOnUiThread {
+                        if (isFinishing || isDestroyed) return@runFeatureOnUiThread
+                        if (output != null) {
+                            if (editDialog.isShowing) editDialog.dismiss()
+                            UuNotice.makeText(this, getString(R.string.engine_text_saved, visibleAgentText(output.name)), android.widget.Toast.LENGTH_LONG).show()
+                        } else {
+                            button.isEnabled = true
+                            input.isEnabled = true
+                            input.error = getString(R.string.engine_text_edit_failed, reason ?: failure?.logId.orEmpty())
+                        }
+                    }
+                }
+                } finally {
+                    AppDiagnostics.leaveIntent(scope)
+                }
+            }
+        }
+        rootDialogToTab(editDialog, ownerTabId)
+        editDialog.keepTabsTappable()
+        editDialog.show()
+    }
+
     fun detail(line: EngineTextLine) {
+        val file = File(folder, line.path)
         val location = if (line.line > 0) getString(R.string.engine_text_line_label, line.line) else line.locator.orEmpty()
         val message = buildString {
             append(visibleAgentText(line.path))
@@ -79,25 +134,57 @@ internal fun MainActivity.showEngineTextExtraction(folder: File) {
             append('\n').append(kindLabel(line.kind))
             append("\n\n").append(visibleAgentText(line.text, keepNewlines = true))
         }
-        val detailDialog = UuDialogBuilder(this, keepChainOpen = false)
+        lateinit var detailDialog: AlertDialog
+        val content = TextView(this).apply {
+            UuMetrics.text(this)
+            setTextIsSelectable(true)
+            text = message
+            setPadding(UuMetrics.px(this@showEngineTextExtraction, R.dimen.space_lg), UuMetrics.px(this@showEngineTextExtraction, R.dimen.space_md),
+                UuMetrics.px(this@showEngineTextExtraction, R.dimen.space_lg), UuMetrics.px(this@showEngineTextExtraction, R.dimen.space_md))
+        }
+        val actions = UuActionBar(this).apply {
+            addView(UuButton(this@showEngineTextExtraction).apply {
+                actionStyle = ActionStyle.TEXT
+                setText(R.string.engine_text_preview_source)
+                setOnClickListener {
+                    if (!file.isFile) return@setOnClickListener
+                    detailDialog.dismiss()
+                    showTextPreview(this@showEngineTextExtraction, file, if (line.line > 0) line.line else 0,
+                        highlightQuery = if (line.line > 0) "" else line.text, showEdit = false)
+                }
+            })
+            if (line.line > 0 && translationSourceEligible(file)) addView(UuButton(this@showEngineTextExtraction).apply {
+                actionStyle = ActionStyle.TEXT
+                setText(R.string.engine_text_open_workbench)
+                setOnClickListener {
+                    detailDialog.dismiss()
+                    showTranslationAgent(file, line.encoding ?: "UTF-8", line.line)
+                }
+            })
+            if (line.spanStart >= 0) addView(UuButton(this@showEngineTextExtraction).apply {
+                actionStyle = ActionStyle.TEXT
+                setText(R.string.line_edit_save_copy)
+                setOnClickListener { editCopy(line) }
+            })
+            addView(UuButton(this@showEngineTextExtraction).apply {
+                actionStyle = ActionStyle.TEXT
+                setText(R.string.engine_text_copy)
+                setOnClickListener {
+                    copyToClipboard(this@showEngineTextExtraction, line.text)
+                    UuNotice.makeText(this@showEngineTextExtraction, R.string.engine_text_copied, android.widget.Toast.LENGTH_SHORT).show()
+                }
+            })
+        }
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(content, LinearLayout.LayoutParams(MATCH, WRAP))
+            addView(UuHorizontalScrollView(this@showEngineTextExtraction).apply { addView(actions) })
+        }
+        detailDialog = UuDialogBuilder(this, keepChainOpen = false)
             .setTitle(R.string.engine_text_detail_title)
-            .setMessage(message)
+            .setView(UuScrollView(this).apply { addView(body) })
             .setNegativeButton(R.string.action_close, null)
-            .setNeutralButton(R.string.engine_text_copy, null)
-            .apply {
-                if (line.line > 0) setPositiveButton(R.string.engine_text_preview_source, null)
-            }
             .create()
-        detailDialog.setButton(AlertDialog.BUTTON_NEUTRAL, getString(R.string.engine_text_copy)) { _, _ ->
-            copyToClipboard(this, line.text)
-            UuNotice.makeText(this, R.string.engine_text_copied, android.widget.Toast.LENGTH_SHORT).show()
-        }
-        if (line.line > 0) {
-            detailDialog.setButton(AlertDialog.BUTTON_POSITIVE, getString(R.string.engine_text_preview_source)) { _, _ ->
-                val file = File(folder, line.path)
-                if (file.isFile) showTextPreview(this, file, line.line, showEdit = false)
-            }
-        }
         rootDialogToTab(detailDialog, ownerTabId)
         detailDialog.keepTabsTappable()
         detailDialog.show()

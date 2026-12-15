@@ -135,4 +135,33 @@ class EngineTextExtractorTest {
         assertEquals(setOf("Direct", "Battle"), report.lines.map { it.text }.toSet())
         assertTrue(report.lines.any { it.locator?.contains("troop 1") == true })
     }
+
+    @Test fun replaceCopyWritesAnEditedCopyAndKeepsOriginal() {
+        val root = tmp.newFolder()
+        val source = File(root, "scenario/start.ks").apply {
+            parentFile.mkdirs(); writeText("[name text=\"Alice\"]\nHello\n[p]\n")
+        }
+        val original = source.readText()
+        val report = extract(root)
+        val hello = report.lines.first { it.text == "Hello" }
+        val output = EngineTextExtractor.replaceCopy(root, hello, "Bonjour")
+        assertEquals("${source.nameWithoutExtension}.edited.${source.extension}", output.name)
+        assertEquals("[name text=\"Alice\"]\nBonjour\n[p]\n", output.readText())
+        assertEquals(original, source.readText())
+        assertThrows(IllegalStateException::class.java) {
+            source.writeText("[name text=\"Alice\"]\nChanged\n[p]\n")
+            EngineTextExtractor.replaceCopy(root, hello, "Again")
+        }
+    }
+
+    @Test fun structuredLinesDoNotPretendToBeEditable() {
+        val root = tmp.newFolder()
+        File(root, "data").mkdirs()
+        File(root, "data/Map001.json").writeText(
+            """{"events":{"1":{"pages":[{"list":[{"code":401,"parameters":["Structured"]}]}]}}}""",
+        )
+        val line = extract(root).lines.single()
+        assertTrue(line.spanStart < 0)
+        assertThrows(IllegalArgumentException::class.java) { EngineTextExtractor.replaceCopy(root, line, "X") }
+    }
 }

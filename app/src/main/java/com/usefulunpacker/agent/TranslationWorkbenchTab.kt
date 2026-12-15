@@ -47,3 +47,51 @@ internal fun MainActivity.hasRoomForTranslationWorkbench(): Boolean {
     UuNotice.failure(this, getString(R.string.msg_max_tabs), android.widget.Toast.LENGTH_LONG).show()
     return false
 }
+
+/** Persist open workbench tabs across Activity recreation (e.g. font scale/locale). */
+internal fun MainActivity.saveWorkbenchTabs(outState: android.os.Bundle) {
+    val array = org.json.JSONArray()
+    for (tab in tabs) {
+        val workbench = tab.translationWorkbench ?: continue
+        val sessionId = workbench.sessionId() ?: continue
+        array.put(org.json.JSONObject()
+            .put("source", workbench.source.absolutePath)
+            .put("session", sessionId)
+            .put("active", tab === activeTab))
+    }
+    if (array.length() > 0) outState.putString("uu_workbench_tabs", array.toString())
+}
+
+/** Reattach workbenches saved in the Activity Bundle; existing workbench tabs are not duplicated. */
+internal fun MainActivity.restoreWorkbenchTabs(savedInstanceState: android.os.Bundle?) {
+    val raw = savedInstanceState?.getString("uu_workbench_tabs") ?: return
+    val array = com.usefulunpacker.observedAttempt("workbench_restore") { org.json.JSONArray(raw) }.getOrNull() ?: return
+    val store = AgentSessionStore(File(noBackupFilesDir, "agent-sessions"))
+    for (index in 0 until array.length()) {
+        val item = array.optJSONObject(index) ?: continue
+        val sessionId = item.optString("session")
+        val source = File(item.optString("source"))
+        val active = item.optBoolean("active")
+        if (!sessionId.matches(Regex("[a-f0-9]{32}")) || !source.isFile) continue
+        if (tabs.any { it.translationWorkbench?.sessionId?.invoke() == sessionId }) {
+            if (active) focusTranslationWorkbench(sessionId)
+            continue
+        }
+        featureThread {
+            val session = try { store.open(sessionId) } catch (_: Exception) { null } ?: return@featureThread
+            val draft = try { store.openTranslation(session) } catch (_: Exception) { null } ?: return@featureThread
+            runFeatureOnUiThread {
+                if (isFinishing || isDestroyed) return@runFeatureOnUiThread
+                if (!source.isFile || !tabs.any { it.translationWorkbench?.sessionId?.invoke() == sessionId } && tabs.size >= MainActivity.MAX_TABS) return@runFeatureOnUiThread
+                if (tabs.any { it.translationWorkbench?.sessionId?.invoke() == sessionId }) {
+                    if (active) focusTranslationWorkbench(sessionId)
+                    return@runFeatureOnUiThread
+                }
+                addTab(source.parentFile, selectNew = active) { tab ->
+                    showAgent(draft, tab.tabId, workbenchTab = tab, restoredSession = session)
+                }
+                if (active) viewPager.post { focusTranslationWorkbench(sessionId) }
+            }
+        }
+    }
+}

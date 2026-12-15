@@ -99,8 +99,10 @@ plugin source is for the ABI demonstration only; it is not a real game format.
 
 - Implemented: install/probe/list/extract test lab, ABI/version/arch checks,
   enable enforcement for test calls, enable/disable/remove, bounded zip/extract
-  with update rollback, per-plugin entry list, no automatic dispatch.
-- Not implemented yet: registering plugin extensions in the main format picker,
-  signature scan, merge/compress/repack, progress/cancel hooks, and per-plugin
-  trust signatures. Those need a separate dispatch design so a plugin can never
-  be invoked by an archive, the Agent, MCP or a UUT script implicitly.
+  with update rollback, per-plugin entry list, and main file preview/extraction
+  for enabled plugin extensions (`formatOfName` → `plugin:<id>` →
+  `listEntriesJson`/`extractByFormat`).
+- Not implemented yet: plugin formats in the manual format picker, signature
+  scan, merge/compress/repack (`pack` reserved), progress/cancel hooks, and
+  per-plugin trust signatures. The File Agent, local MCP and UU/UUT still do
+  not invoke plugins.

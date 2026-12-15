@@ -1188,6 +1188,13 @@
     <string name="engine_text_line_label">Line %1$d</string>
     <string name="engine_text_speaker">Speaker: %1$s</string>
     <string name="engine_text_preview_source">Preview source</string>
+    <string name="engine_text_open_workbench">Open in workbench</string>
+    <string name="engine_text_edit_copy_title">Edit text copy</string>
+    <string name="engine_text_edit_hint">Edited line</string>
+    <string name="engine_text_edit_notice">Save a new name.edited.ext copy next to the source. The original is unchanged.</string>
+    <string name="engine_text_edit_single_line">Read-only extraction can edit one physical line at a time.</string>
+    <string name="engine_text_edit_failed">Could not save the edited copy: %1$s</string>
+    <string name="engine_text_saved">Saved edited copy: %1$s</string>
     <string name="engine_text_copy">Copy text</string>
     <string name="engine_text_copied">Text copied</string>
     <string name="engine_text_failed">Engine text extraction failed · %1$s</string>

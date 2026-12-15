@@ -153,7 +153,7 @@ fun formatOfName(name: String): String? {
         "tar", "tgz", "tbz2", "txz", "tzst" -> "tar"
         "ksd" -> "ksd"
         "br" -> "br"
-        else -> null
+        else -> PluginRegistry.formatFor(n)
     }
 }
 

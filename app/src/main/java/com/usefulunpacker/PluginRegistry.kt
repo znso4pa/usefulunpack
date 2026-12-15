@@ -23,6 +23,7 @@ internal object PluginRegistry {
     }
 
     fun listablePlugins(): List<LocalPlugin> = enabledPlugins.filter { it.canList }
+    fun extractablePlugins(): List<LocalPlugin> = enabledPlugins.filter { it.canList && it.canExtract }
     fun packablePlugins(): List<LocalPlugin> = enabledPlugins.filter { it.canPack }
     fun mergeablePlugins(): List<LocalPlugin> = enabledPlugins.filter { it.canList && it.canExtract && it.canPack }
     fun extensionFor(id: String): String? = byId[id]?.extensions?.firstOrNull()

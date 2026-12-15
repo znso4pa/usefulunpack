@@ -947,6 +947,7 @@ internal fun MainActivity.showAgent(
                             refreshChangeReceipts()
                         } else {
                             panel.messages.removeView(turn.view)
+                            panel.refreshWelcome(session)
                         }
                         val follow = !panel.scroll.canScrollVertically(1)
                         val replyView = answer?.let(turn::setAnswer)

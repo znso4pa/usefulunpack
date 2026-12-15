@@ -106,7 +106,11 @@ plugin source is for the ABI demonstration only; it is not a real game format.
   merge format pickers (`plugin:<id>` → `compressDispatch`), and the reference
   sample implements `UUPK` packing. The merge pipeline extracts both sides and
   repacks through the same `pack` call.
-- Not implemented yet: plugin formats in the manual extraction format picker,
-  signature scan, progress/cancel hooks (ABI v1 has none; extraction/packing
-  show indeterminate progress), and per-plugin trust signatures. The File Agent,
-  local MCP and UU/UUT still do not invoke plugins.
+- Manual extraction picker also lists extractable enabled plugins; list-only
+  plugins appear as preview/source recognition only. Plugin `pack` does not
+  receive the app-wide level/password/split settings (ABI v1 has no fields for
+  them); use plugin-specific options when available.
+- Not implemented yet: signature scan, progress/cancel hooks (ABI v1 has none;
+  extraction/packing show indeterminate progress), and per-plugin trust
+  signatures. The File Agent, local MCP and UU/UUT explicitly reject plugin
+  formats.

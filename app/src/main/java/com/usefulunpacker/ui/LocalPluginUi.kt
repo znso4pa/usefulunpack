@@ -126,13 +126,32 @@ private fun MainActivity.showPluginDetail(plugin: LocalPlugin) {
                         .setMessage(R.string.plugins_remove_confirm)
                         .setNegativeButton(R.string.action_cancel, null)
                         .setPositiveButton(R.string.plugins_remove) { _, _ ->
-                            if (PluginStore.remove(this@showPluginDetail, plugin)) {
-                                UuNotice.makeText(this@showPluginDetail, getString(R.string.plugins_removed), android.widget.Toast.LENGTH_SHORT).show()
-                                detail.dismiss()
-                                showLocalPlugins()
-                            } else {
-                                val failure = AppDiagnostics.begin("plugin_remove").fail(FailureCode.IO, "Plugin removal failed", notifyUser = false)
-                                UuNotice.failure(this@showPluginDetail, getString(R.string.plugins_remove_failed, failure.logId), android.widget.Toast.LENGTH_LONG).show()
+                            val progress = UuProgressDialog(this@showPluginDetail).apply {
+                                setMessage(getString(R.string.plugins_removing))
+                                setCancelable(false)
+                                show()
+                            }
+                            progress.keepTabsTappable()
+                            featureThread {
+                                var failure: AppFailure? = null
+                                val removed = try {
+                                    PluginStore.remove(this@showPluginDetail, plugin)
+                                } catch (e: Exception) {
+                                    failure = AppDiagnostics.begin("plugin_remove").fail(FailureCode.IO, "Plugin removal failed (${e.javaClass.simpleName})", notifyUser = false)
+                                    false
+                                }
+                                runFeatureOnUiThread {
+                                    if (isFinishing || isDestroyed) return@runFeatureOnUiThread
+                                    progress.dismiss()
+                                    if (removed) {
+                                        UuNotice.makeText(this@showPluginDetail, getString(R.string.plugins_removed), android.widget.Toast.LENGTH_SHORT).show()
+                                        detail.dismiss()
+                                        showLocalPlugins()
+                                    } else {
+                                        val f = failure ?: AppDiagnostics.begin("plugin_remove").fail(FailureCode.IO, "Plugin removal failed", notifyUser = false)
+                                        UuNotice.failure(this@showPluginDetail, getString(R.string.plugins_remove_failed, f.logId), android.widget.Toast.LENGTH_LONG).show()
+                                    }
+                                }
                             }
                         }.show().keepTabsTappable()
                 }
@@ -194,7 +213,12 @@ private fun MainActivity.listPluginArchive(plugin: LocalPlugin, archive: File) {
                 UuNotice.failure(this, getString(R.string.plugins_list_failed, error.ifEmpty { result }), android.widget.Toast.LENGTH_LONG).show()
                 return@runFeatureOnUiThread
             }
-            showPluginEntries(plugin, archive, json.optJSONArray("entries") ?: JSONArray())
+            val entries = json.optJSONArray("entries")
+            if (entries == null) {
+                UuNotice.failure(this, getString(R.string.plugins_list_failed, "missing entries"), android.widget.Toast.LENGTH_LONG).show()
+                return@runFeatureOnUiThread
+            }
+            showPluginEntries(plugin, archive, entries)
         }
     }
 }
@@ -288,6 +312,9 @@ private fun MainActivity.runPluginExtract(plugin: LocalPlugin, archive: File, ou
             if (json == null || error.isNotEmpty()) {
                 deleteOutputChecked(output, recursive = true)
                 UuNotice.failure(this, getString(R.string.plugins_extract_failed, error.ifEmpty { result }), android.widget.Toast.LENGTH_LONG).show()
+            } else if (!json.has("extracted") || json.optInt("extracted", -1) < 0) {
+                deleteOutputChecked(output, recursive = true)
+                UuNotice.failure(this, getString(R.string.plugins_extract_failed, "missing extracted count"), android.widget.Toast.LENGTH_LONG).show()
             } else {
                 UuNotice.makeText(this, getString(R.string.plugins_extract_done,
                     json.optInt("extracted", 0), json.optInt("errors", 0)), android.widget.Toast.LENGTH_LONG).show()

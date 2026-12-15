@@ -148,7 +148,7 @@ internal object PluginStore {
             val extensions = probe.optJSONArray("extensions")?.let { array ->
                 List(array.length()) { array.optString(it) }
             }.orEmpty().map { it.trim().removePrefix(".").lowercase() }
-                .filter { Regex("[a-z0-9][a-z0-9._-]{0,15}").matches(it) }
+                .filter { Regex("[a-z0-9][a-z0-9_-]{0,15}").matches(it) }
                 .distinct()
             require(extensions.isNotEmpty()) { "plugin declares no valid extensions" }
             require(extensions.none { it in ARCHIVE_EXTS }) { "plugin extension conflicts with a built-in format" }
@@ -170,6 +170,7 @@ internal object PluginStore {
                 if (!backup.renameTo(target)) throw IOException("cannot restore the previous plugin")
             }
             if (target.exists()) {
+                try { PluginCore.pluginForget(target.absolutePath) } catch (_: LinkageError) { }
                 try {
                     val previous = JSONObject(File(target, "installed.json").readText()).getJSONObject("plugin").optString("library")
                     if (previous.isNotEmpty()) PluginCore.pluginForget(File(target, previous).absolutePath)

@@ -262,7 +262,7 @@ internal class TranslationWorkspaceView(
         summary.setTextColor(activity.getColor(if (invalid) R.color.state_warning else R.color.text_secondary))
         if (checkingRevision != null && checkingRevision != draft.revision) returnToTable()
         val checkpoint=draft.batch()
-        batchRow.isVisible=checkpoint!=null;summary.isVisible=checkpoint==null || invalid
+        batchRow.isVisible=checkpoint!=null && !invalid;summary.isVisible=checkpoint==null || invalid
         checkpoint?.let {
             val state=if(batchPhase()==null && it.status in setOf(TranslationBatchStatus.QUEUED,TranslationBatchStatus.RUNNING,TranslationBatchStatus.PAUSING))
                 activity.getString(R.string.translation_batch_reason_interrupted) else activity.getString(batchStatusLabel(

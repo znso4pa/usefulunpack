@@ -8,10 +8,13 @@ import android.widget.TextView
 /** A read-only physical-line preview. Only the selected rows are retained while it is open. */
 @android.annotation.SuppressLint("ViewConstructor") // Created by the workbench with its return-to-table action.
 internal class TranslationSectionReader(context: Context, edit: (Int) -> Unit) : LinearLayout(context) {
-    private val position = lineLabel(context, "", R.color.text_secondary)
+    private val position = lineLabel(context, "", R.color.text_secondary).apply {
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+    }
     private val progress = UuProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
         max = 1
         progress = 0
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     private val passage = TextView(context).apply {
         UuMetrics.text(this, title = true)

@@ -542,8 +542,11 @@ internal class LineEditAdapter(
             holder.reset?.isVisible = value != original
         }
         val highlighted = selected?.invoke(position) == true
+        holder.root.isSelected = highlighted
         holder.root.setBackgroundColor(if (highlighted) androidx.core.graphics.ColorUtils.blendARGB(
             activity.getColor(R.color.bg_surface_dark), activity.getColor(R.color.accent), 0.10f) else android.graphics.Color.TRANSPARENT)
+        holder.input.contentDescription = activity.getString(R.string.line_edit_row_input, position + 1) +
+            if (highlighted) " · " + activity.getString(R.string.translation_row_selected) else ""
         paint(current)
         holder.reset?.apply { isEnabled = editable(); setOnClickListener { if (editable()) onReset?.invoke(position) } }
         holder.menu?.apply {

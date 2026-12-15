@@ -57,6 +57,7 @@ internal fun UuCommands.cat(args: List<String>, ctx: Ctx): Result {
     try {
         val fmt = detectFormat(archive) ?: detectFormatByMagic(archive)
             ?: return Result(UuText.extractBadFormat(ctx.str, "-"), 1)
+        if (fmt.startsWith("plugin:")) return Result(ctx.text(R.string.cli_plugin_unsupported), 1)
         val rel = sanitizeEntryPath(pos[1])
             ?: return Result(UuText.notFound(ctx.str, pos[1]), 1)
         val tmpDir = ctx.cacheDir?.let { File(it, "uu_cat/${System.nanoTime()}") }
@@ -110,6 +111,7 @@ internal fun UuCommands.grep(args: List<String>, ctx: Ctx): Result {
     // 用户根本看不出说的是哪个文件）。
     try {
         val fmt = if (target.isFile) detectFormat(target) ?: detectFormatByMagic(target) else null
+        if (fmt != null && fmt.startsWith("plugin:")) return Result(ctx.text(R.string.cli_plugin_unsupported), 1)
         val explicitFile = fmt == null && target.isFile
         val root = if (fmt == null) {
             target

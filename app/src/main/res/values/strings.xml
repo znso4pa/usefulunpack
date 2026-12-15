@@ -659,6 +659,7 @@
     <string name="cli_extract_cancelled">Cancelled</string>
     <string name="cli_extract_pwd_cancelled">Password prompt cancelled</string>
     <string name="cli_extract_bad_format">Not an extractable archive: %1$s</string>
+    <string name="cli_plugin_unsupported">Local plugins are not available in the terminal, Agent, MCP or UU/UUT.</string>
     <string name="cli_pack_ambiguous_ext">Ambiguous extension %1$s — pick a key with -f (%2$s)</string>
     <string name="cli_pack_no_key_for_ext">No pack format matches extension %1$s</string>
     <string name="cli_pack_unknown_key">Unknown format key: %1$s (see uu fmt)</string>
@@ -1016,6 +1017,7 @@
     <string name="plugins_warning">Local plugins are native code built for this device. They run inside the app with full access to app data; install only plugins you trust. Archives, the Agent, MCP and UU/UUT never load them automatically.</string>
     <string name="plugins_install">Install plugin package (.zip)</string>
     <string name="plugins_installing">Installing plugin…</string>
+    <string name="plugins_removing">Removing plugin…</string>
     <string name="plugins_listing">Reading entries…</string>
     <string name="plugins_host_missing">The plugin host is not built into this APK. Run build.sh to include it.</string>
     <string name="plugins_extracting">Extracting…</string>
@@ -1300,6 +1302,7 @@
     <string name="translation_row_options">Row %1$d actions</string>
     <string name="translation_instructions">Translation instructions (in chat)</string>
     <string name="translation_line_number">%1$d</string>
+    <string name="translation_row_selected">in selected range</string>
     <string name="translation_batch_title">Continuous translation</string>
     <string name="translation_batch_start">Start</string>
     <string name="translation_batch_resume">Continue</string>

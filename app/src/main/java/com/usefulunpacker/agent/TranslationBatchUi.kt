@@ -59,7 +59,7 @@ internal fun MainActivity.showTranslationBatchPanel(draft: TranslationDraft, win
     body.addView(location)
     fun field(label: Int, input: android.view.View) = LinearLayout(this).apply {
         orientation=LinearLayout.VERTICAL
-        val p = UuMetrics.px(this@showTranslationBatchPanel, R.dimen.space_lg)
+        val p = UuMetrics.px(this@showTranslationBatchPanel, R.dimen.space_sm)
         setPadding(p, UuMetrics.px(this@showTranslationBatchPanel, R.dimen.space_xs), p, UuMetrics.px(this@showTranslationBatchPanel, R.dimen.space_xs))
         addView(lineLabel(this@showTranslationBatchPanel,getString(label),R.color.text_secondary));addView(input)
     }

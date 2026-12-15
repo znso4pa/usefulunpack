@@ -191,4 +191,16 @@ class EngineTextExtractorTest {
             """{"events":{"1":{"pages":[{"list":[{"code":401,"parameters":["BOM text"]}]}]}}}""".toByteArray(Charsets.UTF_8))
         assertEquals(listOf("BOM text"), extract(jsonRoot).lines.map { it.text })
     }
+
+    @Test fun kagInlineTagTextCanBeSavedAsEditedCopy() {
+        val root = tmp.newFolder()
+        val source = File(root, "scenario/inline.ks").apply {
+            parentFile.mkdirs(); writeText("Hello [r]\n[p]World\n")
+        }
+        val lines = extract(root).lines
+        assertEquals(listOf("Hello", "World"), lines.map { it.text })
+        val hello = lines.first { it.text == "Hello" }
+        val output = EngineTextExtractor.replaceCopy(root, hello, "Bonjour")
+        assertEquals("Bonjour [r]\n[p]World\n", output.readText())
+    }
 }

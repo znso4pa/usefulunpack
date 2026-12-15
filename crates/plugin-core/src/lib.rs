@@ -136,6 +136,10 @@ fn forget(path: &str) -> Result<(), String> {
     if !path.is_empty() && std::path::Path::new(path).is_absolute() {
         cache.remove(path);
     }
+    if std::path::Path::new(path).is_dir() {
+        let prefix = format!("{key}/");
+        cache.retain(|cached, _| !cached.starts_with(&prefix));
+    }
     Ok(())
 }
 

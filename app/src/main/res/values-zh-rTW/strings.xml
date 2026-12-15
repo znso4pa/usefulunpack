@@ -652,6 +652,7 @@
     <string name="cli_extract_cancelled">已取消</string>
     <string name="cli_extract_pwd_cancelled">已取消密碼輸入</string>
     <string name="cli_extract_bad_format">不是可解壓的封包：%1$s</string>
+    <string name="cli_plugin_unsupported">終端、Agent、MCP 與 UU/UUT 不能使用本機外掛。</string>
     <string name="cli_pack_ambiguous_ext">副檔名 %1$s 有歧義 — 請用 -f 指定（%2$s）</string>
     <string name="cli_pack_no_key_for_ext">沒有封包格式匹配副檔名 %1$s</string>
     <string name="cli_pack_unknown_key">未知格式 key：%1$s（見 uu fmt）</string>
@@ -1008,6 +1009,7 @@
     <string name="plugins_warning">本機外掛是為本機編譯的原生程式碼，會在應用程式程序內執行並可存取應用程式資料；只安裝你信任的外掛。封存、Agent、MCP 與 UU/UUT 不會自動載入外掛。</string>
     <string name="plugins_install">安裝外掛套件（.zip）</string>
     <string name="plugins_installing">正在安裝外掛…</string>
+    <string name="plugins_removing">正在移除外掛…</string>
     <string name="plugins_listing">正在讀取項目…</string>
     <string name="plugins_host_missing">此 APK 未內建外掛宿主。請執行 build.sh 重新建置。</string>
     <string name="plugins_extracting">正在解壓…</string>
@@ -1292,6 +1294,7 @@
     <string name="translation_row_options">第 %1$d 行操作</string>
     <string name="translation_instructions">翻譯要求（在對話中填寫）</string>
     <string name="translation_line_number">%1$d</string>
+    <string name="translation_row_selected">位於選取範圍</string>
     <string name="translation_batch_title">連續批次</string>
     <string name="translation_batch_start">開始任務</string>
     <string name="translation_batch_resume">繼續任務</string>

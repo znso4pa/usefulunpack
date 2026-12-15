@@ -436,6 +436,7 @@ internal class WorkspaceSkillRuntime(
         }
         val format = isVolumeFile(file) ?: detectFormat(file) ?: detectFormatByMagic(file)
             ?: throw mcpInputError("Unsupported archive format")
+        if (format.startsWith("plugin:")) throw mcpInputError("Local plugins are not available to the Agent, MCP or UU/UUT")
         val lister = archiveLister
         val (rawJson, xp3Enc) = if (lister != null) lister(format, file, password) else {
             val handle = tryStartOperation(format)

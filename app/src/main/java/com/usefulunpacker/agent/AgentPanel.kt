@@ -103,6 +103,7 @@ internal class AgentPanel(
         setTextColor(activity.getColor(R.color.accent))
         val h = UuMetrics.px(activity, R.dimen.space_lg)
         setPadding(h, activity.dp(12), h, activity.dp(4))
+        androidx.core.view.ViewCompat.setAccessibilityHeading(this, true)
     }
     val details = activity.agentSection(
         detailsHeader, sessionNameRow, workspaceRow, engineRow, modelRow, permissionRow, contextRow, documentsRow, tasksRow,
@@ -342,6 +343,10 @@ internal class AgentPanel(
         status.visibility = View.VISIBLE
     }
 
+    fun refreshWelcome(session: AgentSession) {
+        welcome.isVisible = session.turns.isEmpty() && !session.translation && messages.childCount == 0
+    }
+
     fun sessionTitle(item: AgentSession): String =
         item.title.ifBlank { activity.getString(R.string.agent_new_session) }
 
@@ -349,12 +354,13 @@ internal class AgentPanel(
         val workspaceName = session.workspace?.let { java.io.File(it).name.ifBlank { it } }
             ?: activity.getString(R.string.agent_welcome_unset)
         val modelName = session.model.ifBlank { activity.getString(R.string.agent_welcome_unset) }
-        sessionRow.valueText = listOf(workspaceName, modelName, activity.getString(session.taskMode.labelId)).joinToString(" · ")
+        val context = listOf(workspaceName, modelName, activity.getString(session.taskMode.labelId)).joinToString(" · ")
+        sessionRow.valueText = sessionTitle(session).let { title -> if (title.isEmpty()) context else "$title · $context" }
         sessionNameRow.valueText = sessionTitle(session)
         workspaceRow.valueText = session.workspace
         modelRow.valueText = listOf(session.model, session.baseUrl).filter(String::isNotEmpty).joinToString("\n")
         welcomeStatus.text = activity.getString(R.string.agent_welcome_status, workspaceName, modelName)
-        welcome.isVisible = session.turns.isEmpty()
+        refreshWelcome(session)
         permissionRow.valueText = labels[session.permission.ordinal]
         mode.setText(session.taskMode.labelId)
         mode.contentDescription = activity.getString(R.string.agent_mode_current, activity.getString(session.taskMode.labelId))

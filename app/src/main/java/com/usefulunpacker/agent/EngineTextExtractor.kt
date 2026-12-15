@@ -272,9 +272,13 @@ internal object EngineTextExtractor {
             }
             val stripped = kagTag.replace(raw, " ").trim()
             if (stripped.isNotEmpty() && stripped.any(Char::isLetterOrDigit)) {
-                val start = if (tags.isEmpty()) raw.indexOf(trimmed) else -1
-                val end = if (start >= 0) start + trimmed.length else -1
-                add(lines, path, index + 1, null, speaker, stripped, EngineTextKind.DIALOGUE, encoding, start, end)
+                var start = if (tags.isEmpty()) raw.indexOf(trimmed) else raw.indexOf(stripped)
+                while (start >= 0 && tags.any { tag -> start < tag.range.last + 1 && start + stripped.length > tag.range.first }) {
+                    start = raw.indexOf(stripped, start + 1)
+                }
+                val end = if (start >= 0 && raw.substring(start, start + stripped.length) == stripped) start + stripped.length else -1
+                add(lines, path, index + 1, null, speaker, stripped, EngineTextKind.DIALOGUE, encoding,
+                    if (end > start) start else -1, end)
             }
         }
     }

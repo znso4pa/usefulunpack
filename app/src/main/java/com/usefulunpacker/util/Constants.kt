@@ -200,13 +200,13 @@ val FORMAT_GROUPS = listOf(
 
 // 压缩模式格式选择器分组（zip/7z + tar 变体 = 归档打包；单流 = 单文件压缩）
 internal fun formatGroupsWithPlugins(): List<Pair<Int, List<String>>> {
-    val formats = PluginRegistry.listablePlugins().map { "plugin:${it.id}" }
+    val formats = PluginRegistry.extractablePlugins().map { "plugin:${it.id}" }
     return FORMAT_GROUPS + formats.takeIf { it.isNotEmpty() }?.let { listOf(R.string.format_group_plugin to it) }.orEmpty()
 }
 
 internal fun formatLabelsWithPlugins(): Map<String, String> = buildMap {
     putAll(FORMAT_LABELS)
-    for (plugin in PluginRegistry.listablePlugins()) put("plugin:${plugin.id}", PluginRegistry.labelFor(plugin.id) ?: plugin.name)
+    for (plugin in PluginRegistry.extractablePlugins()) put("plugin:${plugin.id}", PluginRegistry.labelFor(plugin.id) ?: plugin.name)
 }
 
 val COMPRESS_GROUPS = listOf(

@@ -652,6 +652,7 @@
     <string name="cli_extract_cancelled">キャンセルしました</string>
     <string name="cli_extract_pwd_cancelled">パスワード入力をキャンセルしました</string>
     <string name="cli_extract_bad_format">解凍可能なアーカイブではありません：%1$s</string>
+    <string name="cli_plugin_unsupported">ターミナル、Agent、MCP、UU/UUT ではローカルプラグインを利用できません。</string>
     <string name="cli_pack_ambiguous_ext">拡張子 %1$s は曖昧です — -f で指定してください（%2$s）</string>
     <string name="cli_pack_no_key_for_ext">拡張子 %1$s に一致する圧縮形式がありません</string>
     <string name="cli_pack_unknown_key">未知の形式キー：%1$s（uu fmt を参照）</string>
@@ -1008,6 +1009,7 @@
     <string name="plugins_warning">ローカルプラグインはこの端末向けにビルドされたネイティブコードです。アプリのプロセス内で動作し、アプリデータにアクセスできます。信頼できるプラグインだけをインストールしてください。アーカイブ、Agent、MCP、UU/UUT は自動的に読み込みません。</string>
     <string name="plugins_install">プラグインパッケージをインストール（.zip）</string>
     <string name="plugins_installing">プラグインをインストール中…</string>
+    <string name="plugins_removing">プラグインを削除中…</string>
     <string name="plugins_listing">項目を読み取り中…</string>
     <string name="plugins_host_missing">この APK にはプラグインホストが含まれていません。build.sh で再ビルドしてください。</string>
     <string name="plugins_extracting">展開中…</string>
@@ -1292,6 +1294,7 @@
     <string name="translation_row_options">%1$d 行目の操作</string>
     <string name="translation_instructions">翻訳の指示（会話で入力）</string>
     <string name="translation_line_number">%1$d</string>
+    <string name="translation_row_selected">選択範囲内</string>
     <string name="translation_batch_title">連続翻訳</string>
     <string name="translation_batch_start">開始</string>
     <string name="translation_batch_resume">続行</string>

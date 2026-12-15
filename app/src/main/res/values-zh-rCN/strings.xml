@@ -657,6 +657,7 @@
     <string name="cli_extract_cancelled">已取消</string>
     <string name="cli_extract_pwd_cancelled">已取消密码输入</string>
     <string name="cli_extract_bad_format">不是可解压的归档：%1$s</string>
+    <string name="cli_plugin_unsupported">终端、Agent、MCP 与 UU/UUT 不能使用本地插件。</string>
     <string name="cli_pack_ambiguous_ext">扩展名 %1$s 有歧义 — 请用 -f 指定（%2$s）</string>
     <string name="cli_pack_no_key_for_ext">没有封包格式匹配扩展名 %1$s</string>
     <string name="cli_pack_unknown_key">未知格式 key：%1$s（见 uu fmt）</string>
@@ -1013,6 +1014,7 @@
     <string name="plugins_warning">本地插件是为本机编译的原生代码，会在应用进程内运行并可访问应用数据；只安装你信任的插件。归档、Agent、MCP 与 UU/UUT 不会自动加载插件。</string>
     <string name="plugins_install">安装插件包（.zip）</string>
     <string name="plugins_installing">正在安装插件…</string>
+    <string name="plugins_removing">正在移除插件…</string>
     <string name="plugins_listing">正在读取条目…</string>
     <string name="plugins_host_missing">此 APK 未内置插件宿主。请运行 build.sh 重新构建。</string>
     <string name="plugins_extracting">正在解压…</string>
@@ -1297,6 +1299,7 @@
     <string name="translation_row_options">第 %1$d 行操作</string>
     <string name="translation_instructions">翻译要求（在对话中填写）</string>
     <string name="translation_line_number">%1$d</string>
+    <string name="translation_row_selected">位于选中范围</string>
     <string name="translation_batch_title">连续批次</string>
     <string name="translation_batch_start">开始任务</string>
     <string name="translation_batch_resume">继续任务</string>

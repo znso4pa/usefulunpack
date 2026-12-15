@@ -272,6 +272,7 @@ internal fun MainActivity.showAgent(
         panel.send.visibility = if (busy) View.GONE else View.VISIBLE
         panel.stop.visibility = if (cancellable) View.VISIBLE else View.GONE
         panel.stop.isEnabled = cancellable
+        if (!busy) panel.updateSendEnabled()
         if (session.translation) {
             panel.workspaceRow.isEnabled = false
             panel.engineRow.isEnabled = false

@@ -797,6 +797,10 @@
     <string name="home_last_dir">前回：%1$s</string>
     <string name="home_cmds_tag">uu · %1$d コマンド</string>
     <string name="agent_title">ファイル Agent</string>
+    <string name="agent_welcome_title">ワークスペース会話を開始</string>
+    <string name="agent_welcome_body">設定でワークスペースとモデルを選び、ファイル・アーカイブ・翻訳について質問します。メッセージを送るまで何も実行しません。</string>
+    <string name="agent_welcome_status">ワークスペース: %1$s · モデル: %2$s</string>
+    <string name="agent_welcome_unset">未設定</string>
     <string name="agent_load_earlier">以前の会話を読み込む（残り %1$d 件）</string>
     <string name="agent_workspace">作業フォルダ</string>
     <string name="agent_model_settings">モデル設定</string>

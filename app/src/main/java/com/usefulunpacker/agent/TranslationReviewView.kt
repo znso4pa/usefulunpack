@@ -68,7 +68,9 @@ internal class TranslationReviewView(private val activity: MainActivity,
             override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
                 if (position == 0) return (convertView as? TextView ?: lineLabel(activity, "", R.color.text_secondary)).apply {
                     text = summary
-                    val pad = UuMetrics.px(activity, R.dimen.space_md); setPadding(pad, pad, pad, pad)
+                    val pad = UuMetrics.px(activity, R.dimen.space_md)
+                    setPadding(pad, pad, pad, pad)
+                    setLineSpacing(0f, 1.25f)
                 }
                 val finding = rows[position - 1]
                 return (convertView as? UuActionRow ?: UuActionRow(activity)).apply {

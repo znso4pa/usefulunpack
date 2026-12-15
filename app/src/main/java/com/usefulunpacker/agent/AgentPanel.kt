@@ -11,6 +11,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnLayout
 import androidx.core.view.isVisible
+import androidx.core.widget.doAfterTextChanged
 
 /**
  * Builds the Agent surface and owns its display-only state.
@@ -83,20 +84,28 @@ internal class AgentPanel(
     val send = UuButton(activity).apply {
         actionStyle = ActionStyle.PRIMARY
         setText(R.string.agent_send)
+        isEnabled = false
     }
     val stop = UuButton(activity).apply {
         actionStyle = ActionStyle.TEXT
         setText(R.string.action_cancel)
         visibility = View.GONE
     }
-    val mode = UuButton(activity).apply { actionStyle = ActionStyle.TEXT }
+    val mode = UuButton(activity).apply { actionStyle = ActionStyle.SECONDARY }
     val modeBar = UuActionBar(activity).apply {
         addView(mode, LinearLayout.LayoutParams(0, WRAP, 1f))
         addView(referenceRow, LinearLayout.LayoutParams(0, WRAP, 1f))
     }
 
+    private val detailsHeader = TextView(activity).apply {
+        UuMetrics.text(this)
+        setText(R.string.agent_conversation_settings)
+        setTextColor(activity.getColor(R.color.accent))
+        val h = UuMetrics.px(activity, R.dimen.space_lg)
+        setPadding(h, activity.dp(12), h, activity.dp(4))
+    }
     val details = activity.agentSection(
-        sessionNameRow, workspaceRow, engineRow, modelRow, permissionRow, contextRow, documentsRow, tasksRow,
+        detailsHeader, sessionNameRow, workspaceRow, engineRow, modelRow, permissionRow, contextRow, documentsRow, tasksRow,
     ).apply { visibility = View.GONE }
 
     val settings = UuIconButton(activity).apply {
@@ -122,6 +131,29 @@ internal class AgentPanel(
         }, R.dimen.space_sm)
     }
 
+    val welcomeStatus = TextView(activity).apply {
+        UuMetrics.text(this)
+        setTextColor(activity.getColor(R.color.text_secondary))
+    }
+    val welcome = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        val p = UuMetrics.px(activity, R.dimen.space_lg)
+        setPadding(p, p, p, p)
+        background = roundedBg(UuMetrics.px(activity, R.dimen.corner_card),
+            activity.getColor(R.color.bg_surface), activity.dp(1), activity.getColor(R.color.hairline))
+        addView(TextView(activity).apply {
+            UuMetrics.text(this, title = true)
+            setText(R.string.agent_welcome_title)
+            setTextColor(activity.getColor(R.color.text_primary))
+        })
+        addSpaced(TextView(activity).apply {
+            UuMetrics.text(this)
+            setText(R.string.agent_welcome_body)
+            setTextColor(activity.getColor(R.color.text_secondary))
+        }, R.dimen.space_xs)
+        addSpaced(welcomeStatus, R.dimen.space_sm)
+    }
+
     val turnCards = mutableMapOf<Int, AgentTurnCard>()
     val earlier = UuButton(activity).apply {
         actionStyle = ActionStyle.TEXT
@@ -130,8 +162,14 @@ internal class AgentPanel(
     val messages = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
 
     init {
+        conversation.addSpaced(welcome, R.dimen.space_sm)
         conversation.addView(earlier)
         conversation.addView(messages)
+        prompt.doAfterTextChanged { updateSendEnabled() }
+    }
+
+    fun updateSendEnabled() {
+        send.isEnabled = !prompt.text.isNullOrBlank()
     }
 
     val conversationHeader = UuActionBar(activity).apply {
@@ -270,7 +308,10 @@ internal class AgentPanel(
     }
 
     fun addTurn(question: String): AgentTurnCard =
-        AgentTurnCard(activity, question, ::showFileChange).also { messages.addSpaced(it.view, R.dimen.space_sm) }
+        AgentTurnCard(activity, question, ::showFileChange).also {
+            welcome.isVisible = false
+            messages.addSpaced(it.view, R.dimen.space_sm)
+        }
 
     fun insertTurn(question: String, position: Int): AgentTurnCard =
         AgentTurnCard(activity, question, ::showFileChange).also { card ->
@@ -305,10 +346,15 @@ internal class AgentPanel(
         item.title.ifBlank { activity.getString(R.string.agent_new_session) }
 
     fun refreshRows(session: AgentSession) {
-        sessionRow.valueText = sessionTitle(session)
+        val workspaceName = session.workspace?.let { java.io.File(it).name.ifBlank { it } }
+            ?: activity.getString(R.string.agent_welcome_unset)
+        val modelName = session.model.ifBlank { activity.getString(R.string.agent_welcome_unset) }
+        sessionRow.valueText = listOf(workspaceName, modelName, activity.getString(session.taskMode.labelId)).joinToString(" · ")
         sessionNameRow.valueText = sessionTitle(session)
         workspaceRow.valueText = session.workspace
         modelRow.valueText = listOf(session.model, session.baseUrl).filter(String::isNotEmpty).joinToString("\n")
+        welcomeStatus.text = activity.getString(R.string.agent_welcome_status, workspaceName, modelName)
+        welcome.isVisible = session.turns.isEmpty()
         permissionRow.valueText = labels[session.permission.ordinal]
         mode.setText(session.taskMode.labelId)
         mode.contentDescription = activity.getString(R.string.agent_mode_current, activity.getString(session.taskMode.labelId))

@@ -804,6 +804,10 @@
     <string name="home_last_dir">Last: %1$s</string>
     <string name="home_cmds_tag">uu · %1$d commands</string>
     <string name="agent_title">File Agent</string>
+    <string name="agent_welcome_title">Start a workspace conversation</string>
+    <string name="agent_welcome_body">Choose a workspace and model in settings, then ask about files, archives, or localization. Nothing runs until you send a message.</string>
+    <string name="agent_welcome_status">Workspace: %1$s · Model: %2$s</string>
+    <string name="agent_welcome_unset">not set</string>
     <string name="agent_load_earlier">Load earlier messages (%1$d)</string>
     <string name="agent_workspace">Workspace</string>
     <string name="agent_model_settings">Model settings</string>

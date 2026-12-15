@@ -67,7 +67,11 @@ internal fun MainActivity.showTranslationRules(draft: TranslationDraft, editable
         current.characters.forEachIndexed {i,c->list.addView(UuActionRow(this).apply {bind(c.name,c.notes,navigation=true) {edit(i,true)}})}
         list.addView(UuActionRow(this).apply {bind(getString(R.string.translation_character_add),navigation=true) {edit(null,true)}})
     }
-    body.addView(lineLabel(this,getString(R.string.translation_project_notice),R.color.text_secondary))
+    fun padded(view: android.widget.TextView) = view.apply {
+        val p = UuMetrics.px(this@showTranslationRules, R.dimen.space_lg)
+        setPadding(p, UuMetrics.px(this@showTranslationRules, R.dimen.space_xs), p, UuMetrics.px(this@showTranslationRules, R.dimen.space_xs))
+    }
+    body.addView(padded(lineLabel(this,getString(R.string.translation_project_notice),R.color.text_secondary)))
     body.addView(UuToggleRow(this).apply {bind(getString(R.string.translation_project_enable),enabled)})
     body.addView(list)
     body.addView(UuActionRow(this).apply {bind(getString(R.string.translation_project_load),navigation=true) {
@@ -85,7 +89,7 @@ internal fun MainActivity.showTranslationRules(draft: TranslationDraft, editable
                 }}.show()
         }
     }})
-    body.addView(status)
+    body.addView(padded(status))
     val dialog=UuDialogBuilder(this,keepChainOpen=false).setTitle(R.string.translation_project_title)
         .setView(UuScrollView(this).apply {addView(body)}).setNegativeButton(R.string.action_cancel,null)
         .setPositiveButton(R.string.action_save,null).create()

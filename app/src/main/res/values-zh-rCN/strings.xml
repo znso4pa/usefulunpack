@@ -802,6 +802,10 @@
     <string name="home_last_dir">上次：%1$s</string>
     <string name="home_cmds_tag">uu · %1$d 条命令</string>
     <string name="agent_title">文件 Agent</string>
+    <string name="agent_welcome_title">开始工作区对话</string>
+    <string name="agent_welcome_body">在设置中选择工作区和模型，然后询问文件、归档或汉化相关问题。发送消息前不会执行任何操作。</string>
+    <string name="agent_welcome_status">工作区：%1$s · 模型：%2$s</string>
+    <string name="agent_welcome_unset">未设置</string>
     <string name="agent_load_earlier">加载更早的对话（还剩 %1$d 条）</string>
     <string name="agent_workspace">工作区</string>
     <string name="agent_model_settings">模型设置</string>

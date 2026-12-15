@@ -117,8 +117,12 @@ internal fun MainActivity.showTranslationMemory(
             }
         }
     }
-    body.addView(lineLabel(this,getString(R.string.translation_memory_notice),R.color.text_secondary))
-    body.addView(status);body.addView(UuHorizontalScrollView(this).apply { addView(controls) });body.addView(error);body.addView(results)
+    fun padded(view: android.widget.TextView) = view.apply {
+        val p = UuMetrics.px(this@showTranslationMemory, R.dimen.space_lg)
+        setPadding(p, UuMetrics.px(this@showTranslationMemory, R.dimen.space_xs), p, UuMetrics.px(this@showTranslationMemory, R.dimen.space_xs))
+    }
+    body.addView(padded(lineLabel(this,getString(R.string.translation_memory_notice),R.color.text_secondary)))
+    body.addView(padded(status));body.addView(UuHorizontalScrollView(this).apply { addView(controls) });body.addView(padded(error));body.addView(results)
     val dialog=UuDialogBuilder(this,keepChainOpen=false).setTitle(R.string.translation_memory_title)
         .setView(UuScrollView(this).apply {addView(body)}).setNegativeButton(R.string.action_close,null).create()
     dialog.setOnDismissListener {closed=true}

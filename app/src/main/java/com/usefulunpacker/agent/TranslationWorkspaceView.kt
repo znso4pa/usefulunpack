@@ -40,7 +40,7 @@ internal class TranslationWorkspaceView(
     private var checkCancellation: java.util.concurrent.atomic.AtomicBoolean? = null
     private data class CachedRow(val version: Long, val findings: List<TranslationFindingCode>)
     private val rowChecks = mutableMapOf<Int, CachedRow>()
-    private val summary = lineLabel(activity, "", R.color.text_secondary).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+    private val summary = lineLabel(activity, "", R.color.text_secondary).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
     private val agreed = UuSwitch(activity)
     private val acknowledgement = UuToggleRow(activity).apply { bind(activity.getString(R.string.translation_ack), agreed) }
     private val first = UuTextField(activity).apply { inputType = InputType.TYPE_CLASS_NUMBER; setText("1"); setHint(R.string.translation_start); contentDescription = activity.getString(R.string.translation_start) }
@@ -110,7 +110,10 @@ internal class TranslationWorkspaceView(
         addView(save); addView(more)
     }
     private val columns = lineColumns(activity, lineLabel(activity, activity.getString(R.string.translation_original), R.color.text_secondary),
-        lineLabel(activity, activity.getString(R.string.translation_target), R.color.accent))
+        lineLabel(activity, activity.getString(R.string.translation_target), R.color.accent)).apply {
+        val p = UuMetrics.px(activity, R.dimen.space_xs)
+        setPadding(0, p, 0, p)
+    }
     private val adapter = LineEditAdapter(activity, draft.document, emptyMap(), { null }, { row, _, text ->
         safely { draft.edit(row, text); onChanged(); refresh(false) }
     }, draft::value, null, ::inSection, ::rowStatus, { row, anchor -> showRowActions(row, anchor) },

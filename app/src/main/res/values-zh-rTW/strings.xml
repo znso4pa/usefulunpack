@@ -797,6 +797,10 @@
     <string name="home_last_dir">上次：%1$s</string>
     <string name="home_cmds_tag">uu · %1$d 條命令</string>
     <string name="agent_title">檔案 Agent</string>
+    <string name="agent_welcome_title">開始工作區對話</string>
+    <string name="agent_welcome_body">在設定中選擇工作區與模型，然後詢問檔案、封存或漢化相關問題。傳送訊息前不會執行任何操作。</string>
+    <string name="agent_welcome_status">工作區：%1$s · 模型：%2$s</string>
+    <string name="agent_welcome_unset">未設定</string>
     <string name="agent_load_earlier">載入更早的對話（還剩 %1$d 條）</string>
     <string name="agent_workspace">工作區</string>
     <string name="agent_model_settings">模型設定</string>

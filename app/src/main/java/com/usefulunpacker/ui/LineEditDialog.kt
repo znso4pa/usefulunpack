@@ -487,7 +487,9 @@ internal class LineEditAdapter(
             setHorizontallyScrolling(false)
             setHint(R.string.line_edit_blank)
         }
-        val mark = lineLabel(activity, "", R.color.state_success)
+        val mark = lineLabel(activity, "", R.color.state_success).apply {
+            setPadding(0, UuMetrics.px(activity, R.dimen.space_xs), 0, 0)
+        }
         if (rowActions != null) {
             mark.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, activity.resources.getDimension(R.dimen.text_sm))
             number.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, activity.resources.getDimension(R.dimen.text_sm))
@@ -539,6 +541,9 @@ internal class LineEditAdapter(
                 if (value.isEmpty()) R.string.line_edit_cleared else R.string.line_edit_changed)
             holder.reset?.isVisible = value != original
         }
+        val highlighted = selected?.invoke(position) == true
+        holder.root.setBackgroundColor(if (highlighted) androidx.core.graphics.ColorUtils.blendARGB(
+            activity.getColor(R.color.bg_surface_dark), activity.getColor(R.color.accent), 0.10f) else android.graphics.Color.TRANSPARENT)
         paint(current)
         holder.reset?.apply { isEnabled = editable(); setOnClickListener { if (editable()) onReset?.invoke(position) } }
         holder.menu?.apply {

@@ -50,25 +50,32 @@ internal fun MainActivity.showTranslationBatchPanel(draft: TranslationDraft, win
     val status=lineLabel(this,"",R.color.text_secondary)
     val error=lineLabel(this,"",R.color.state_error)
     val body=UuActionPanel(this)
-    body.addView(status)
+    fun padded(view: android.widget.TextView) = view.apply {
+        val p = UuMetrics.px(this@showTranslationBatchPanel, R.dimen.space_lg)
+        setPadding(p, UuMetrics.px(this@showTranslationBatchPanel, R.dimen.space_xs), p, UuMetrics.px(this@showTranslationBatchPanel, R.dimen.space_xs))
+    }
+    body.addView(padded(status))
     val location=UuActionRow(this).apply { visibility=android.view.View.GONE }
     body.addView(location)
     fun field(label: Int, input: android.view.View) = LinearLayout(this).apply {
-        orientation=LinearLayout.VERTICAL; addView(lineLabel(this@showTranslationBatchPanel,getString(label),R.color.text_secondary));addView(input)
+        orientation=LinearLayout.VERTICAL
+        val p = UuMetrics.px(this@showTranslationBatchPanel, R.dimen.space_lg)
+        setPadding(p, UuMetrics.px(this@showTranslationBatchPanel, R.dimen.space_xs), p, UuMetrics.px(this@showTranslationBatchPanel, R.dimen.space_xs))
+        addView(lineLabel(this@showTranslationBatchPanel,getString(label),R.color.text_secondary));addView(input)
     }
     fun pair(a: android.view.View,b: android.view.View) { body.addView(lineColumns(this,a,b)) }
     pair(field(R.string.translation_start_short,from),field(R.string.translation_batch_end,end))
     pair(field(R.string.translation_count_short,size),field(R.string.translation_batch_limit,count))
     body.addView(field(R.string.translation_batch_budget,budget))
     body.addView(UuToggleRow(this).apply {bind(getString(R.string.translation_context_enable),context)})
-    val contextNotice=lineLabel(this,getString(R.string.translation_context_notice),R.color.text_secondary).apply {
+    val contextNotice=padded(lineLabel(this,getString(R.string.translation_context_notice),R.color.text_secondary)).apply {
         visibility=if(context.isChecked) android.view.View.VISIBLE else android.view.View.GONE
     }
     body.addView(contextNotice)
     context.setOnCheckedChangeListener {_,enabled->contextNotice.visibility=if(enabled) android.view.View.VISIBLE else android.view.View.GONE}
     body.addView(field(R.string.translation_instructions,prompt))
-    body.addView(lineLabel(this,getString(R.string.translation_batch_policy),R.color.text_secondary))
-    body.addView(error)
+    body.addView(padded(lineLabel(this,getString(R.string.translation_batch_policy),R.color.text_secondary)))
+    body.addView(padded(error))
     // This panel only controls the job; closing it must not cancel the job's intent chain.
     val dialog=UuDialogBuilder(this,keepChainOpen=false).setTitle(R.string.translation_batch_title).setView(UuScrollView(this).apply {addView(body)})
         .setNegativeButton(R.string.action_close,null).setPositiveButton(R.string.translation_batch_start,null)

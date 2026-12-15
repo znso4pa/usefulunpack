@@ -229,6 +229,19 @@
       "pythonOracleCases": 1600,
       "clangFormatTypeChecks": 32,
       "paidModelRequests": 0
+    },
+    {
+      "id": "v7.2-engine-plugin-host-final",
+      "tests": 548,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 1,
+      "lintErrors": 0,
+      "lintWarnings": 308,
+      "releaseAssembled": true,
+      "deviceApkCompiled": true,
+      "deviceExecuted": false,
+      "paidModelRequests": 0
     }
   ],
   "matrices": {

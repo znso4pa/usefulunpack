@@ -339,10 +339,11 @@ internal fun MainActivity.select(tab: TabState, f: File) {
             tab.fabExtract.visibility = View.GONE
             com.usefulunpacker.UuDialogBuilder(this)
                 .setTitle(f.name)
-                .setItems(arrayOf(getString(R.string.preview), getString(R.string.action_file_info))) { _, w ->
+                .setItems(arrayOf(getString(R.string.preview), getString(R.string.action_file_info), getString(R.string.binary_analysis_menu))) { _, w ->
                     when (w) {
                         0 -> previewLocalFile(this, f)
                         1 -> showFileInfoDialog(f)
+                        2 -> showBinaryAnalysis(f)
                     }
                 }.setNegativeButton(R.string.action_cancel, null).show().also { it.keepTabsTappable() }
             return

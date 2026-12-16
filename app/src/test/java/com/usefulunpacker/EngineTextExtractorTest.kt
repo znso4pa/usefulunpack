@@ -154,6 +154,40 @@ class EngineTextExtractorTest {
         }
     }
 
+    @Test fun writeBackKeepsBackupPreservesEncodingAndRejectsStaleSource() {
+        val root = tmp.newFolder()
+        val source = File(root, "scenario/start.ks").apply {
+            parentFile.mkdirs()
+            writeBytes(byteArrayOf(0xFE.toByte(), 0xFF.toByte()) + "[name text=\"Alice\"]\nHello\n[p]\n".toByteArray(Charsets.UTF_16BE))
+        }
+        val original = source.readBytes()
+        val hello = extract(root).lines.first { it.text == "Hello" }
+        val first = EngineTextExtractor.writeBack(root, hello, "Bonjour")
+        assertEquals(source.canonicalFile, first.source.canonicalFile)
+        assertTrue(first.backup.isFile)
+        assertArrayEquals(original, first.backup.readBytes())
+        val expected = byteArrayOf(0xFE.toByte(), 0xFF.toByte()) +
+            "[name text=\"Alice\"]\nBonjour\n[p]\n".toByteArray(Charsets.UTF_16BE)
+        assertArrayEquals(expected, source.readBytes())
+
+        val stale = extract(root).lines.first { it.text == "Bonjour" }
+        source.writeBytes(byteArrayOf(0xFE.toByte(), 0xFF.toByte()) + "changed externally\n".toByteArray(Charsets.UTF_16BE))
+        val backupCount = root.walkTopDown().count { it.isFile && it.name.endsWith(".bak") }
+        assertThrows(IllegalStateException::class.java) {
+            EngineTextExtractor.writeBack(root, stale, "Again")
+        }
+        assertEquals(backupCount, root.walkTopDown().count { it.isFile && it.name.endsWith(".bak") })
+        val structuredRoot = tmp.newFolder()
+        File(structuredRoot, "data").mkdirs()
+        File(structuredRoot, "data/Map001.json").writeText(
+            """{"events":{"1":{"pages":[{"list":[{"code":401,"parameters":["Structured"]}]}]}}}""",
+        )
+        val structured = extract(structuredRoot).lines.single()
+        assertThrows(IllegalArgumentException::class.java) {
+            EngineTextExtractor.writeBack(structuredRoot, structured, "X")
+        }
+    }
+
     @Test fun structuredLinesDoNotPretendToBeEditable() {
         val root = tmp.newFolder()
         File(root, "data").mkdirs()

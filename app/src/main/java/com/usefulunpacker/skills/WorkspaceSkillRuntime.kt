@@ -46,7 +46,8 @@ internal class WorkspaceSkillRuntime(
         val agentTrace = AppDiagnostics.currentTrace()?.takeIf { it.feature.startsWith("agent_session_") }
         val scope = if (agentTrace == null && tool in setOf(Tool.ARCHIVE_LIST, Tool.SCAN, Tool.DETECT_GAME_ENGINE,
                 Tool.VN_INSPECT, Tool.LOCALIZATION_CHECK, Tool.COMPARE_DIRECTORY, Tool.INSPECT_FILE, Tool.WRITE,
-                Tool.BINARY_INSPECT, Tool.BINARY_READ, Tool.BINARY_ENTROPY, Tool.BINARY_STRINGS, Tool.BINARY_STRUCT)) {
+                Tool.BINARY_INSPECT, Tool.BINARY_READ, Tool.BINARY_ENTROPY, Tool.BINARY_STRINGS, Tool.BINARY_STRUCT,
+                Tool.BINARY_DISASM)) {
             val password = args.opt("password") as? String
             AppDiagnostics.enterIntent("mcp_$stage", secrets = listOfNotNull(password), newChain = true)
         } else null
@@ -256,6 +257,21 @@ internal class WorkspaceSkillRuntime(
                     if (args.has("offset")) longArgument(args, "offset", 0, Long.MAX_VALUE) else 0L,
                     schema,
                     if (args.has("maxBytes")) intArgument(args, "maxBytes", 1, BinaryAnalysis.MAX_STRUCT_BYTES) else BinaryAnalysis.DEFAULT_STRUCT_BYTES,
+                )
+            }
+            Tool.BINARY_DISASM -> {
+                val archRaw = if (args.has("arch")) argument("arch") else null
+                val arch = try {
+                    BinaryDisassembly.normalizeArch(archRaw)
+                } catch (_: IllegalArgumentException) {
+                    throw mcpInputError("Unsupported disassembly architecture: $archRaw")
+                }
+                BinaryDisassembly.disassemble(
+                    binaryFile(argument()),
+                    if (args.has("offset")) longArgument(args, "offset", 0, Long.MAX_VALUE) else null,
+                    if (args.has("length")) intArgument(args, "length", 1, BinaryDisassembly.MAX_DISASM_BYTES) else null,
+                    arch,
+                    if (args.has("maxInstructions")) intArgument(args, "maxInstructions", 1, BinaryDisassembly.MAX_INSTRUCTIONS) else 64,
                 )
             }
             Tool.APP_SETTINGS -> appSettingsTool(

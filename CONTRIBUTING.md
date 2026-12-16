@@ -115,8 +115,8 @@ Always go through `PollingProgressDialog` — since v5.14 it renders onto a shar
   ```
 - **Android NDK** (r28+): Set `ANDROID_NDK_HOME` or place under `ANDROID_HOME/ndk/`
 - **cargo-ndk**: `cargo install cargo-ndk`
-- **JDK**: 17; use the checked-in Gradle wrapper (8.9)
-- **Android SDK**: platform API 35 and Build Tools 34.0.0
+- **JDK**: 17; use the checked-in Gradle wrapper (8.14.9)
+- **Android SDK**: platform API 36 and Build Tools 36.0.0
 
 ### Build
 

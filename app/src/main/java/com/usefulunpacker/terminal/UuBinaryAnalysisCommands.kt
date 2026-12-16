@@ -72,6 +72,47 @@ internal fun UuCommands.json(args: List<String>, ctx: Ctx): Result {
     }
 }
 
+/** `uu disasm <file> [offset] [len] [--arch x86|x64] [--max N] [--text]` — PE info and bounded disassembly (JSON/text). */
+internal fun UuCommands.disasm(args: List<String>, ctx: Ctx): Result {
+    rejectUnknownFlags(ctx, args, listOf("--arch", "--max", "--text"))?.let { return it }
+    val pa = splitFlags(args, listOf("--arch", "--max"), listOf("--text"))
+    missingValueError(ctx, pa)?.let { return it }
+    if (pa.pos.isEmpty()) return needFile()
+    if (pa.pos.size > 3) return Result(usageFor("disasm"), 2)
+    val offset = pa.pos.getOrNull(1)?.let { raw ->
+        parseNum(raw)?.takeIf { it >= 0 } ?: return Result(ctx.text(R.string.cli_bad_num, raw), 2)
+    }
+    val length = pa.pos.getOrNull(2)?.let { raw ->
+        parseNum(raw)?.takeIf { it in 1..BinaryDisassembly.MAX_DISASM_BYTES.toLong() }
+            ?: return Result(ctx.text(R.string.cli_bad_num, raw), 2)
+    }?.toInt()
+    val arch = pa.values["--arch"]?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+    if (arch != null && arch !in setOf("auto", "x86", "i386", "ia32", "x64", "x86_64", "amd64")) {
+        return Result(ctx.text(R.string.cli_bad_num, arch), 2)
+    }
+    val maxInstructions = pa.values["--max"]?.let { raw ->
+        parseNum(raw)?.takeIf { it in 1..BinaryDisassembly.MAX_INSTRUCTIONS.toLong() }
+            ?: return Result(ctx.text(R.string.cli_bad_num, raw), 2)
+    }?.toInt() ?: 64
+    var temp: File? = null
+    try {
+        val src = when (val r = resolveSource(pa.pos[0], ctx)) {
+            is SrcSpec.Fail -> return r.result
+            is SrcSpec.Path -> r.f.takeIf { it.isFile }
+                ?: return Result(UuText.notFound(ctx.str, pa.pos[0]), 1)
+            is SrcSpec.Fd -> { temp = r.temp; r.f }
+        }
+        return try {
+            val report = BinaryDisassembly.disassemble(src, offset, length, arch, maxInstructions)
+            Result(if ("--text" in pa.bools) BinaryDisassembly.formatText(report) else report.toString())
+        } catch (e: IllegalArgumentException) {
+            Result(ctx.text(R.string.cli_failed, e.message ?: src.name), 1)
+        }
+    } finally {
+        temp?.let { com.usefulunpacker.deleteOutputChecked(it, recursive = true) }
+    }
+}
+
 /** `uu inspect <file>` — bounded head/tail overview and Apate candidate (JSON). */
 internal fun UuCommands.inspectBinary(args: List<String>, ctx: Ctx): Result {
     rejectUnknownFlags(ctx, args)?.let { return it }

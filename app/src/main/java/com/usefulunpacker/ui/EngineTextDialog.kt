@@ -128,6 +128,68 @@ internal fun MainActivity.showEngineTextExtraction(folder: File) {
         editDialog.show()
     }
 
+    fun writeBack(line: EngineTextLine, onWritten: () -> Unit = {}) {
+        val input = agentField(R.string.engine_text_edit_hint, 2000, line.text)
+        val body = agentForm().apply { addView(input) }
+        val writeDialog = UuDialogBuilder(this, keepChainOpen = false)
+            .setTitle(R.string.engine_text_writeback_title)
+            .setMessage(R.string.engine_text_writeback_notice)
+            .setView(UuScrollView(this).apply { addView(body) })
+            .setNegativeButton(R.string.action_cancel, null)
+            .setPositiveButton(R.string.engine_text_writeback_confirm, null)
+            .create()
+        writeDialog.setOnShowListener {
+            writeDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val text = input.text?.toString().orEmpty()
+                if (text.contains('\n') || text.contains('\r')) {
+                    input.error = getString(R.string.engine_text_edit_single_line)
+                    return@setOnClickListener
+                }
+                val button = writeDialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                val cancel = writeDialog.getButton(AlertDialog.BUTTON_NEGATIVE)
+                button.isEnabled = false
+                cancel.isEnabled = false
+                input.isEnabled = false
+                val scope = AppDiagnostics.enterIntent("engine_text_writeback", newChain = true)
+                try {
+                    featureThread {
+                        var result: EngineWriteBack? = null
+                        var failure: AppFailure? = null
+                        var reason: String? = null
+                        try {
+                            result = EngineTextExtractor.writeBack(folder, line, text)
+                        } catch (e: Exception) {
+                            reason = e.message
+                            failure = AppDiagnostics.begin("engine_text_writeback").fail(
+                                if (reason == "STALE_SOURCE") FailureCode.INVALID_RESULT else FailureCode.IO,
+                                "Engine text write-back failed (${e.javaClass.simpleName})", notifyUser = false,
+                            )
+                        }
+                        runFeatureOnUiThread {
+                            if (isFinishing || isDestroyed) return@runFeatureOnUiThread
+                            if (result != null) {
+                                if (writeDialog.isShowing) writeDialog.dismiss()
+                                onWritten()
+                                UuNotice.makeText(this, getString(R.string.engine_text_writeback_saved, visibleAgentText(result.backup.name)),
+                                    android.widget.Toast.LENGTH_LONG).show()
+                            } else if (writeDialog.isShowing) {
+                                button.isEnabled = true
+                                cancel.isEnabled = true
+                                input.isEnabled = true
+                                input.error = getString(R.string.engine_text_writeback_failed, reason ?: failure?.logId.orEmpty())
+                            }
+                        }
+                    }
+                } finally {
+                    AppDiagnostics.leaveIntent(scope)
+                }
+            }
+        }
+        rootDialogToTab(writeDialog, ownerTabId)
+        writeDialog.keepTabsTappable()
+        writeDialog.show()
+    }
+
     fun detail(line: EngineTextLine) {
         val file = File(folder, line.path)
         val location = if (line.line > 0) getString(R.string.engine_text_line_label, line.line) else line.locator.orEmpty()
@@ -169,6 +231,11 @@ internal fun MainActivity.showEngineTextExtraction(folder: File) {
                 actionStyle = ActionStyle.TEXT
                 setText(R.string.line_edit_save_copy)
                 setOnClickListener { editCopy(line) }
+            })
+            if (line.spanStart >= 0) addView(UuButton(this@showEngineTextExtraction).apply {
+                actionStyle = ActionStyle.TEXT
+                setText(R.string.engine_text_writeback)
+                setOnClickListener { writeBack(line) { if (detailDialog.isShowing) detailDialog.dismiss() } }
             })
             addView(UuButton(this@showEngineTextExtraction).apply {
                 actionStyle = ActionStyle.TEXT

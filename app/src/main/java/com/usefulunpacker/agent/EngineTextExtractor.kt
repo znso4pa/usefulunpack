@@ -39,6 +39,8 @@ internal data class EngineTextReport(
     val notes: List<String>,
 )
 
+internal data class EngineWriteBack(val source: File, val backup: File)
+
 /**
  * Heuristic, bounded, read-only engine text discovery. It is deliberately not
  * a script parser: KAG/Ren'Py lines keep their physical numbers, MV/MZ JSON
@@ -147,8 +149,9 @@ internal object EngineTextExtractor {
     }
 
 
-    /** Writes an edited text line to a new `name.edited.ext` copy; the source is never modified. */
-    fun replaceCopy(root: File, line: EngineTextLine, newText: String): File {
+    private data class EditPlan(val source: File, val original: ByteArray, val encoded: ByteArray)
+
+    private fun prepareEdit(root: File, line: EngineTextLine, newText: String): EditPlan {
         if (line.line <= 0 || line.spanStart < 0 || line.spanEnd <= line.spanStart) {
             throw IllegalArgumentException("This line cannot be edited safely")
         }
@@ -180,18 +183,36 @@ internal object EngineTextExtractor {
         if (decodeTextStrict(encoded, encoding) != updated) {
             throw IllegalArgumentException("The target encoding cannot represent this text")
         }
-        val parent = source.parentFile ?: throw IllegalArgumentException("Source has no parent directory")
-        val name = lineEditCopyName(source)
+        return EditPlan(source, bytes, encoded)
+    }
+
+    /** Writes an edited text line to a new `name.edited.ext` copy; the source is never modified. */
+    fun replaceCopy(root: File, line: EngineTextLine, newText: String): File {
+        val plan = prepareEdit(root, line, newText)
+        val parent = plan.source.parentFile ?: throw IllegalArgumentException("Source has no parent directory")
+        val name = lineEditCopyName(plan.source)
         var attempts = 0
         while (true) {
             val output = uniqueFile(parent, name)
             try {
-                writeOutputAtomically(output, replaceExisting = false) { staged -> staged.writeBytes(encoded); true }
+                writeOutputAtomically(output, replaceExisting = false) { staged -> staged.writeBytes(plan.encoded); true }
                 return output
             } catch (e: java.nio.file.FileAlreadyExistsException) {
                 if (++attempts > 20) throw e
             }
         }
+    }
+
+    /** Replaces one editable line in the source after making a sibling `.bak` copy. */
+    fun writeBack(root: File, line: EngineTextLine, newText: String): EngineWriteBack {
+        val plan = prepareEdit(root, line, newText)
+        if (!plan.source.readBytes().contentEquals(plan.original)) throw IllegalStateException("STALE_SOURCE")
+        val parent = plan.source.parentFile ?: throw IllegalArgumentException("Source has no parent directory")
+        val backup = uniqueFile(parent, "${plan.source.name}.bak")
+        writeOutputAtomically(backup, replaceExisting = false) { staged -> staged.writeBytes(plan.original); true }
+        if (!plan.source.readBytes().contentEquals(plan.original)) throw IllegalStateException("STALE_SOURCE")
+        writeOutputAtomically(plan.source, replaceExisting = true) { staged -> staged.writeBytes(plan.encoded); true }
+        return EngineWriteBack(plan.source, backup)
     }
 
     private fun physicalLineStart(text: String, line: Int): Int {

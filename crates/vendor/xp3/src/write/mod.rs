@@ -89,6 +89,18 @@ where
         self.file_inner(name, protected, None, Some(transform)).await
     }
 
+    /// Transform each plaintext chunk (for example encrypt it), then compress
+    /// the transformed stream. Used by encrypted XP3 entries that keep `comp=1`.
+    pub async fn file_transformed_compressed<'a>(
+        &'a mut self,
+        name: String,
+        protected: bool,
+        compression: Option<u8>,
+        transform: TransformFn,
+    ) -> io::Result<XP3FileWriter<'a, T>> {
+        self.file_inner(name, protected, compression, Some(transform)).await
+    }
+
     async fn file_inner<'a>(
         &'a mut self,
         name: String,
@@ -98,10 +110,18 @@ where
     ) -> io::Result<XP3FileWriter<'a, T>> {
         let file_start = self.stream.stream_position().await? - self.start;
         let stream = match (compression, transform) {
-            (Some(level), _) => XP3FileStream::Compressed(ZlibEncoder::with_quality(
+            (Some(level), None) => XP3FileStream::Compressed(ZlibEncoder::with_quality(
                 &mut self.stream,
                 Level::Precise(level as _),
             )),
+            (Some(level), Some(transform)) => XP3FileStream::CompressedTransformed {
+                written: 0,
+                stream: ZlibEncoder::with_quality(
+                    &mut self.stream,
+                    Level::Precise(level as _),
+                ),
+                transform,
+            },
             (None, Some(transform)) => XP3FileStream::Transformed {
                 written: 0,
                 stream: &mut self.stream,

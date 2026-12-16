@@ -1,6 +1,6 @@
 # UsefulUnpack
 
-> 目前開發版本：**7.2.0** · `versionCode 38`。本文對應 `main` 原始碼，已發布安裝包見 [Releases](https://github.com/znso4pa/usefulunpack/releases)。[CI 範圍與本機檢查](docs/ci.md)。
+> 目前開發版本：**7.3.0** · `versionCode 39`。本文對應 `main` 原始碼，已發布安裝包見 [Releases](https://github.com/znso4pa/usefulunpack/releases)。[CI 範圍與本機檢查](docs/ci.md)。
 
 [**中文**](README-zh.md) | [**English**](README.md) | [**繁體中文**](README-zh-TW.md) | [**日本語**](README-ja.md)
 
@@ -16,10 +16,11 @@
 |------|------|
 | **Agent 翻譯工作台** | 從文字預覽或搜尋結果開啟獨立分頁。選段翻譯後可從首行逐行試讀，關閉後從對話接續編輯。支援復原，第三級權限確認後儲存副本。[使用與真機測試](docs/agent-translation.md)。 |
 | **專案術語 / 確認譯文記憶** | 工作台更多選單：手動啟用命中術語和人物卡；僅收錄確認行，精確搜尋、預覽套用與復原。記憶重用不請求模型。[使用說明](docs/agent-translation.md)。 |
-| **檔案 Agent / 任務中心** | 從首頁或更多選單進入。四級權限、任務模式、本機對話、按需文件與變更回執。檔案工具在本機執行；模型對話及獲准工具結果傳送至使用者設定的 Base URL。[本機 MCP](docs/local-mcp.md) · [Token 驗收](docs/agent-token-matrix.md)。 |
+| **檔案 Agent / 任務中心** | 從首頁或更多選單進入。四級權限、任務模式、本機對話、按需文件與變更回執。唯讀二進位探測（`binary_inspect`、`binary_read`、`binary_entropy`、`binary_strings`、`binary_struct`、`binary_disasm`）支援有界多輪調查、位移、分頁與 PE `.exe/.dll` 反組譯。檔案工具在本機執行；模型對話及獲准工具結果傳送至使用者設定的 Base URL。[本機 MCP](docs/local-mcp.md) · [Token 驗收](docs/agent-token-matrix.md)。 |
 | **目錄比對 / UU 檢查** | 長按資料夾 → 與另一個目錄比對。唯讀比較實際位元組、篩選變化，在原視窗查看文字增刪。共用 `COMPARE_DIRECTORY`、`uu dircmp` / `uu check`，UUT 可直接呼叫。[規則與結束碼](docs/directory-comparison.md)。 |
 | **專案交付檢查** | 目錄對比進入，配對文字目錄，保留缺失/額外與未涵蓋範圍，手動匯出本機雜湊報告；重用 `uu check --project` / MCP 介面。[範圍](docs/agent-translation.md)。 |
-| **引擎文字擷取** | 長按遊戲資料夾 → **擷取可翻譯文字**。唯讀掃描 KAG/Tyrano 腳本、Ren'Py `.rpy` 與 RPG Maker MV/MZ 的 data JSON；結果顯示實際行號或事件/頁面/指令定位、說話者、搜尋與來源檔案預覽。文字行可在工作台開啟或另存 `原名.edited.副檔名` 副本（原檔案不變）；暫不支援原地回寫。 |
+| **二進位分析 / PE 反組譯** | 唯讀 `uu inspect / entropy / strings / struct / json / disasm`，有界 JSON 輸出並可用 UUT 迴圈；PE 匯入/匯出/資源/overlay、ELF 節區/相依/符號摘要、`disasm --text` 可讀輸出，以及應用內四標籤二進位分析面板（概覽/反組譯/字串/結構）。未知位元組保留 `.byte`，不構成控制流或安全結論。[命令契約](docs/binary-analysis.md)。 |
+| **引擎文字擷取** | 長按遊戲資料夾 → **擷取可翻譯文字**。唯讀掃描 KAG/Tyrano 腳本、Ren'Py `.rpy` 與 RPG Maker MV/MZ 的 data JSON；結果顯示實際行號或事件/頁面/指令定位、說話者、搜尋與來源檔案預覽。文字行可在工作台開啟、另存 `原名.edited.副檔名` 副本，或寫回原檔案（自動 `.bak` 備份、保留編碼/BOM、拒絕過期來源與原子替換）；結構化 JSON 行保持唯讀。 |
 | **漢化檢查** | 文字預覽 → 漢化檢查。完全本機唯讀，預設僅嚴格編碼；確認語法與逐行對應後可啟用 Python 格式欄位 / POSIX printf 參數檢查。明確顯示跳過範圍，Agent/MCP 共用分頁摘要。[規則與限制](docs/localization-check.md)。 |
 | **日誌與通用元件** | 設定 → 日誌與診斷 / 通用元件。依使用者操作分鏈，介面與本機日誌共用短 ID，取消與清理失敗可追溯；日誌由使用者主動分享。 |
 | **本機原生外掛** | 實驗性外掛入口：安裝為 arm64/armv7 編譯的 `.zip`，探測 ABI v1，再測試列表/解壓；啟用副檔名進入預覽/解壓/壓縮/合併。外掛擁有應用程式權限，Agent、MCP 與 UU/UUT 不會自動載入。[ABI](docs/local-plugins.md)。 |
@@ -71,7 +72,7 @@
 | 🛡️ **防連點** | 800ms 冷卻 |
 | 🌙 **深色主題** | 護眼暗色 |
 | 🔬 **簽名掃描** | Rust scan-core 引擎：118 種簽名 / 203 個魔數模式任意偏移偵測，逐格式頭部驗證（真實大小 + 檔案數），**gzip/xz/lzma 解壓 dry-run 降誤報**，**頭加密 RAR5 兜底**，AhoCorasick 多模式匹配，串流掃描（整檔不進記憶體），一鍵解壓或切割（dd）原始片段 |
-| 🖥️ **內建終端機（CLI）** | 全螢幕終端機 + `uu` 命令集——`uu fmt / help / info / l / cat / hash / grep / cp / mv / rn / rm / mkdir / tree / du / stat / x / c / set / scan / cso / enc / mvdec / rmd / add / find / diff / hex / img / fd / b64`；支援管線（`| grep/head/tail/wc/sort`）、`> 檔案` 重導向、`&&` / `;` 串接，以及 `uu run <file.uut>` 的 **UUT 指令碼**（變數、`$1`/`$argc` 指令碼參數、`$(...)` 擷取輸出、行內與區塊式 `if`/`else`、`for a in *.zip ... end`、`for i in 1..5` 計數迴圈、`while` + `break`/`continue`、`else if` 鏈、整數算術（`set n = $n + 1`）、數值比較（`if n > 3`）、`||` 串接、`for x in $(指令)` 按行遍歷輸出、`if exist &lt;路徑&gt;` 檔案測試、`$?`（上一條退出碼）與 `return [退出碼]`；只允許 `uu`/`ls`/`cd`/`pwd`/`help`/`echo`，指令碼永遠不會變成 shell）。無介面的 UUT 自動化透過已配對的本機 MCP 執行。解壓/封包的進度**只寫在終端機裡**（約 30 字元 ASCII 條 + 位元組數/目前檔名/條目計數，不彈任何對話框），完成給 all set 提示。解壓可用萬用字元挑條目（`uu x game.xp3 "*.png"`），`uu l -j` 輸出原始條目 JSON（`n/s/d/e`）給指令碼用、`uu l -t` 把條目畫成樹；`uu cp / uu mv` 支援 `-f` 覆蓋（冪等指令碼）、`uu l -S` 按大小排序（`uu l` 還會報出吉里吉里封包的 cxdec 加密狀態）、`uu cat` 可直接讀純文字檔（`-e` 強制編碼）、`uu rmd` 條目萬用字元、UUT 行尾支援 `#` 註解；掃描命中註冊為 `fN` 位元組區間描述符：`uu scan video.mp4` 後 `uu l f3` 直接列內嵌 ZIP，無需先落盤；內建 `ls / pwd / cd`（cd 導航終端機紮根的視窗），其餘命令走系統 shell。按 tab 紮根：切走隱藏、切回工作階段還在 |
+| 🖥️ **內建終端機（CLI）** | 全螢幕終端機 + `uu` 命令集——`uu fmt / help / info / l / cat / hash / grep / cp / mv / rn / rm / mkdir / tree / du / stat / x / c / set / scan / cso / enc / mvdec / rmd / add / find / diff / hex / strings / inspect / entropy / struct / json / disasm / img / fd / b64`；支援管線（`| grep/head/tail/wc/sort/json <路徑>`）、`> 檔案` 重導向、`&&` / `;` 串接，以及 `uu run <file.uut>` 的 **UUT 指令碼**（變數、`$1`/`$argc` 指令碼參數、`$(...)` 擷取輸出、行內與區塊式 `if`/`else`、`for a in *.zip ... end`、`for i in 1..5` 計數迴圈、`while` + `break`/`continue`、`else if` 鏈、整數算術（`set n = $n + 1`）、數值比較（`if n > 3`）、`||` 串接、`for x in $(指令)` 按行遍歷輸出、`if exist &lt;路徑&gt;` 檔案測試、`$?`（上一條退出碼）與 `return [退出碼]`；只允許 `uu`/`ls`/`cd`/`pwd`/`help`/`echo`，指令碼永遠不會變成 shell）。無介面的 UUT 自動化透過已配對的本機 MCP 執行。解壓/封包的進度**只寫在終端機裡**（約 30 字元 ASCII 條 + 位元組數/目前檔名/條目計數，不彈任何對話框），完成給 all set 提示。解壓可用萬用字元挑條目（`uu x game.xp3 "*.png"`），`uu l -j` 輸出原始條目 JSON（`n/s/d/e`）給指令碼用、`uu l -t` 把條目畫成樹；`uu cp / uu mv` 支援 `-f` 覆蓋（冪等指令碼）、`uu l -S` 按大小排序（`uu l` 還會報出吉里吉里封包的 cxdec 加密狀態）、`uu cat` 可直接讀純文字檔（`-e` 強制編碼）、`uu rmd` 條目萬用字元、UUT 行尾支援 `#` 註解；掃描命中註冊為 `fN` 位元組區間描述符：`uu scan video.mp4` 後 `uu l f3` 直接列內嵌 ZIP，無需先落盤；內建 `ls / pwd / cd`（cd 導航終端機紮根的視窗），其餘命令走系統 shell。按 tab 紮根：切走隱藏、切回工作階段還在 |
 | 🪟 **預覽工作區** | 封包預覽 ⋮ →「在視窗中開啟」：封包內容實體化成普通瀏覽視窗，多選/複製/移動/重新命名/分享/檔案資訊全部白拿；套娃封包天然遞迴（工作區裡還能再開工作區）；大封包（>200MB）先確認；關閉時可選清理快取；快取仍在時工作階段還原直接開回 |
 | 🔤 **文字編碼** | 全域文字編碼設定（UTF-8 / SHIFT-JIS / GBK / UTF-16）嚴格套用於所有文字預覽與內容搜尋（UTF-8/UTF-16 自動去 BOM）；偵測到大量亂碼時提示到設定切換 |
 | ✂️ **精確切割** | 簽名掃描的切割/解壓依驗證出的歸檔大小（zip/rar/7z/zstd/lz4/iso）精確擷取——夾在其它檔案中間的歸檔（如 `mp4 + zip + mp4`）能乾淨抽出，不帶尾部資料，解壓成功 |

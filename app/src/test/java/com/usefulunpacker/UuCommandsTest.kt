@@ -1243,6 +1243,28 @@ class UuCommandsTest {
     }
 
     @Test
+    fun disasmCommandDecodesRawBytesAndRejectsBadArguments() {
+        val dir = tmp.root.resolve("disasm").apply { mkdirs() }
+        File(dir, "code.bin").writeBytes(bytes(0x48, 0x89, 0xE5, 0xC3))
+        val c = UuCommands.Ctx(prefs = null, cwd = dir, str = argStr())
+        val ok = UuCommands.dispatch(listOf("disasm", "code.bin", "0", "4", "--arch", "x64", "--max", "8"), c)
+        assertEquals(ok.text, 0, ok.exitCode)
+        val report = JSONObject(ok.text)
+        val ins = report.getJSONArray("instructions")
+        assertEquals(2, ins.length())
+        assertEquals("mov rbp, rsp", ins.getJSONObject(0).getString("text"))
+        assertEquals("ret", ins.getJSONObject(1).getString("text"))
+        assertEquals(2, UuCommands.dispatch(listOf("disasm", "code.bin", "--arch", "arm"), c).exitCode)
+        assertEquals(2, UuCommands.dispatch(listOf("disasm", "code.bin", "--max", "999"), c).exitCode)
+        assertEquals(1, UuCommands.dispatch(listOf("disasm", "missing.bin"), c).exitCode)
+        val textOut = UuCommands.dispatch(listOf("disasm", "code.bin", "0", "4", "--arch", "x64", "--text"), c)
+        assertEquals(textOut.text, 0, textOut.exitCode)
+        assertTrue(textOut.text.contains("ADDRESS") && textOut.text.contains("mov rbp, rsp"))
+    }
+
+    private fun bytes(vararg values: Int) = ByteArray(values.size) { values[it].toByte() }
+
+    @Test
     fun entropyAndStructCommandsReturnBoundedJsonReports() {
         val dir = tmp.root.resolve("binanalysis").apply { mkdirs() }
         val bytes = java.nio.ByteBuffer.allocate(16).order(java.nio.ByteOrder.LITTLE_ENDIAN)

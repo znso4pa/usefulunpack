@@ -81,8 +81,8 @@ class AgentClientTest {
             },
             WirePair("permission", baseline.copy(permission = AgentPermission.EDIT_FILES),
                 baseline.copy(permission = AgentPermission.FULL_LOCAL)) { a, b ->
-                assertEquals(16, a.first.getJSONArray("tools").length())
-                assertEquals(18, b.first.getJSONArray("tools").length())
+                assertEquals(17, a.first.getJSONArray("tools").length())
+                assertEquals(19, b.first.getJSONArray("tools").length())
                 assertFalse(a.first.getJSONArray("tools").toString().contains("RUN_UUT"))
                 assertTrue(b.first.getJSONArray("tools").toString().contains("RUN_UUT"))
             },
@@ -325,7 +325,7 @@ class AgentClientTest {
                     assertEquals(stable.getJSONObject(index).toString(), attached.getJSONObject(index).toString())
                 }
                 assertFalse(attached.toString().contains("exclude-old-"))
-                assertEquals(12, plain.getJSONArray("tools").length())
+                assertEquals(13, plain.getJSONArray("tools").length())
                 assertEquals(plain.getJSONArray("tools").toString(), guide.getJSONArray("tools").toString())
                 assertEquals(4096, guide.getInt("max_tokens"))
                 assertTrue(guide.toString().toByteArray().size > plain.toString().toByteArray().size)
@@ -402,6 +402,7 @@ class AgentClientTest {
         assertTrue(documents.all { it.readText().startsWith("# ") })
         assertTrue(AgentReferenceDocument.PARTIAL_XOR in AgentReferenceDocument.search("部分XOR"))
         assertTrue(AgentReferenceDocument.BYTE_OFFSETS in AgentReferenceDocument.search("hex offset"))
+        assertTrue(AgentReferenceDocument.BINARY_ANALYSIS in AgentReferenceDocument.search("disasm PE"))
     }
 
     @Test fun cancellationReturnsWhileTheConnectionIsClosingAndClosesItOnce() {
@@ -697,7 +698,7 @@ class AgentClientTest {
                 val skills = runtime.skills()
                 val allowed = AgentPermission.entries.map { it.tools(skills).keys }
                 assertEquals(setOf("WORKSPACE_LIST", "ARCHIVE_LIST", "DETECT_GAME_ENGINE", "VN_INSPECT", "SCAN",
-                    "BINARY_INSPECT", "BINARY_READ", "BINARY_ENTROPY", "BINARY_STRINGS", "BINARY_STRUCT",
+                    "BINARY_INSPECT", "BINARY_READ", "BINARY_ENTROPY", "BINARY_STRINGS", "BINARY_STRUCT", "BINARY_DISASM",
                     "REFERENCE_SEARCH", "REFERENCE_READ"), allowed[0])
                 assertEquals(setOf("COMPRESS", "EXTRACT"), allowed[1] - allowed[0])
                 assertEquals(setOf("WRITE_TEXT", "DELETE_FILE"), allowed[2] - allowed[1])
@@ -1089,6 +1090,27 @@ class AgentClientTest {
                     assertTrue(finalMessages.contains("MAGI") || finalMessages.contains("4D414749"))
                     assertTrue(finalMessages.contains("Measured") || finalMessages.contains("version"))
                 }
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun binaryDisasmRuntimeDecodesRawCodeAndRejectsInvalidArchitecture() {
+        val root = java.nio.file.Files.createTempDirectory("uu-disasm-runtime-").toFile()
+        try {
+            root.resolve("code.bin").writeBytes(byteArrayOf(0x48, 0x89.toByte(), 0xE5.toByte(), 0xC3.toByte()))
+            McpTasks { _, _ -> error("No asynchronous jobs expected") }.use { tasks ->
+                val runtime = WorkspaceSkillRuntime(McpWorkspace(root), tasks)
+                val ok = runtime.invokeSkill("BINARY_DISASM", JSONObject().put("path", "code.bin").put("arch", "x64"))
+                assertFalse(ok.isError)
+                val ins = ok.data.getJSONArray("instructions")
+                assertEquals(2, ins.length())
+                assertEquals("mov rbp, rsp", ins.getJSONObject(0).getString("text"))
+                assertEquals("ret", ins.getJSONObject(1).getString("text"))
+                val bad = runtime.invokeSkill("BINARY_DISASM", JSONObject().put("path", "code.bin").put("arch", "arm"))
+                assertTrue(bad.isError)
+                assertTrue(bad.data.getString("error").contains("Unsupported disassembly architecture"))
             }
         } finally {
             root.deleteRecursively()

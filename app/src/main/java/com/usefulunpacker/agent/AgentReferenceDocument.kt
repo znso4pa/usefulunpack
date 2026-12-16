@@ -71,6 +71,9 @@ internal enum class AgentReferenceDocument(
 
     BYTE_OFFSETS(R.string.agent_document_byte_offsets, R.string.agent_document_byte_offsets_summary,
         "byte offset hex dd skip count seek absolute relative 字节偏移 字节区间", "byte-offsets.md"),
+    BINARY_ANALYSIS(R.string.agent_document_binary_analysis, R.string.agent_document_binary_analysis_summary,
+        "binary PE MZ EXE DLL x86 x64 disasm entropy strings struct schema hex inspect BINARY_INSPECT BINARY_DISASM 二进制 バイナリ",
+        "binary-analysis.md"),
     PARTIAL_XOR(R.string.agent_document_partial_xor, R.string.agent_document_partial_xor_summary,
         "partial XOR region range header dd tr byte splice 部分异或 部分XOR 局部XOR", "partial-xor.md"),
     XOR_ALIGNMENT(R.string.agent_document_xor_alignment, R.string.agent_document_xor_alignment_summary,

@@ -21,12 +21,12 @@
 | `COMPRESS` | `source`、`output`，可选 `format`、`password`、`encryption`、`waitMs`、`idempotencyKey` | 把文件或目录打成归档；省略 `format` 时从输出扩展名推断 |
 | `EXTRACT` | `archive`、`output`，可选 `entries`、`password`、`waitMs`、`idempotencyKey` | 解包归档，可按条目选择性解包 |
 | `SCAN` | `path`，可选 `carveHitIndex`、`output`、`overwrite` | 扫描文件中的归档/媒体签名，或将指定命中切出为文件 |
-| `command_help` | 无 | 查看全部 39 条 `uu` 命令（及 `uu run`）、完整 `.uut` 脚本语法、全部解包/封包格式、XP3 加密方案与文本编码 |
+| `command_help` | 无 | 查看全部已注册 `uu` 命令（及 `uu run`）、完整 `.uut` 脚本语法、全部解包/封包格式、XP3 加密方案与文本编码 |
 | `archive_list` | `path`，可选 `password`、`after` | 不解包直接列出归档条目、总大小、格式与 XP3 加密状态；超 128 项时用 `nextAfter` 翻页 |
 | `workspace_list` | `path`，可选 `after` | 列出相对目录。根目录用 `.`，下一页使用前一页的 `nextAfter` |
 | `read_text` | `path`，可选 `encoding`、`offset`、`limit` | 读取最多 2 MiB 的文本文件（单页最多 64 KiB 字符）。默认 `auto` 自动识别 `UTF-8`、`SHIFT-JIS`、`GBK`、`UTF-16` 与 BOM |
 | `write_text` | `path`、`text`，可选 `encoding`、`bom`、`overwrite` | 写入或覆写文本文件。`overwrite=true` 且 `encoding=auto` 时自动保持原文件的编码与 BOM |
-| `run_uu` | `argv` | 执行任意 `uu` 命令（全部 39 条子命令 + `uu run`），如 `["x","game.xp3","extracted","scenario/first.ks"]` 或 `["sed","旧","新","extracted/a.ks","-i"]` |
+| `run_uu` | `argv` | 执行任意 `uu` 命令（全部已注册子命令 + `uu run`），如 `["x","game.xp3","extracted","scenario/first.ks"]` 或 `["sed","旧","新","extracted/a.ks","-i"]` |
 | `validate_uut` | `path` 或 `script` | 校验工作区 `.uut` 脚本文件或内联 `.uut` 脚本语法与路径边界 |
 | `run_uut` | `path` 或 `script`，可选 `args`、`keepGoing` | 提交并执行完整 `.uut` 脚本，支持传入位置参数 `$1..$n` 与 `-k`（`keepGoing`） |
 | `task_status` / `task_cancel` / `task_log` | `taskId` | 查询状态（含 `stdout`、`exitCode`、`outputs`）、取消任务或取得本地诊断日志 |
@@ -80,7 +80,7 @@ else
 end
 ```
 
-MCP 端完整支持 **全部 39 条 `uu` 命令**（`fmt / help / docs / info / l / cat / hash / grep / cp / mv / rn / rm / mkdir / tree / du / stat / x / c / set / scan / cso / audio / video / enc / mvdec / rmd / add / find / diff / hex / dd / cmp / strings / sed / tr / guess / img / fd / b64`）与 **`uu run`**，以及完整的 **UUT 脚本语言**（`set` 变量、`$(...)` 命令捕获、整数算术、`if / elif / else / end`、`if [not] exist`、`for ... in <通配 | 1..N | $(...)> ... end`、`while ... end`、`break / continue / return`、`$1..$n / $argc / $args / $?`、`&& / || / ;` 串联、`| grep/head/tail/wc/sort` 管道、`> / >>` 重定向，以及 `uu / ls / cd / pwd / help / echo` 内建命令）。所有路径均在工作区沙箱内解析，禁止符号链接越界和任意系统 shell 命令。
+MCP 端完整支持 **全部已注册的 `uu` 命令**（`fmt / help / docs / info / l / cat / hash / grep / cp / mv / rn / rm / mkdir / tree / du / stat / x / c / set / scan / cso / audio / video / enc / mvdec / rmd / add / find / diff / dircmp / check / hex / dd / cmp / strings / inspect / entropy / struct / json / disasm / sed / tr / guess / img / fd / b64`）与 **`uu run`**，以及完整的 **UUT 脚本语言**（`set` 变量、`$(...)` 命令捕获、整数算术、`if / elif / else / end`、`if [not] exist`、`for ... in <通配 | 1..N | $(...)> ... end`、`while ... end`、`break / continue / return`、`$1..$n / $argc / $args / $?`、`&& / || / ;` 串联、`| grep/head/tail/wc/sort` 管道、`> / >>` 重定向，以及 `uu / ls / cd / pwd / help / echo` 内建命令）。所有路径均在工作区沙箱内解析，禁止符号链接越界和任意系统 shell 命令。
 
 ### 项目汉化检查
 

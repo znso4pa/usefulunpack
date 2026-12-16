@@ -1,0 +1,8 @@
+# Binary analysis and PE disassembly
+
+1. Keep analysis read-only. Record the file size and last-modified value before probing; use zero-based absolute offsets and end-exclusive ranges.
+2. `uu inspect <file>` returns bounded head/tail hex, an Apate reversed-header candidate, detailed PE metadata (data directories, imports, exports, resources, overlay, section entropy, machine, image base, entry RVA, sections, DLL flag) or ELF metadata (sections, program headers, DT_NEEDED, interpreter, dynamic symbols). All lists are capped.
+3. Use `uu entropy` for block entropy maps, `uu strings -e <encoding>` for offsets and paging, `uu hex -j` for bounded ranges, and `uu struct` for declarative schemas. High entropy alone does not prove encryption; unknown structures stay hypotheses.
+4. `uu disasm <file> [offset] [len] [--arch x86|x64] [--max N] [--text]` disassembles a PE entry point or explicit raw bytes. PE x86/x64 is detected from the machine field; raw data needs an explicit architecture. It is a small subset decoder: unknown bytes appear as `.byte`, and output is capped at 4 KiB / 128 instructions. Branch/call targets include `targetAddress` and, when mapped, `targetOffset`; `--text` renders a readable table.
+5. Disassembly output is a location aid, not a control-flow, safety or compatibility verdict. Cite instruction addresses and raw bytes, and verify important conclusions with an independent disassembler or executable behavior when available.
+6. `fN` descriptors from `uu scan` can be passed to `inspect` and `disasm`; offsets are relative to the descriptor source. In UUT, capture JSON with `$(...)` and pipe it through `json <path>` to drive bounded loops.

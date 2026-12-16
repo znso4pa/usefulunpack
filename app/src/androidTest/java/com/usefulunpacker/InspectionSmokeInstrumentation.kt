@@ -95,6 +95,14 @@ class InspectionSmokeInstrumentation : Instrumentation() {
             check(hexJson.getString("hex") == "4D41474907000000" && hexJson.getLong("nextOffset") == 8L); checks++
             check(UuCommands.pipeFilter(listOf("json", "nextOffset"), hexJson.toString())?.first == "8"); checks++
             check(BinaryAnalysis.strings(binary, 0, null, 4, "ascii", 10, checkCancelled = {}).getJSONArray("strings").toString().contains("Hello")); checks++
+            File(root, "code.bin").writeBytes(byteArrayOf(0x48, 0x89.toByte(), 0xE5.toByte(), 0xC3.toByte()))
+            val dis = UuCommands.dispatch(listOf("disasm", "code.bin", "0", "4", "--arch", "x64"), binaryCtx)
+            val disJson = JSONObject(dis.text)
+            check(dis.exitCode == 0 && disJson.getJSONArray("instructions").length() == 2 &&
+                disJson.getJSONArray("instructions").getJSONObject(0).getString("text") == "mov rbp, rsp"); checks++
+            val disText = UuCommands.dispatch(listOf("disasm", "code.bin", "0", "4", "--arch", "x64", "--text"), binaryCtx)
+            check(disText.exitCode == 0 && disText.text.contains("ADDRESS") && disText.text.contains("mov rbp, rsp")); checks++
+            check(UuCommands.dispatch(listOf("disasm", "code.bin", "--arch", "arm"), binaryCtx).exitCode == 2); checks++
             stage = "uut"
             val workspace=McpWorkspace(root)
             val worker=McpArchiveWorker(workspace)
@@ -104,6 +112,13 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                     .put("schema", JSONObject(File(root, "binary-schema.json").readText())))
                 check(!binaryParse.isError && binaryParse.data.getBoolean("ok") &&
                     binaryParse.data.getJSONArray("fields").getJSONObject(0).getString("hex") == "4D414749"); checks++
+                val binaryDisasm = runtime.invokeSkill("BINARY_DISASM", JSONObject().put("path", "code.bin").put("arch", "x64"))
+                check(!binaryDisasm.isError && binaryDisasm.data.getJSONArray("instructions").length() == 2 &&
+                    binaryDisasm.data.getJSONArray("instructions").getJSONObject(1).getString("text") == "ret"); checks++
+                val badDisasm = runtime.invokeSkill("BINARY_DISASM", JSONObject().put("path", "code.bin").put("arch", "arm"))
+                check(badDisasm.isError && badDisasm.data.optString("error").contains("Unsupported disassembly architecture")); checks++
+                val binaryInspect = runtime.invokeSkill("BINARY_INSPECT", JSONObject().put("path", "code.bin"))
+                check(!binaryInspect.isError && binaryInspect.data.getLong("fileSize") == 4L); checks++
                 val run=runtime.invokeSkill("RUN_UUT",JSONObject().put("script",
                     "uu dircmp a a -j\nuu check a/script.txt b/script.txt --profile named -j").put("waitMs",15000))
                 check(!run.isError && run.data.getString("state")=="SUCCESS"); checks++

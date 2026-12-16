@@ -135,6 +135,8 @@ internal object BinaryAnalysis {
             .put("head", preview(head, 64))
             .put("tail", preview(tail, 64))
         apateCandidate(file, size)?.let { out.put("apate", it) }
+        BinaryDisassembly.inspect(file)?.let { out.put("pe", it) }
+        BinaryElf.inspect(file)?.let { out.put("elf", it) }
         return out
     }
 

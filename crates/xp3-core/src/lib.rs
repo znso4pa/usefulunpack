@@ -653,11 +653,10 @@ fn create_xp3(input: &str, output: &str, level: i32, enc: &str) -> Result<u32, S
     };
     let encrypted = cipher.is_some();
 
-    // Encrypted entries are written STORED (un-packed). That is the only layout
-    // this project has evidence for: the reader inflates before it decrypts, so
-    // a packed encrypted segment would have to hold zlib(ciphertext) — plausible
-    // but unverified, and pointless to boot (compressing ciphertext). The level
-    // therefore does not apply to an encrypted pack.
+    // Encrypted entries follow the same level choice as plain entries: when a
+    // level is set, plaintext is transformed (encrypted) first and the resulting
+    // stream is zlib-compressed, matching the `comp=1` shape observed in real
+    // encrypted archives. Level 0 stores the transformed bytes directly.
     //
     // The total covers the verify pass too: it re-reads every entry, and a bar
     // that sits at 100% while the archive is still being checked is worse than
@@ -696,7 +695,9 @@ fn create_xp3(input: &str, output: &str, level: i32, enc: &str) -> Result<u32, S
                         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))
                 });
                 oneshot_async(async {
-                    let mut fw = writer.file_transformed(name.clone(), true, transform).await?;
+                    let mut fw = writer
+                        .file_transformed_compressed(name.clone(), true, compression, transform)
+                        .await?;
                     tokio::io::copy(&mut reader, &mut fw).await?;
                     fw.finish().await?;
                     Ok::<(), std::io::Error>(())
@@ -719,7 +720,9 @@ fn create_xp3(input: &str, output: &str, level: i32, enc: &str) -> Result<u32, S
                     Ok(())
                 });
                 oneshot_async(async {
-                    let mut fw = writer.file_transformed(name.clone(), true, transform).await?;
+                    let mut fw = writer
+                        .file_transformed_compressed(name.clone(), true, compression, transform)
+                        .await?;
                     tokio::io::copy(&mut reader, &mut fw).await?;
                     fw.finish().await?;
                     Ok::<(), std::io::Error>(())
@@ -1285,6 +1288,36 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn encrypted_compressed_pack_shrinks_and_round_trips() {
+        let _g = progress_lock();
+        let content = b"// script line with repetitive text for zlib\n".repeat(200);
+        let base = tmp("enc_compressed");
+        let stored_dir = base.join("stored");
+        let compressed_dir = base.join("compressed");
+        std::fs::create_dir_all(&stored_dir).unwrap();
+        std::fs::create_dir_all(&compressed_dir).unwrap();
+        std::fs::write(stored_dir.join("script.tjs"), &content).unwrap();
+        std::fs::write(compressed_dir.join("script.tjs"), &content).unwrap();
+        let stored = stored_dir.join("stored.xp3");
+        let compressed = compressed_dir.join("compressed.xp3");
+        create_xp3(stored_dir.to_str().unwrap(), stored.to_str().unwrap(), 0, "crypt:HashCrypt").unwrap();
+        create_xp3(compressed_dir.to_str().unwrap(), compressed.to_str().unwrap(), 6, "crypt:HashCrypt").unwrap();
+        let stored_len = std::fs::metadata(&stored).unwrap().len();
+        let compressed_len = std::fs::metadata(&compressed).unwrap().len();
+        assert!(
+            compressed_len * 2 < stored_len,
+            "encrypted level-6 pack should be compressed: {compressed_len} vs {stored_len}"
+        );
+        assert_eq!(probe_scheme_token(compressed.to_str().unwrap()), "crypt:HashCrypt");
+        let out = base.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        let (done, fail) = crypt_extract(compressed.to_str().unwrap(), out.to_str().unwrap(), "HashCrypt", None).unwrap();
+        assert_eq!((done, fail), (1, 0));
+        assert_eq!(std::fs::read(out.join("script.tjs")).unwrap(), content);
+        std::fs::remove_dir_all(&base).ok();
+    }
+
     #[test]
     fn keyless_pack_rejects_an_unknown_scheme() {
         let _g = progress_lock();

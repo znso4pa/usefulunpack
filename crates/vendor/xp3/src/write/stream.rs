@@ -50,6 +50,12 @@ pub enum XP3FileStream<T> {
         stream: T,
         transform: TransformFn,
     },
+    CompressedTransformed {
+        written: u64,
+        #[pin]
+        stream: ZlibEncoder<T>,
+        transform: TransformFn,
+    },
 }
 
 impl<T: AsyncWrite> XP3FileStream<T> {
@@ -58,6 +64,7 @@ impl<T: AsyncWrite> XP3FileStream<T> {
             XP3FileStream::Compressed(ref stream) => stream.total_out(),
             XP3FileStream::Raw { written, .. } => written,
             XP3FileStream::Transformed { written, .. } => written,
+            XP3FileStream::CompressedTransformed { ref stream, .. } => stream.total_out(),
         }
     }
 
@@ -68,6 +75,7 @@ impl<T: AsyncWrite> XP3FileStream<T> {
             // The transform is length-preserving, so the original size equals
             // the stored size.
             XP3FileStream::Transformed { written, .. } => written,
+            XP3FileStream::CompressedTransformed { written, .. } => written,
         }
     }
 }
@@ -99,6 +107,19 @@ impl<T: AsyncWrite> AsyncWrite for XP3FileStream<T> {
                 *written += written_size as u64;
                 Poll::Ready(Ok(written_size))
             }
+            XP3StreamProj::CompressedTransformed {
+                stream,
+                written,
+                transform,
+            } => {
+                // Transform the plaintext first, then compress the ciphertext;
+                // the stored ADLR still covers the caller's plaintext bytes.
+                let mut tmp = buf.to_vec();
+                transform.apply(*written, &mut tmp)?;
+                let written_size = ready!(stream.poll_write(cx, &tmp))?;
+                *written += written_size as u64;
+                Poll::Ready(Ok(written_size))
+            }
         }
     }
 
@@ -107,6 +128,7 @@ impl<T: AsyncWrite> AsyncWrite for XP3FileStream<T> {
             XP3StreamProj::Compressed(stream) => stream.poll_flush(cx),
             XP3StreamProj::Raw { stream, .. } => stream.poll_flush(cx),
             XP3StreamProj::Transformed { stream, .. } => stream.poll_flush(cx),
+            XP3StreamProj::CompressedTransformed { stream, .. } => stream.poll_flush(cx),
         }
     }
 
@@ -115,6 +137,7 @@ impl<T: AsyncWrite> AsyncWrite for XP3FileStream<T> {
             XP3StreamProj::Compressed(stream) => stream.poll_shutdown(cx),
             XP3StreamProj::Raw { stream, .. } => stream.poll_shutdown(cx),
             XP3StreamProj::Transformed { stream, .. } => stream.poll_shutdown(cx),
+            XP3StreamProj::CompressedTransformed { stream, .. } => stream.poll_shutdown(cx),
         }
     }
 }

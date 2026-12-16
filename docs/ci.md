@@ -5,7 +5,7 @@
 | 任务 | 检查内容 |
 |---|---|
 | Resource and UI contracts | 共用控件与异常回退边界；四语言资源键、重复定义、教程标题/正文和条目数；检查器自身的故障注入回归 |
-| Android host tests and lint | JDK 17、SDK 35、Build Tools 34.0.0、Gradle Wrapper 8.9；独立 Python 字段依赖对照、Clang printf 对照；Android JVM 单测、Lint、Debug 打包 |
+| Android host tests and lint | JDK 17、SDK 36、Build Tools 36.0.0、Gradle Wrapper 8.14.9；独立 Python 字段依赖对照、Clang printf 对照；Android JVM 单测、Lint、Debug 打包 |
 | cargo test | Rust workspace、sevenz-rust/rars vendored fork 单测、Clippy；保留现有兄弟仓依赖配置 |
 
 相同分支或 PR 的新运行会取消旧运行。工作流仅有仓库读取权限；PR 的 Gradle 缓存只读。

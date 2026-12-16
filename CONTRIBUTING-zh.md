@@ -115,8 +115,8 @@ thread {
   ```
 - **Android NDK**（r28+）：设置 `ANDROID_NDK_HOME` 或放在 `ANDROID_HOME/ndk/`
 - **cargo-ndk**：`cargo install cargo-ndk`
-- **JDK**：17；使用仓库自带 Gradle Wrapper（8.9）
-- **Android SDK**：API 35 平台和 Build Tools 34.0.0
+- **JDK**：17；使用仓库自带 Gradle Wrapper（8.14.9）
+- **Android SDK**：API 36 平台和 Build Tools 36.0.0
 
 ### 构建
 

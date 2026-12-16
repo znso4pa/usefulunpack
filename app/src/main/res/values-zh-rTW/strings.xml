@@ -751,6 +751,8 @@
     <string name="cli_cmp_more">……另有 %1$s 處差異</string>
     <string name="cli_cmp_line">%1$s  %2$s  %3$s</string>
     <string name="cli_strings_header">%1$s · %2$s 條可列印字串</string>
+    <string name="cli_entropy_progress">熵 %1$s / %2$s</string>
+    <string name="cli_strings_progress">字串 %1$s / %2$s</string>
     <string name="cli_strings_none">%1$s：沒有 %2$s 字元以上的可列印字串</string>
     <string name="cli_strings_bad_enc">未知編碼：%1$s（ascii / utf16le）</string>
     <string name="cli_strings_bad_min">最短長度需在 1–1024 之間：%1$s</string>

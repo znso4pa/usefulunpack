@@ -751,6 +751,8 @@
     <string name="cli_cmp_more">…ほかに %1$s 件の相違</string>
     <string name="cli_cmp_line">%1$s  %2$s  %3$s</string>
     <string name="cli_strings_header">%1$s · %2$s 件の文字列</string>
+    <string name="cli_entropy_progress">エントロピー %1$s / %2$s</string>
+    <string name="cli_strings_progress">文字列 %1$s / %2$s</string>
     <string name="cli_strings_none">%1$s：%2$s 文字以上の表示可能な文字列はありません</string>
     <string name="cli_strings_bad_enc">不明なエンコーディング：%1$s（ascii / utf16le）</string>
     <string name="cli_strings_bad_min">最小長は 1–1024 の範囲で指定してください：%1$s</string>

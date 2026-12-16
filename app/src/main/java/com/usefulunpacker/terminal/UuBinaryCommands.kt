@@ -9,12 +9,14 @@ import com.usefulunpacker.UuCommands.SrcSpec
 
 /** `uu hex <file> [offset] [len]` — 十六进制查看（默认 0 / 512B，上限 8KB）。 */
 internal fun UuCommands.hex(args: List<String>, ctx: Ctx): Result {
-    rejectUnknownFlags(ctx, args)?.let { return it }
-    if (args.isEmpty()) return needFile()
-    val f = UuText.resolve(ctx.cwd, args[0])
-    if (!f.isFile) return Result(UuText.notFound(ctx.str, args[0]), 1)
-    val offset = args.getOrNull(1)?.let { parseNum(it) } ?: 0L
-    val len = (args.getOrNull(2)?.let { parseNum(it) } ?: 512L).coerceIn(1L, HEX_MAX_BYTES)
+    rejectUnknownFlags(ctx, args, listOf("-j"))?.let { return it }
+    val pa = splitFlags(args, emptyList(), listOf("-j"))
+    if (pa.pos.isEmpty()) return needFile()
+    if (pa.pos.size > 3) return Result(usageFor("hex"), 2)
+    val f = UuText.resolve(ctx.cwd, pa.pos[0])
+    if (!f.isFile) return Result(UuText.notFound(ctx.str, pa.pos[0]), 1)
+    val offset = pa.pos.getOrNull(1)?.let { parseNum(it) } ?: 0L
+    val len = (pa.pos.getOrNull(2)?.let { parseNum(it) } ?: 512L).coerceIn(1L, HEX_MAX_BYTES)
     val buf = ByteArray(len.toInt())
     val n = try {
         java.io.RandomAccessFile(f, "r").use { raf ->
@@ -23,6 +25,24 @@ internal fun UuCommands.hex(args: List<String>, ctx: Ctx): Result {
         }
     } catch (e: Exception) { -1 }
     if (n < 0) return Result(UuText.failed(ctx.str, f.name), 1)
+    if ("-j" in pa.bools) {
+        val bytes = buf.copyOf(n)
+        val hex = bytes.joinToString("") { "%02X".format(it.toInt() and 0xFF) }
+        val ascii = bytes.joinToString("") { b ->
+            val v = b.toInt() and 0xFF
+            if (v in 0x20..0x7E) v.toChar().toString() else "."
+        }
+        val next = offset + n
+        return Result(org.json.JSONObject()
+            .put("offset", offset)
+            .put("fileSize", f.length())
+            .put("length", n)
+            .put("hex", hex)
+            .put("ascii", ascii)
+            .put("nextOffset", next)
+            .put("eof", next >= f.length())
+            .toString())
+    }
     val sb = StringBuilder()
     sb.append(f.name).append("  ").append(ctx.text(R.string.cli_hex_range,
         "0x%08X".format(offset), n.toString())).append('\n')

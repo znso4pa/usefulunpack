@@ -10,8 +10,10 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
 /** A session's task mode narrows the tool list after permission checks. */
 internal enum class AgentTaskMode(val labelId: Int, private val names: Set<String>? = null) {
     GENERAL(R.string.agent_mode_general),
-    LOOKUP(R.string.agent_mode_lookup, setOf("WORKSPACE_LIST", "ARCHIVE_LIST", "DETECT_GAME_ENGINE", "SCAN", "COMPARE_DIRECTORY")),
-    ARCHIVES(R.string.agent_mode_archives, setOf("WORKSPACE_LIST", "ARCHIVE_LIST", "SCAN", "EXTRACT", "COMPRESS")),
+    LOOKUP(R.string.agent_mode_lookup, setOf("WORKSPACE_LIST", "ARCHIVE_LIST", "DETECT_GAME_ENGINE", "SCAN",
+        "BINARY_INSPECT", "BINARY_READ", "BINARY_ENTROPY", "BINARY_STRINGS", "BINARY_STRUCT", "COMPARE_DIRECTORY")),
+    ARCHIVES(R.string.agent_mode_archives, setOf("WORKSPACE_LIST", "ARCHIVE_LIST", "SCAN",
+        "BINARY_INSPECT", "BINARY_READ", "BINARY_ENTROPY", "BINARY_STRINGS", "BINARY_STRUCT", "EXTRACT", "COMPRESS")),
     LOCALIZATION(R.string.agent_mode_localization, setOf("WORKSPACE_LIST", "ARCHIVE_LIST", "DETECT_GAME_ENGINE",
         "VN_INSPECT", "LOCALIZATION_CHECK", "COMPARE_DIRECTORY", "REFERENCE_SEARCH", "REFERENCE_READ", "WRITE_TEXT", "EXTRACT", "COMPRESS")),
     SCRIPTS(R.string.agent_mode_scripts, setOf("WORKSPACE_LIST", "REFERENCE_SEARCH", "REFERENCE_READ", "RUN_UU", "RUN_UUT"));
@@ -82,15 +84,26 @@ internal data class AgentTool(val name: String, val schema: JSONObject, val read
         val parameters = schema.getJSONObject("function").getJSONObject("parameters")
         val properties = parameters.getJSONObject("properties")
         val required = parameters.getJSONArray("required")
-        return (0 until required.length()).all { input.has(required.getString(it)) } &&
-            input.keys().asSequence().all { key ->
-                val value = input.opt(key)
-                when (properties.optJSONObject(key)?.optString("type")) {
-                    "string" -> value is String
-                    "boolean" -> value is Boolean
-                    "array" -> value is JSONArray && (0 until value.length()).all { value.opt(it) is String }
+        fun valid(value: Any?, schema: JSONObject?): Boolean {
+            if (schema == null) return false
+            return when (schema.optString("type")) {
+                "string" -> value is String
+                "boolean" -> value is Boolean
+                "integer" -> when (value) {
+                    is Int, is Long -> true
+                    is Number -> value.toDouble().let { it.isFinite() && it == Math.floor(it) && it >= Int.MIN_VALUE && it <= Long.MAX_VALUE }
                     else -> false
                 }
+                "array" -> value is JSONArray && (0 until value.length()).all {
+                    valid(value.opt(it), schema.optJSONObject("items"))
+                }
+                "object" -> value is JSONObject
+                else -> false
+            }
+        }
+        return (0 until required.length()).all { input.has(required.getString(it)) } &&
+            input.keys().asSequence().all { key ->
+                valid(input.opt(key), properties.optJSONObject(key))
             } && (name != "RUN_UU" || !callsScriptFile(input.getJSONArray("argv")))
     }
 

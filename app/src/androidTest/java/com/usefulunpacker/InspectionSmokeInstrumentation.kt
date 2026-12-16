@@ -3,6 +3,7 @@ package com.usefulunpacker
 import android.app.Activity
 import android.app.Instrumentation
 import android.os.Bundle
+import android.net.Uri
 import android.content.Intent
 import android.app.AlertDialog
 import android.view.View
@@ -76,11 +77,33 @@ class InspectionSmokeInstrumentation : Instrumentation() {
             val encodingDraft=TranslationDraft.open(encodingSource,"UTF-8","CP932")
             encodingDraft.edit(0,"①")
             check(encodingDraft.export().readBytes().contentEquals(byteArrayOf(0x87.toByte(),0x40)));checks++
+            stage = "binary-analysis"
+            val binary = root.resolve("binary.bin").apply {
+                writeBytes(java.nio.ByteBuffer.allocate(24).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                    .put("MAGI".toByteArray(Charsets.US_ASCII)).putInt(7).putLong(123L)
+                    .put("Hello".toByteArray(Charsets.US_ASCII)).array())
+            }
+            File(root, "binary-schema.json").writeText("""{"name":"Sample","fields":[{"name":"magic","type":"bytes","length":4},{"name":"version","type":"u32le"}]}""")
+            val binaryCtx = UuCommands.Ctx(null, root, str = { id, args -> targetContext.getString(id, *args) })
+            val entropy = UuCommands.dispatch(listOf("entropy", "binary.bin", "0", "24"), binaryCtx)
+            check(entropy.exitCode == 0 && JSONObject(entropy.text).getLong("scannedBytes") == 24L); checks++
+            val parsed = UuCommands.dispatch(listOf("struct", "binary.bin", "binary-schema.json"), binaryCtx)
+            val parsedJson = JSONObject(parsed.text)
+            check(parsed.exitCode == 0 && parsedJson.getBoolean("ok") &&
+                parsedJson.getJSONArray("fields").getJSONObject(1).getLong("value") == 7L); checks++
+            val hexJson = JSONObject(UuCommands.dispatch(listOf("hex", "binary.bin", "0", "8", "-j"), binaryCtx).text)
+            check(hexJson.getString("hex") == "4D41474907000000" && hexJson.getLong("nextOffset") == 8L); checks++
+            check(UuCommands.pipeFilter(listOf("json", "nextOffset"), hexJson.toString())?.first == "8"); checks++
+            check(BinaryAnalysis.strings(binary, 0, null, 4, "ascii", 10, checkCancelled = {}).getJSONArray("strings").toString().contains("Hello")); checks++
             stage = "uut"
             val workspace=McpWorkspace(root)
             val worker=McpArchiveWorker(workspace)
             McpTasks(execute=worker::execute).use { tasks ->
                 val runtime=WorkspaceSkillRuntime(workspace,tasks)
+                val binaryParse = runtime.invokeSkill("BINARY_STRUCT", JSONObject().put("path", "binary.bin")
+                    .put("schema", JSONObject(File(root, "binary-schema.json").readText())))
+                check(!binaryParse.isError && binaryParse.data.getBoolean("ok") &&
+                    binaryParse.data.getJSONArray("fields").getJSONObject(0).getString("hex") == "4D414749"); checks++
                 val run=runtime.invokeSkill("RUN_UUT",JSONObject().put("script",
                     "uu dircmp a a -j\nuu check a/script.txt b/script.txt --profile named -j").put("waitMs",15000))
                 check(!run.isError && run.data.getString("state")=="SUCCESS"); checks++
@@ -132,6 +155,12 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                 if(predicate(view)) return view
                 if(view is ViewGroup) for(i in 0 until view.childCount) find(view.getChildAt(i),predicate)?.let { return it }
                 return null
+            }
+            fun isRowInput(view: View, row: Int): Boolean {
+                if (view !is UuTextField) return false
+                val base = targetContext.getString(R.string.line_edit_row_input, row)
+                val desc = view.contentDescription?.toString().orEmpty()
+                return desc == base || desc.startsWith(base + " \u00b7 ")
             }
             onMain {
                 val rootView=checkNotNull(dialog?.window?.decorView)
@@ -442,7 +471,7 @@ class InspectionSmokeInstrumentation : Instrumentation() {
             waitForIdleSync()
             fun outputRowVisible(): Boolean {
                 val row = find(checkNotNull(dialog?.window?.decorView)) {
-                    it is UuTextField && it.contentDescription == targetContext.getString(R.string.line_edit_row_input, 40)
+                    it is UuTextField && isRowInput(it, 40)
                 }
                 return row?.getGlobalVisibleRect(android.graphics.Rect()) == true
             }
@@ -521,7 +550,7 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                 repeat(80) {
                     if(row==null) {
                         onMain { row=dialog?.window?.decorView?.let { view -> find(view) { it is UuTextField &&
-                            it.contentDescription==checkNotNull(activity).getString(R.string.line_edit_row_input,1) && it.isShown } as? UuTextField } }
+                            isRowInput(it, 1) && it.isShown } as? UuTextField } }
                         if(row==null) Thread.sleep(100)
                     }
                 }
@@ -621,7 +650,7 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                 }
                 check(draft.value(0)=="Hello {name}");checks++
                 onMain {
-                    checkNotNull(find(checkNotNull(dialog?.window?.decorView)) { it is UuTextField && it.contentDescription==checkNotNull(activity).getString(R.string.line_edit_row_input,1) } as? UuTextField).setText("persisted {name}")
+                    checkNotNull(find(checkNotNull(dialog?.window?.decorView)) { it is UuTextField && isRowInput(it, 1) } as? UuTextField).setText("persisted {name}")
                 }
                 var saved=false
                 repeat(80) {
@@ -636,7 +665,7 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                     it is UuButton && it.isShown && it.text.toString()==checkNotNull(activity).getString(label)
                 })
                 fun currentRow(): UuTextField = checkNotNull(find(checkNotNull(dialog?.window?.decorView)) {
-                    it is UuTextField && it.isShown && it.contentDescription==checkNotNull(activity).getString(R.string.line_edit_row_input,1)
+                    it is UuTextField && it.isShown && isRowInput(it, 1)
                 } as? UuTextField)
                 stage="translation-rejected-paste"
                 onMain {
@@ -744,7 +773,7 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                 }
                 waitForIdleSync()
                 fun thirdRow()=checkNotNull(find(checkNotNull(dialog?.window?.decorView)) {
-                    it is UuTextField && it.isShown && it.contentDescription==targetContext.getString(R.string.line_edit_row_input,3)
+                    it is UuTextField && it.isShown && isRowInput(it, 3)
                 } as? UuTextField)
                 onMain {
                     draft.setBatch(TranslationBatchCheckpoint(TranslationBatchPlan(0,3,1,3,32000,"Translate selected rows"),signature="a".repeat(64)))
@@ -865,7 +894,7 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                 val workbenchTab = checkNotNull(tab)
                 val panel = checkNotNull(workbenchTab.translationWorkbench).content
                 fun localInput(row: Int, parent: View = panel) = find(parent) {
-                    it is UuTextField && it.contentDescription == targetContext.getString(R.string.line_edit_row_input, row)
+                    it is UuTextField && isRowInput(it, row)
                 } as? UuTextField
                 var ready = false
                 repeat(80) {
@@ -1004,10 +1033,22 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                         checkNotNull(sessionRow).performClick()
                     }
                     onMain {
-                        checkNotNull(find(checkNotNull(picker.window?.decorView)) {
-                            it is UuChoiceCell && it.text.toString() == title
-                        }).performClick()
+                        (find(checkNotNull(picker.window?.decorView)) { it is UuTextField } as? UuTextField)
+                            ?.setText(title)
                     }
+                    waitForIdleSync()
+                    var choice: View? = null
+                    repeat(80) {
+                        if (choice == null) {
+                            onMain {
+                                choice = find(checkNotNull(picker.window?.decorView)) {
+                                    it is UuChoiceCell && it.text.toString().contains(title)
+                                }
+                            }
+                            if (choice == null) Thread.sleep(50)
+                        }
+                    }
+                    onMain { checkNotNull(choice).performClick() }
                 }
                 pickSavedWorkbench()
                 var restored: TabState? = null
@@ -1071,6 +1112,45 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                 check(sampleDir.deleteRecursively())
             }
             check(original.contentEquals(a.resolve("script.txt").readBytes())); checks++
+            val pluginZip = File("/sdcard/Download/sample-uupk.zip")
+            val pluginSample = File("/sdcard/Download/uu-plugin-test.uupk")
+            if (pluginZip.isFile && pluginSample.isFile) {
+                stage = "plugin"
+                val pluginCtx = targetContext
+                val pluginTemp = Files.createTempDirectory(pluginCtx.cacheDir.toPath(), "uu-plugin-smoke-").toFile()
+                var installedPlugin: LocalPlugin? = null
+                try {
+                    val plugin = PluginStore.install(pluginCtx, Uri.fromFile(pluginZip))
+                    installedPlugin = plugin
+                    check(plugin.id == "sample-uupk" && plugin.extensions == listOf("uupk") &&
+                        plugin.canList && plugin.canExtract && plugin.canPack); checks++
+                    PluginStore.setEnabled(pluginCtx, plugin.id, true)
+                    PluginRegistry.refresh(pluginCtx)
+                    check(PluginRegistry.formatFor("probe.uupk") == "plugin:${plugin.id}"); checks++
+                    val library = PluginStore.verifiedLibrary(plugin).absolutePath
+                    val archive = File(pluginTemp, "probe.uupk").apply { writeBytes(pluginSample.readBytes()) }
+                    val listed = JSONObject(PluginCore.pluginCall(library, "list",
+                        JSONObject().put("archive", archive.absolutePath).toString()).orEmpty())
+                    check(listed.getJSONArray("entries").length() == 2); checks++
+                    val pluginOut = File(pluginTemp, "out")
+                    val extracted = JSONObject(PluginCore.pluginCall(library, "extract",
+                        JSONObject().put("archive", archive.absolutePath).put("output", pluginOut.absolutePath).toString()).orEmpty())
+                    check(extracted.getInt("extracted") == 2 && File(pluginOut, "hello.txt").readText() == "Hello plugin\n" &&
+                        File(pluginOut, "sub/data.bin").readBytes().contentEquals(ByteArray(16) { it.toByte() })); checks++
+                    val packSource = File(pluginTemp, "pack-src").apply { mkdirs(); resolve("p.txt").writeText("Packed") }
+                    val packed = File(pluginTemp, "packed.uupk")
+                    val pack = JSONObject(PluginCore.pluginCall(library, "pack",
+                        JSONObject().put("source", packSource.absolutePath).put("output", packed.absolutePath).toString()).orEmpty())
+                    check(pack.getInt("packed") == 1 && packed.isFile); checks++
+                    PluginStore.setEnabled(pluginCtx, plugin.id, false)
+                    check(PluginRegistry.formatFor("probe.uupk") == null); checks++
+                    check(PluginStore.remove(pluginCtx, plugin) && !plugin.directory.exists()); checks++
+                    installedPlugin = null
+                } finally {
+                    try { installedPlugin?.let { PluginStore.remove(pluginCtx, it) } } catch (_: Throwable) {}
+                    pluginTemp.deleteRecursively()
+                }
+            }
             outcome.putString("inspection_state","pass")
         } catch (e: Throwable) {
             code=Activity.RESULT_CANCELED

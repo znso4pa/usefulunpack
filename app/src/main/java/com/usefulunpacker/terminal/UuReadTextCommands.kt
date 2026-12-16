@@ -195,16 +195,14 @@ internal fun UuCommands.strings(args: List<String>, ctx: Ctx): Result {
     val min = if (minRaw == null) STRINGS_MIN_DEFAULT
               else parseNum(minRaw)?.takeIf { it in 1..1024 }?.toInt()
                   ?: return Result(ctx.text(R.string.cli_strings_bad_min, minRaw), 2)
-    val enc = pa.values["-e"]?.lowercase() ?: "ascii"
-    if (enc !in setOf("ascii", "utf16le")) {
-        return Result(ctx.text(R.string.cli_strings_bad_enc, enc), 2)
+    val encRaw = pa.values["-e"]?.lowercase() ?: "ascii"
+    val enc = try { BinaryAnalysis.normalizeStringEncoding(encRaw) } catch (_: IllegalArgumentException) {
+        return Result(ctx.text(R.string.cli_strings_bad_enc, encRaw), 2)
     }
     val maxRaw = pa.values["-n"]
     val maxParsed = if (maxRaw == null) STRINGS_MAX_PRINT
                     else parseNum(maxRaw)?.takeIf { it >= 0 }?.toInt()
                         ?: return Result(ctx.text(R.string.cli_bad_num, maxRaw), 2)
-    // `-n 0` 按常见约定当「不限量」。真当成 0 上限的话每条都走"超出上限"分支，
-    // 最后 hits 仍是 0，于是报「没有可打印串」—— 而文件里明明有一堆。
     val max = if (maxParsed == 0) Int.MAX_VALUE else maxParsed
 
     var temp: File? = null
@@ -219,17 +217,42 @@ internal fun UuCommands.strings(args: List<String>, ctx: Ctx): Result {
         val size = src.length()
         val take = minOf(size, cap)
         if (take <= 0L) return Result(ctx.text(R.string.cli_strings_none, spec, min.toString()))
-        val buf = ByteArray(take.toInt())
-        val n = java.io.FileInputStream(src).use { readFully(it, buf) }
 
         val out = StringBuilder()
         var hits = 0
         var hidden = 0L
-        scanRuns(buf, n, min, enc == "utf16le") { at, s ->
-            if (hits < max) {
-                out.append("  ").append("0x%08X".format(at)).append("  ").append(s).append('\n')
-                hits++
-            } else hidden++
+        var cursor = 0L
+        val scanMin = min.coerceAtMost(256)
+        ctx.registerCancel?.invoke { }
+        try {
+            while (cursor < take && hits < max) {
+                val pageStart = cursor
+                val pageLength = minOf(take - cursor, BinaryAnalysis.MAX_STRING_SCAN.toLong()).toInt()
+                val page = BinaryAnalysis.strings(src, cursor, pageLength, scanMin, enc,
+                    minOf(BinaryAnalysis.MAX_STRINGS, max - hits),
+                    onProgress = progressBuckets { done, _ ->
+                        ctx.progress?.invoke(ctx.text(R.string.cli_strings_progress,
+                            fmt(pageStart + done.coerceAtMost(pageLength.toLong())), fmt(take)))
+                    },
+                    checkCancelled = { ctx.checkCancelled?.invoke() })
+                val found = page.getJSONArray("strings")
+                for (i in 0 until found.length()) {
+                    val item = found.getJSONObject(i)
+                    val text = item.getString("text")
+                    if (text.codePointCount(0, text.length) < min) continue
+                    if (hits < max) {
+                        out.append("  ").append("0x%08X".format(item.getLong("offset"))).append("  ").append(text).append('\n')
+                        hits++
+                    } else hidden++
+                }
+                val next = page.getLong("nextOffset")
+                if (next <= cursor) break
+                cursor = next
+                if (page.getBoolean("eof") || cursor >= take) break
+                if (found.length() == 0 && page.getBoolean("truncated")) break
+            }
+        } catch (_: java.util.concurrent.CancellationException) {
+            return Result(ctx.text(R.string.cli_extract_cancelled), 1)
         }
         if (hits == 0) return Result(ctx.text(R.string.cli_strings_none, spec, min.toString()))
         val head = StringBuilder()

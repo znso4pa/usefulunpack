@@ -45,7 +45,8 @@ internal class WorkspaceSkillRuntime(
     ): AppSkillResult {
         val agentTrace = AppDiagnostics.currentTrace()?.takeIf { it.feature.startsWith("agent_session_") }
         val scope = if (agentTrace == null && tool in setOf(Tool.ARCHIVE_LIST, Tool.SCAN, Tool.DETECT_GAME_ENGINE,
-                Tool.VN_INSPECT, Tool.LOCALIZATION_CHECK, Tool.COMPARE_DIRECTORY, Tool.INSPECT_FILE, Tool.WRITE)) {
+                Tool.VN_INSPECT, Tool.LOCALIZATION_CHECK, Tool.COMPARE_DIRECTORY, Tool.INSPECT_FILE, Tool.WRITE,
+                Tool.BINARY_INSPECT, Tool.BINARY_READ, Tool.BINARY_ENTROPY, Tool.BINARY_STRINGS, Tool.BINARY_STRUCT)) {
             val password = args.opt("password") as? String
             AppDiagnostics.enterIntent("mcp_$stage", secrets = listOfNotNull(password), newChain = true)
         } else null
@@ -221,6 +222,42 @@ internal class WorkspaceSkillRuntime(
                 argument("path"),
                 if (args.has("hexBytes")) intArgument(args, "hexBytes", 16, 512) else 64,
             )
+            Tool.BINARY_INSPECT -> BinaryAnalysis.inspect(binaryFile(argument()))
+            Tool.BINARY_READ -> BinaryAnalysis.read(
+                binaryFile(argument()),
+                if (args.has("offset")) longArgument(args, "offset", 0, Long.MAX_VALUE) else 0L,
+                if (args.has("length")) intArgument(args, "length", 1, BinaryAnalysis.MAX_READ_BYTES) else BinaryAnalysis.DEFAULT_READ_BYTES,
+            )
+            Tool.BINARY_ENTROPY -> BinaryAnalysis.entropy(
+                binaryFile(argument()),
+                if (args.has("offset")) longArgument(args, "offset", 0, Long.MAX_VALUE) else 0L,
+                if (args.has("length")) intArgument(args, "length", 1, BinaryAnalysis.MAX_ENTROPY_SCAN) else null,
+                if (args.has("blockSize")) intArgument(args, "blockSize", 64, 1024 * 1024) else 4096,
+            )
+            Tool.BINARY_STRINGS -> {
+                val encoding = if (args.has("encoding")) argument("encoding") else "ascii"
+                val normalized = try { BinaryAnalysis.normalizeStringEncoding(encoding) } catch (_: IllegalArgumentException) {
+                    throw mcpInputError("Unsupported string encoding: $encoding")
+                }
+                BinaryAnalysis.strings(
+                    binaryFile(argument()),
+                    if (args.has("offset")) longArgument(args, "offset", 0, Long.MAX_VALUE) else 0L,
+                    if (args.has("length")) intArgument(args, "length", 1, BinaryAnalysis.MAX_STRING_SCAN) else null,
+                    if (args.has("minLength")) intArgument(args, "minLength", 1, 256) else 4,
+                    normalized,
+                    if (args.has("limit")) intArgument(args, "limit", 1, BinaryAnalysis.MAX_STRINGS) else 50,
+                )
+            }
+            Tool.BINARY_STRUCT -> {
+                val schema = args.optJSONObject("schema")
+                    ?: throw mcpInputError("Expected object argument schema")
+                BinaryAnalysis.struct(
+                    binaryFile(argument()),
+                    if (args.has("offset")) longArgument(args, "offset", 0, Long.MAX_VALUE) else 0L,
+                    schema,
+                    if (args.has("maxBytes")) intArgument(args, "maxBytes", 1, BinaryAnalysis.MAX_STRUCT_BYTES) else BinaryAnalysis.DEFAULT_STRUCT_BYTES,
+                )
+            }
             Tool.APP_SETTINGS -> appSettingsTool(
                 if (args.has("action")) argument("action") else "get",
                 if (args.has("key")) argument("key") else "",
@@ -408,6 +445,29 @@ internal class WorkspaceSkillRuntime(
         } else ""
         val waitMs = if (options.has("waitMs")) intArgument(options, "waitMs", 0, MCP_MAX_WAIT_MS) else 0
         return tasks.submit(listOf(command), script = false, idempotencyKey = idempotencyKey, waitMs = waitMs)
+    }
+
+    private fun binaryFile(path: String): File {
+        val file = workspace.resolve(path)
+        if (!Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS)) {
+            throw mcpInputError("Binary target must be an existing regular file")
+        }
+        return file
+    }
+
+    private fun longArgument(args: JSONObject, key: String, min: Long, max: Long): Long {
+        val raw = args.opt(key)
+        val value = when (raw) {
+            is Int -> raw.toLong()
+            is Long -> raw
+            is Number -> {
+                val d = raw.toDouble()
+                if (d.isFinite() && d == Math.floor(d) && d >= Long.MIN_VALUE && d <= Long.MAX_VALUE) d.toLong() else null
+            }
+            else -> null
+        } ?: throw McpInputException("Expected integer argument $key")
+        if (value !in min..max) throw McpInputException("Argument $key must be between $min and $max")
+        return value
     }
 
     private fun intArgument(args: JSONObject, key: String, min: Int, max: Int): Int {

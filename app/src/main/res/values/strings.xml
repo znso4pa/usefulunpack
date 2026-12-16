@@ -758,6 +758,8 @@
     <string name="cli_cmp_more">… and %1$s more differences</string>
     <string name="cli_cmp_line">%1$s  %2$s  %3$s</string>
     <string name="cli_strings_header">%1$s · %2$s strings</string>
+    <string name="cli_entropy_progress">entropy %1$s / %2$s</string>
+    <string name="cli_strings_progress">strings %1$s / %2$s</string>
     <string name="cli_strings_none">%1$s: no printable strings of %2$s+ characters</string>
     <string name="cli_strings_bad_enc">unknown encoding: %1$s (ascii / utf16le)</string>
     <string name="cli_strings_bad_min">min length must be 1–1024: %1$s</string>

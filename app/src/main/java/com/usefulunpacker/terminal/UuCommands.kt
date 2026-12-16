@@ -97,7 +97,8 @@ internal object UuCommands {
     internal enum class Kind {
         LIST_FORMATS, HELP, DOCS, INFO, LIST, CAT, HASH, GREP, COPY, MV, RENAME, RM, MKDIR,
         TREE, DU, STAT, EXTRACT, PACK, SET, SCAN, CSO, AUDIO, VIDEO,
-        ENC, MVDEC, RMD, ADD, FIND, DIFF, HEX, DD, CMP, STRINGS, SED, TR, GUESS, IMG, FD, B64, DIRCMP, CHECK
+        ENC, MVDEC, RMD, ADD, FIND, DIFF, HEX, DD, CMP, STRINGS, SED, TR, GUESS, IMG, FD, B64, DIRCMP, CHECK,
+        ENTROPY, STRUCT, INSPECT_BINARY, JSON
     }
 
     internal class Cmd(val name: String, val kind: Kind, val summary: String, val usage: String)
@@ -151,10 +152,14 @@ internal object UuCommands {
         Cmd("diff",   Kind.DIFF,         "Compare entry lists of two archives (size-based)", "uu diff <a> <b> [-p pw]"),
         Cmd("dircmp", Kind.DIRCMP, "Read-only directory comparison by relative path and actual bytes", "uu dircmp <source> <target> [-j] [--after N] [--limit N]"),
         Cmd("check", Kind.CHECK, "Local translation checks; optional confirmed named/printf grammar", "uu check <source> <translation> [-j] [--project] [--profile name] [options]"),
-        Cmd("hex",    Kind.HEX,          "Hex dump a byte range",                         "uu hex <file> [offset] [len]"),
+        Cmd("hex",    Kind.HEX,          "Hex dump a byte range (-j JSON)",                  "uu hex <file> [offset] [len] [-j]"),
         Cmd("dd",     Kind.DD,           "Copy a byte range, or splice one into a file",  "uu dd if=<src> of=<dst> [skip=N] [count=N] [seek=N] [-f]"),
         Cmd("cmp",    Kind.CMP,          "Compare two files byte by byte",                "uu cmp <a> <b> [-l] [-s] [-n N]"),
-        Cmd("strings", Kind.STRINGS,     "Extract printable strings (recon)",             "uu strings <file> [min] [-e ascii|utf16le] [-n max] [-a]"),
+        Cmd("strings", Kind.STRINGS,     "Extract printable strings (recon)",             "uu strings <file> [min] [-e ascii|utf8|utf16le|utf16be|shift_jis|gbk] [-n max] [-a]"),
+        Cmd("inspect", Kind.INSPECT_BINARY, "Binary head/tail overview and Apate candidate (JSON)", "uu inspect <file>"),
+        Cmd("entropy", Kind.ENTROPY,     "Shannon entropy block map (JSON)",               "uu entropy <file> [offset] [len]"),
+        Cmd("struct",  Kind.STRUCT,      "Parse a binary file or fN with a JSON schema",   "uu struct <file> <schema.json> [offset]"),
+        Cmd("json",    Kind.JSON,        "Extract a JSON key/index chain (or pipe: ... | json PATH)", "uu json <file.json> <path>"),
         Cmd("sed",    Kind.SED,          "Replace content (text, or hex bytes with --bytes)", "uu sed <from> <to> <file...> [-i] [--bytes]"),
         Cmd("tr",     Kind.TR,           "Transform bytes through a pipeline (xor/add/rot/skip)", "uu tr <file> \"skip 16 | xor 0xAA\" [-o out] [-f]"),
         Cmd("guess",  Kind.GUESS,        "Guess which transform turns a file back into a known format", "uu guess <file>"),
@@ -178,7 +183,7 @@ internal object UuCommands {
         val trace = AppDiagnostics.begin("command", secrets)
         val result = AppDiagnostics.withTrace(trace) { dispatchCommand(argv, ctx) }
         // A missing interactive argument requests a picker; comparisons use exit 1 for differences.
-        val failure = if (result.exitCode != 0 && result.picker == null && !(result.exitCode == 1 && name in setOf("cmp", "diff", "dircmp", "check")))
+        val failure = if (result.exitCode != 0 && result.picker == null && !(result.exitCode == 1 && name in setOf("cmp", "diff", "dircmp", "check", "struct")))
             trace.fail(FailureCode.COMMAND, "Command exit=${result.exitCode}") else null
         trace.note("exit=${result.exitCode}")
         return Result(result.text, result.exitCode, result.picker, failure)
@@ -232,6 +237,10 @@ internal object UuCommands {
                 Kind.DD -> dd(args, ctx)
                 Kind.CMP -> cmp(args, ctx)
                 Kind.STRINGS -> strings(args, ctx)
+                Kind.ENTROPY -> entropy(args, ctx)
+                Kind.STRUCT -> struct(args, ctx)
+                Kind.INSPECT_BINARY -> inspectBinary(args, ctx)
+                Kind.JSON -> json(args, ctx)
                 Kind.SED -> sed(args, ctx)
                 Kind.TR -> tr(args, ctx)
                 Kind.GUESS -> guess(args, ctx)
@@ -315,10 +324,10 @@ internal object UuCommands {
             "-e <scheme>   " to "encrypt the pack (uu c, xp3 only): cxdec | hashcrypt | fatecrypt (alias fsn) | appliquecrypt | flyingshinecrypt | alteredpinkcrypt | dameganecrypt | natsupochicrypt | okibacrypt | dieselminecrypt — cxdec needs xp3filter.tjs/.tpm or an encrypted .xp3 in the folder, the keyless ones need nothing",
             "--post <pipe> " to "apply a reversible transform pipeline to the finished archive (uu c, single output only) — read it back with uu tr",
             "--pre <pipe>   " to "transform the archive before listing/extracting (uu l / uu x): feeds the transformed bytes to list/extract, refuses if the result is not a recognised format, and prints a warning — a convenience over uu tr | uu x",
-            "-e <enc>      " to "source text encoding (uu cat) · ascii | utf16le (uu strings)",
+            "-e <enc>      " to "source text encoding (uu cat) · ascii | utf8 | utf16le | utf16be | shift_jis | gbk (uu strings)",
             "-o <dir>      " to "output directory (uu x / mvdec / img; for uu x the entries then follow unambiguously)",
             "-i            " to "case-insensitive search (uu grep) · edit the file in place (uu sed)",
-            "-j            " to "raw entry JSON (uu l): n/s/d/e; structured reports (uu dircmp / check)",
+            "-j            " to "raw entry JSON (uu l): n/s/d/e; structured reports (uu dircmp / check) · byte-range JSON (uu hex)",
             "--after <N>   " to "issue/change cursor returned by the previous report (uu dircmp / check)",
             "--limit <N>   " to "report page size 1-50, default 20 (uu dircmp / check)",
             "--project " to "check paired text directories by relative paths, with coverage and hashes (uu check)",
@@ -349,7 +358,7 @@ internal object UuCommands {
         sb.append("-".repeat(8)).append('\n')
         sb.append("  fN            ").append("descriptor from \"ls\" / \"uu scan\" — uu l f0 / uu x f0 / uu dd if=f0 of=part.bin\n")
         sb.append("  * ?           ").append("wildcards expand in the current dir — uu x *.zip / uu hash *.png\n")
-        sb.append("  |             ").append("pipe into a filter: grep / head / tail / wc / sort(+-r) — uu l a.zip | sort\n")
+        sb.append("  |             ").append("pipe into a filter: grep / head / tail / wc / sort(+-r) / json <path> — uu l a.zip | sort\n")
         sb.append("  > >>          ").append("redirect output to a file (>> appends) — uu l a.zip > list.txt\n")
         sb.append("  && ; ||       ").append("chain: && runs on success, || runs on failure — uu l f0 || uu scan f0\n")
         sb.append("  uu run <file> ").append("run a UUT script: uu run [-k] file.uut [args...] — see below\n")
@@ -821,6 +830,15 @@ internal object UuCommands {
                 val rev = tokens.any { it == "-r" }
                 val sorted = if (rev) lines.sortedDescending() else lines.sorted()
                 sorted.joinToString("\n") to 0
+            }
+            "json" -> {
+                val path = tokens.getOrNull(1)
+                if (path == null) return "" to 2
+                when (val r = JsonPath.extract(input, path)) {
+                    is JsonPathResult.Value -> r.text to 0
+                    is JsonPathResult.Missing -> "" to 1
+                    is JsonPathResult.Invalid -> "" to 2
+                }
             }
             "wc" -> {
                 val linesOnly = tokens.any { it == "-l" }

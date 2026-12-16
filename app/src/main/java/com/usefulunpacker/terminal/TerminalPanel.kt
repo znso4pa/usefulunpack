@@ -716,7 +716,9 @@ internal class TerminalPanel(private val act: MainActivity) {
         if (args.isEmpty()) act.getString(id) else act.getString(id, *args)
     }
 
-    private fun ctx(s: TerminalViewModel.Session, pv: TextView?, owner: Int) = UuCommands.Ctx(
+    private fun ctx(s: TerminalViewModel.Session, pv: TextView?, owner: Int): UuCommands.Ctx {
+        val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+        return UuCommands.Ctx(
         prefs = act.prefs,
         cwd = s.cwd,
         activity = act,
@@ -743,13 +745,16 @@ internal class TerminalPanel(private val act: MainActivity) {
         registerCancel = { thunk ->
             val ownerTrace = AppDiagnostics.currentTrace()
             cancelThunk = {
+                cancelled.set(true)
                 if (ownerTrace?.chain?.isEnded() != true) {
                     ownerTrace?.cancelled()
                     AppDiagnostics.invokeCallback(ownerTrace) { thunk() }
                 }
             }
         },
-    )
+        checkCancelled = { if (cancelled.get()) throw java.util.concurrent.CancellationException() },
+        )
+    }
 
     private fun runUu(rest: List<String>, c: UuCommands.Ctx): Outcome {
         if (rest.isEmpty()) return Outcome.Text(UuCommands.renderHelp(c))

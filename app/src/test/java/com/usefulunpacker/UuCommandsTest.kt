@@ -1,5 +1,6 @@
 package com.usefulunpacker
 
+import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -1180,13 +1181,97 @@ class UuCommandsTest {
         val none = UuCommands.dispatch(listOf("strings", "m.bin", "5"), c)
         assertEquals(none.text, 0, none.exitCode)
         assertFalse(none.text, none.text.contains("AAAA"))
-        // 参数错：min 越界 / 未知编码 / 非数字
+        // 参数错：min 越界 / 未知编码 / 非数字；utf8 现在是合法编码
         assertEquals(2, UuCommands.dispatch(listOf("strings", "m.bin", "0"), c).exitCode)
         assertEquals(2, UuCommands.dispatch(listOf("strings", "m.bin", "9999"), c).exitCode)
-        assertEquals(2, UuCommands.dispatch(listOf("strings", "m.bin", "-e", "utf8"), c).exitCode)
+        assertEquals(0, UuCommands.dispatch(listOf("strings", "m.bin", "-e", "utf8"), c).exitCode)
+        assertEquals(2, UuCommands.dispatch(listOf("strings", "m.bin", "-e", "latin1"), c).exitCode)
         assertEquals(2, UuCommands.dispatch(listOf("strings", "m.bin", "-n", "xx"), c).exitCode)
         // 文件不存在 → 1（notFound 的既有约定，同 uu hex / uu cat；不是 cmp 那种 0/1/2 三态）
         assertEquals(1, UuCommands.dispatch(listOf("strings", "nope.bin"), c).exitCode)
+    }
+
+    @Test
+    fun hexJsonAndJsonPathSelectionExposeMachineReadableLoopShapes() {
+        val dir = tmp.root.resolve("jsonloop").apply { mkdirs() }
+        File(dir, "a.bin").writeBytes(byteArrayOf(0x41, 0x42, 0x00, 0x7F, 0x0A))
+        val report = """{"summary":{"max":7.25},"fields":[{"offset":16}],"ok":true}"""
+        File(dir, "report.json").writeText(report)
+        val c = UuCommands.Ctx(prefs = null, cwd = dir, str = argStr())
+
+        val hex = UuCommands.dispatch(listOf("hex", "a.bin", "1", "3", "-j"), c)
+        assertEquals(hex.text, 0, hex.exitCode)
+        val hexJson = JSONObject(hex.text)
+        assertEquals("42007F", hexJson.getString("hex"))
+        assertEquals("B..", hexJson.getString("ascii"))
+        assertEquals(4L, hexJson.getLong("nextOffset"))
+        assertFalse(hexJson.getBoolean("eof"))
+
+        val selected = UuCommands.dispatch(listOf("json", "report.json", "summary.max"), c)
+        assertEquals(selected.text, 0, selected.exitCode)
+        assertEquals("7.25", selected.text)
+        assertEquals("16", UuCommands.pipeFilter(listOf("json", "fields[0].offset"), report)!!.first)
+        assertEquals(1, UuCommands.pipeFilter(listOf("json", "missing"), report)!!.second)
+        assertEquals(2, UuCommands.pipeFilter(listOf("json", "fields[x]"), report)!!.second)
+        assertTrue(UuCommands.pipeFilter(listOf("json", "fields[0].offset"), report)!!.first.isNotEmpty())
+        assertEquals(1, UuCommands.dispatch(listOf("json", "report.json", "missing"), c).exitCode)
+        assertEquals(1, UuCommands.dispatch(listOf("json", "nope.json", "a"), c).exitCode)
+    }
+
+    @Test
+    fun stringsReadsWideEncodingsAndInspectReportsApateCandidate() {
+        val dir = tmp.root.resolve("binanalysis2").apply { mkdirs() }
+        val mask = ByteArray(32) { 0x20 }
+        val head = byteArrayOf(0x50, 0x4B, 0x03, 0x04) + "テスト".toByteArray(java.nio.charset.Charset.forName("Shift_JIS")) + ByteArray(12) { 1 }
+        val original = head + ByteArray(40) { 2 }
+        val disguised = mask + original.copyOfRange(32, original.size) + head.reversedArray() +
+            java.nio.ByteBuffer.allocate(4).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(32).array()
+        File(dir, "masked.bin").writeBytes(disguised)
+        File(dir, "wide.bin").writeBytes("テスト".toByteArray(java.nio.charset.Charset.forName("Shift_JIS")))
+        val c = UuCommands.Ctx(prefs = null, cwd = dir, str = argStr())
+
+        val wide = UuCommands.dispatch(listOf("strings", "wide.bin", "2", "-e", "shift_jis"), c)
+        assertEquals(wide.text, 0, wide.exitCode)
+        assertTrue(wide.text, wide.text.contains("テスト"))
+
+        val report = UuCommands.dispatch(listOf("inspect", "masked.bin"), c)
+        assertEquals(report.text, 0, report.exitCode)
+        val json = JSONObject(report.text)
+        val apate = json.getJSONObject("apate")
+        assertEquals(32L, apate.getLong("maskLength"))
+        assertEquals("zip", apate.getString("recognizedHeader"))
+    }
+
+    @Test
+    fun entropyAndStructCommandsReturnBoundedJsonReports() {
+        val dir = tmp.root.resolve("binanalysis").apply { mkdirs() }
+        val bytes = java.nio.ByteBuffer.allocate(16).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            .put("MAGI".toByteArray(Charsets.US_ASCII)).putInt(7)
+            .put("12345678".toByteArray(Charsets.US_ASCII)).array()
+        File(dir, "sample.bin").writeBytes(bytes)
+        File(dir, "schema.json").writeText(JSONObject().put("name", "Sample").put("fields", org.json.JSONArray()
+            .put(JSONObject().put("name", "magic").put("type", "bytes").put("length", 4))
+            .put(JSONObject().put("name", "version").put("type", "u32le"))).toString())
+        val c = UuCommands.Ctx(prefs = null, cwd = dir, str = argStr())
+
+        val entropy = UuCommands.dispatch(listOf("entropy", "sample.bin", "0", "16"), c)
+        assertEquals(entropy.text, 0, entropy.exitCode)
+        val entropyJson = JSONObject(entropy.text)
+        assertEquals(16L, entropyJson.getLong("scannedBytes"))
+        assertEquals(1, entropyJson.getJSONArray("blocks").length())
+
+        val struct = UuCommands.dispatch(listOf("struct", "sample.bin", "schema.json"), c)
+        assertEquals(struct.text, 0, struct.exitCode)
+        val structJson = JSONObject(struct.text)
+        assertTrue(structJson.getBoolean("ok"))
+        assertEquals(2, structJson.getJSONArray("fields").length())
+        assertEquals(7L, structJson.getJSONArray("fields").getJSONObject(1).getLong("value"))
+
+        assertEquals(2, UuCommands.dispatch(listOf("entropy", "sample.bin", "bad"), c).exitCode)
+        assertEquals(1, UuCommands.dispatch(listOf("entropy", "missing.bin"), c).exitCode)
+        assertEquals(1, UuCommands.dispatch(listOf("struct", "sample.bin", "missing.json"), c).exitCode)
+        File(dir, "broken.json").writeText("{not json")
+        assertEquals(1, UuCommands.dispatch(listOf("struct", "sample.bin", "broken.json"), c).exitCode)
     }
 
     // ─── 6.3：uu sed（内容替换） ──────────────────────────────────────────

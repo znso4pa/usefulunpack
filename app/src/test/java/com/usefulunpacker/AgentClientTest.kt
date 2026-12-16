@@ -81,8 +81,8 @@ class AgentClientTest {
             },
             WirePair("permission", baseline.copy(permission = AgentPermission.EDIT_FILES),
                 baseline.copy(permission = AgentPermission.FULL_LOCAL)) { a, b ->
-                assertEquals(11, a.first.getJSONArray("tools").length())
-                assertEquals(13, b.first.getJSONArray("tools").length())
+                assertEquals(16, a.first.getJSONArray("tools").length())
+                assertEquals(18, b.first.getJSONArray("tools").length())
                 assertFalse(a.first.getJSONArray("tools").toString().contains("RUN_UUT"))
                 assertTrue(b.first.getJSONArray("tools").toString().contains("RUN_UUT"))
             },
@@ -325,7 +325,7 @@ class AgentClientTest {
                     assertEquals(stable.getJSONObject(index).toString(), attached.getJSONObject(index).toString())
                 }
                 assertFalse(attached.toString().contains("exclude-old-"))
-                assertEquals(7, plain.getJSONArray("tools").length())
+                assertEquals(12, plain.getJSONArray("tools").length())
                 assertEquals(plain.getJSONArray("tools").toString(), guide.getJSONArray("tools").toString())
                 assertEquals(4096, guide.getInt("max_tokens"))
                 assertTrue(guide.toString().toByteArray().size > plain.toString().toByteArray().size)
@@ -662,7 +662,7 @@ class AgentClientTest {
                 val runtime = WorkspaceSkillRuntime(McpWorkspace(root), tasks)
                 val replies = java.util.concurrent.atomic.AtomicInteger()
                 ModelServer { _, _ ->
-                    val final = replies.incrementAndGet() == 6
+                    val final = replies.incrementAndGet() == 12
                     val name = if (final) "WRITE_TEXT" else "WORKSPACE_LIST"
                     val args = if (final) """{"path":"late.txt","text":"late write"}""" else """{"path":"."}"""
                     val call = JSONObject().put("id", "tool").put("type", "function").put("function",
@@ -679,8 +679,8 @@ class AgentClientTest {
                         )
                     }
                     assertEquals("model_rounds", failure.stage)
-                    assertEquals(6, replies.get())
-                    assertEquals((0..4).toList(), events.filter { it.stage == AgentToolStage.SUCCESS }.map { it.callIndex })
+                    assertEquals(12, replies.get())
+                    assertEquals((0..10).toList(), events.filter { it.stage == AgentToolStage.SUCCESS }.map { it.callIndex })
                     assertFalse(root.resolve("late.txt").exists())
                 }
             }
@@ -697,6 +697,7 @@ class AgentClientTest {
                 val skills = runtime.skills()
                 val allowed = AgentPermission.entries.map { it.tools(skills).keys }
                 assertEquals(setOf("WORKSPACE_LIST", "ARCHIVE_LIST", "DETECT_GAME_ENGINE", "VN_INSPECT", "SCAN",
+                    "BINARY_INSPECT", "BINARY_READ", "BINARY_ENTROPY", "BINARY_STRINGS", "BINARY_STRUCT",
                     "REFERENCE_SEARCH", "REFERENCE_READ"), allowed[0])
                 assertEquals(setOf("COMPRESS", "EXTRACT"), allowed[1] - allowed[0])
                 assertEquals(setOf("WRITE_TEXT", "DELETE_FILE"), allowed[2] - allowed[1])
@@ -1033,6 +1034,66 @@ class AgentClientTest {
     }
 
     private data class Reply(val status: String, val body: JSONObject? = null, val location: String? = null)
+
+    @Test fun binaryProbeToolsDriveAnIterativeUnknownFileLoop() {
+        val root = java.nio.file.Files.createTempDirectory("uu-binary-loop-").toFile()
+        try {
+            val sample = root.resolve("sample.bin")
+            val bytes = java.nio.ByteBuffer.allocate(24).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                .put("MAGI".toByteArray(Charsets.US_ASCII)).putInt(7).putLong(123L).put("Hello".toByteArray(Charsets.US_ASCII)).array()
+            sample.writeBytes(bytes)
+            McpTasks { _, _ -> error("No asynchronous jobs expected") }.use { tasks ->
+                val runtime = WorkspaceSkillRuntime(McpWorkspace(root), tasks)
+                val schema = JSONObject().put("name", "Sample").put("fields", JSONArray()
+                    .put(JSONObject().put("name", "magic").put("type", "bytes").put("length", 4))
+                    .put(JSONObject().put("name", "version").put("type", "u32le")))
+                val probes = listOf(
+                    Triple("BINARY_INSPECT", JSONObject().put("path", "sample.bin"), ""),
+                    Triple("BINARY_READ", JSONObject().put("path", "sample.bin").put("offset", 0).put("length", 12), ""),
+                    Triple("BINARY_ENTROPY", JSONObject().put("path", "sample.bin").put("blockSize", 64), ""),
+                    Triple("BINARY_STRINGS", JSONObject().put("path", "sample.bin").put("encoding", "ascii"), ""),
+                    Triple("BINARY_STRUCT", JSONObject().put("path", "sample.bin").put("schema", schema), ""),
+                )
+                var requests = 0
+                val bodies = mutableListOf<JSONObject>()
+                ModelServer { _, body ->
+                    bodies.add(body)
+                    if (requests < probes.size) {
+                        val (name, args, _) = probes[requests]
+                        val call = JSONObject().put("id", "probe$requests").put("type", "function").put("function",
+                            JSONObject().put("name", name).put("arguments", args.toString()))
+                        requests++
+                        Reply("200 OK", JSONObject().put("choices", JSONArray().put(JSONObject().put("message",
+                            JSONObject().put("tool_calls", JSONArray().put(call))))))
+                    } else {
+                        requests++
+                        Reply("200 OK", JSONObject().put("choices", JSONArray().put(JSONObject().put("message",
+                            JSONObject().put("content", "Measured fields at offsets 0 and 4.")))))
+                    }
+                }.use { server ->
+                    val events = mutableListOf<AgentToolEvent>()
+                    val result = AgentClient(checkNotNull(agentEndpoint("http://127.0.0.1:${server.port}/v1")), "test-model", "", AgentRequest())
+                        .complete(emptyList(), "Inspect the unknown sample structure", runtime, onTool = events::add)
+                    assertEquals("Measured fields at offsets 0 and 4.", result)
+                    assertEquals(6, requests)
+                    assertEquals(probes.map { it.first }, events.filter { it.stage == AgentToolStage.SUCCESS }.map { it.name })
+                    assertTrue(events.none { it.failure != null })
+                    val firstTools = bodies.first().getJSONArray("tools")
+                    val names = (0 until firstTools.length()).map { firstTools.getJSONObject(it).getJSONObject("function").getString("name") }
+                    assertTrue(names.containsAll(probes.map { it.first }))
+                    val structSchema = firstTools.getJSONObject(names.indexOf("BINARY_STRUCT")).getJSONObject("function")
+                        .getJSONObject("parameters").getJSONObject("properties")
+                    assertEquals("object", structSchema.getJSONObject("schema").getString("type"))
+                    assertEquals("integer", structSchema.getJSONObject("offset").getString("type"))
+                    val finalMessages = bodies.last().getJSONArray("messages").toString()
+                    assertTrue(finalMessages.contains("MAGI") || finalMessages.contains("4D414749"))
+                    assertTrue(finalMessages.contains("Measured") || finalMessages.contains("version"))
+                }
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 
     private class ModelServer(reply: (String, JSONObject) -> Reply) : AutoCloseable {
         private val listening = ServerSocket(0, 8, InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)))

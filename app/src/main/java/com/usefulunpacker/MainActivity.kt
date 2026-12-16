@@ -244,52 +244,8 @@ class MainActivity : AppCompatActivity() {
         viewPager.offscreenPageLimit = MAX_TABS - 1
         // All fragments stay attached (one per slot); only `tabs.size` are visible.
         viewPager.registerOnPageChangeCallback(object : androidx.viewpager2.widget.ViewPager2.OnPageChangeCallback() {
-            override fun onPageSelected(position: Int) {
-                val selected = tabs.getOrNull(position) ?: return
-                activeTabIndex = position
-                // Dialogs opened from a tab are rooted to it: hide the ones that
-                // don't belong to the now-active tab, restore the ones that do.
-                for (tab in tabs) {
-                    if (tab !== selected) tab.translationWorkbench?.releaseInput()
-                }
-                syncRootedDialogs()
-                syncDrawerToTab()
-                // 终端层按 tab 扎根：切走 GONE 隐藏，切回 owner tab 自动恢复。
-                _terminalPanel?.onTabChanged(tabs.getOrNull(position)?.tabId ?: -1)
-                // OpOverlay cards are scoped to their owning window — switching
-                // tabs sends the running progress "to background".
-                OpOverlay.onActiveTabChanged(
-                    this@MainActivity,
-                    tabs.getOrNull(position)?.tabId ?: -1,
-                    tabs.map { it.tabId }.toSet()
-                )
-                tabAdapter.notifyDataSetChanged()
-                updateTitle()
-                // Per-tab toolbar paste button + batch bar must be re-synced to the
-                // newly-active tab (fileToMove / multiSelectMode are per-tab).
-                updatePasteButton()
-                // 全局多选会话：切换到新 tab 时自动进入多选模式
-                if (globalMultiSelectMode && activeTab.translationWorkbench == null) {
-                    enterMultiSelectMode(activeTab)
-                    // 隐藏其他 tab 的 batch bar（它们不再是活跃 tab）
-                    for (t in tabs) { if (t !== activeTab) syncMultiBar(t) }
-                }
-                syncMultiBar(activeTab)
-                // Re-render an in-tab preview when its tab becomes active again.
-                if (activeTab.previewActive) syncPreview(activeTab)
-                // Re-derive the compression-mode "→" button visibility for the
-                // now-active tab (it's gated on activeTab === tab).
-                val tab = activeTab
-                if (tab.multiSelectMode) {
-                    tab.btnFolderNext?.visibility = View.GONE
-                } else if (tab.selectedFile?.isDirectory == true) {
-                    tab.btnFolderNext?.visibility = View.VISIBLE
-                } else {
-                    tab.btnFolderNext?.visibility = View.GONE
-                }
-            }
+            override fun onPageSelected(position: Int) = onTabSelected(position)
         })
-        // Initial tabs: restore the saved session if enabled, else one tab.
         restoreSession()
         restoreWorkbenchTabs(savedInstanceState)
 
@@ -707,7 +663,13 @@ class MainActivity : AppCompatActivity() {
         rebuildPager()
         viewPager.post {
             val index = tabs.indexOf(tab)
-            if (selectNew && index >= 0) viewPager.setCurrentItem(index, tab.translationWorkbench == null)
+            if (selectNew && index >= 0) {
+                viewPager.setCurrentItem(index, tab.translationWorkbench == null)
+                // A full-screen modal can keep ViewPager from dispatching onPageSelected until a later
+                // layout pass; apply the selection now (and hide dialogs owned by the old tab) so the
+                // newly opened tab is usable immediately. A later callback is idempotent.
+                if (viewPager.currentItem == index && activeTabIndex != index) onTabSelected(index)
+            }
         }
         // 新 tab 的视图还没创建，但已有的那几份也别因为重建而回到不透明底
         refreshBackdrop()
@@ -831,6 +793,52 @@ class MainActivity : AppCompatActivity() {
      *  A FRESH adapter instance is used each time — reusing the same
      *  FragmentStateAdapter after adapter=null can retain stale fragments bound
      *  to pre-removal TabStates, which breaks tab isolation after closeTab(). */
+    /** Apply every side effect of a selected tab; also called when ViewPager defers its callback behind a modal. */
+    internal fun onTabSelected(position: Int) {
+        val selected = tabs.getOrNull(position) ?: return
+        activeTabIndex = position
+                // Dialogs opened from a tab are rooted to it: hide the ones that
+                // don't belong to the now-active tab, restore the ones that do.
+                for (tab in tabs) {
+                    if (tab !== selected) tab.translationWorkbench?.releaseInput()
+                }
+                syncRootedDialogs()
+                syncDrawerToTab()
+                // 终端层按 tab 扎根：切走 GONE 隐藏，切回 owner tab 自动恢复。
+                _terminalPanel?.onTabChanged(tabs.getOrNull(position)?.tabId ?: -1)
+                // OpOverlay cards are scoped to their owning window — switching
+                // tabs sends the running progress "to background".
+                OpOverlay.onActiveTabChanged(
+                    this@MainActivity,
+                    tabs.getOrNull(position)?.tabId ?: -1,
+                    tabs.map { it.tabId }.toSet()
+                )
+                tabAdapter.notifyDataSetChanged()
+                updateTitle()
+                // Per-tab toolbar paste button + batch bar must be re-synced to the
+                // newly-active tab (fileToMove / multiSelectMode are per-tab).
+                updatePasteButton()
+                // 全局多选会话：切换到新 tab 时自动进入多选模式
+                if (globalMultiSelectMode && activeTab.translationWorkbench == null) {
+                    enterMultiSelectMode(activeTab)
+                    // 隐藏其他 tab 的 batch bar（它们不再是活跃 tab）
+                    for (t in tabs) { if (t !== activeTab) syncMultiBar(t) }
+                }
+                syncMultiBar(activeTab)
+                // Re-render an in-tab preview when its tab becomes active again.
+                if (activeTab.previewActive) syncPreview(activeTab)
+                // Re-derive the compression-mode "→" button visibility for the
+                // now-active tab (it's gated on activeTab === tab).
+                val tab = activeTab
+                if (tab.multiSelectMode) {
+                    tab.btnFolderNext?.visibility = View.GONE
+                } else if (tab.selectedFile?.isDirectory == true) {
+                    tab.btnFolderNext?.visibility = View.VISIBLE
+                } else {
+                    tab.btnFolderNext?.visibility = View.GONE
+                }
+    }
+
     internal fun rebuildPager() {
         val idx = viewPager.currentItem
         viewPager.adapter = null

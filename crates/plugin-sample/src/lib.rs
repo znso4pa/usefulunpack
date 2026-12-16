@@ -5,7 +5,10 @@
 //! This is not a real game format; it exists to exercise the host/ABI without
 //! shipping a built-in parser.
 
-use archive_plugin_api::{UuPluginV1, UU_PLUGIN_ABI_V1, UU_PLUGIN_CAP_EXTRACT, UU_PLUGIN_CAP_LIST, UU_PLUGIN_CAP_PACK};
+use archive_plugin_api::{
+    UuPluginHostV2, UuPluginV2, UU_PLUGIN_ABI_V2, UU_PLUGIN_CAP_EXTRACT, UU_PLUGIN_CAP_LIST,
+    UU_PLUGIN_CAP_PACK, UU_PLUGIN_CAP_PROGRESS,
+};
 use serde_json::{json, Value};
 use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
@@ -19,16 +22,16 @@ const MAX_NAME: usize = 1024;
 const MAX_DATA: usize = 64 * 1024 * 1024;
 const MAX_ARCHIVE: u64 = 64 * 1024 * 1024;
 
-struct Api(UuPluginV1);
+struct Api(UuPluginV2);
 unsafe impl Sync for Api {}
 
-static API: Api = Api(UuPluginV1 {
-    abi_version: UU_PLUGIN_ABI_V1,
+static API: Api = Api(UuPluginV2 {
+    abi_version: UU_PLUGIN_ABI_V2,
     id: c"sample-uupk".as_ptr() as *const c_char,
     name: c"Sample UUPK".as_ptr() as *const c_char,
     version: c"1.0".as_ptr() as *const c_char,
     extensions: c"uupk".as_ptr() as *const c_char,
-    capabilities: UU_PLUGIN_CAP_LIST | UU_PLUGIN_CAP_EXTRACT | UU_PLUGIN_CAP_PACK,
+    capabilities: UU_PLUGIN_CAP_LIST | UU_PLUGIN_CAP_EXTRACT | UU_PLUGIN_CAP_PACK | UU_PLUGIN_CAP_PROGRESS,
     list: Some(plugin_list),
     extract: Some(plugin_extract),
     pack: Some(plugin_pack),
@@ -36,8 +39,29 @@ static API: Api = Api(UuPluginV1 {
 });
 
 #[no_mangle]
-pub extern "C" fn uu_plugin_v1() -> *const UuPluginV1 {
+pub extern "C" fn uu_plugin_v2() -> *const UuPluginV2 {
     &API.0
+}
+
+unsafe fn report(host: *const UuPluginHostV2, done: u64, total: u64) {
+    if host.is_null() { return; }
+    if let Some(progress) = (*host).progress {
+        progress((*host).context, done, total);
+    }
+}
+
+unsafe fn set_name(host: *const UuPluginHostV2, name: &str) {
+    if host.is_null() { return; }
+    if let Some(set) = (*host).set_name {
+        if let Ok(text) = CString::new(name) {
+            set((*host).context, text.as_ptr());
+        }
+    }
+}
+
+unsafe fn cancelled(host: *const UuPluginHostV2) -> bool {
+    if host.is_null() { return false; }
+    (*host).is_cancelled.map(|check| check((*host).context) != 0).unwrap_or(false)
 }
 
 fn u16_at(data: &[u8], at: usize) -> Option<u16> {
@@ -108,12 +132,14 @@ fn error(message: &str) -> *mut c_char {
     respond(json!({ "error": message }))
 }
 
-unsafe extern "C" fn plugin_list(request: *const c_char) -> *mut c_char {
+unsafe extern "C" fn plugin_list(request: *const c_char, host: *const UuPluginHostV2) -> *mut c_char {
     let result = catch_unwind(AssertUnwindSafe(|| -> Result<Value, String> {
+        if unsafe { cancelled(host) } { return Err("cancelled".to_string()); }
         let request = unsafe { CStr::from_ptr(request) }.to_string_lossy();
         let value: Value = serde_json::from_str(&request).map_err(|e| format!("request: {e}"))?;
         let archive = value.get("archive").and_then(Value::as_str).ok_or("missing archive")?;
         let entries = parse(archive)?;
+        unsafe { report(host, 1, 1); }
         Ok(json!({
             "entries": entries.into_iter().map(|(name, body)| json!({
                 "n": name,
@@ -129,8 +155,9 @@ unsafe extern "C" fn plugin_list(request: *const c_char) -> *mut c_char {
     }
 }
 
-unsafe extern "C" fn plugin_extract(request: *const c_char) -> *mut c_char {
+unsafe extern "C" fn plugin_extract(request: *const c_char, host: *const UuPluginHostV2) -> *mut c_char {
     let result = catch_unwind(AssertUnwindSafe(|| -> Result<Value, String> {
+        if unsafe { cancelled(host) } { return Err("cancelled".to_string()); }
         let request = unsafe { CStr::from_ptr(request) }.to_string_lossy();
         let value: Value = serde_json::from_str(&request).map_err(|e| format!("request: {e}"))?;
         let archive = value.get("archive").and_then(Value::as_str).ok_or("missing archive")?;
@@ -141,12 +168,16 @@ unsafe extern "C" fn plugin_extract(request: *const c_char) -> *mut c_char {
         let root = Path::new(output);
         std::fs::create_dir_all(root).map_err(|e| format!("create output: {e}"))?;
         let mut extracted = 0usize;
+        let total: u64 = entries.iter().map(|(_, body)| body.len() as u64).sum();
+        let mut done = 0u64;
         for (name, body) in entries {
+            if unsafe { cancelled(host) } { return Err("cancelled".to_string()); }
             if let Some(selected) = &selected {
                 if !selected.iter().any(|wanted| wanted == &name || name.starts_with(&format!("{wanted}/"))) {
                     continue;
                 }
             }
+            unsafe { set_name(host, &name); }
             let relative = safe_relative(&name).ok_or_else(|| format!("unsafe entry name: {name}"))?;
             let root_canon = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
             let destination = root.join(relative);
@@ -162,7 +193,9 @@ unsafe extern "C" fn plugin_extract(request: *const c_char) -> *mut c_char {
                     return Err(format!("refusing to overwrite symlink: {name}"));
                 }
             }
-            std::fs::write(&destination, body).map_err(|e| format!("write {name}: {e}"))?;
+            std::fs::write(&destination, &body).map_err(|e| format!("write {name}: {e}"))?;
+            done += body.len() as u64;
+            unsafe { report(host, done, total); }
             extracted += 1;
         }
         Ok(json!({ "extracted": extracted, "errors": 0 }))
@@ -175,8 +208,9 @@ unsafe extern "C" fn plugin_extract(request: *const c_char) -> *mut c_char {
 }
 
 
-unsafe extern "C" fn plugin_pack(request: *const c_char) -> *mut c_char {
+unsafe extern "C" fn plugin_pack(request: *const c_char, host: *const UuPluginHostV2) -> *mut c_char {
     let result = catch_unwind(AssertUnwindSafe(|| -> Result<Value, String> {
+        if unsafe { cancelled(host) } { return Err("cancelled".to_string()); }
         let request = unsafe { CStr::from_ptr(request) }.to_string_lossy();
         let value: Value = serde_json::from_str(&request).map_err(|e| format!("request: {e}"))?;
         let source = value.get("source").and_then(Value::as_str).ok_or("missing source")?;
@@ -200,7 +234,10 @@ unsafe extern "C" fn plugin_pack(request: *const c_char) -> *mut c_char {
         out.push(1);
         out.extend_from_slice(&(files.len() as u32).to_le_bytes());
         let mut total = 0usize;
-        for (name, path) in &files {
+        let file_count_total = files.len() as u64;
+        for (index, (name, path)) in files.iter().enumerate() {
+            if unsafe { cancelled(host) } { return Err("cancelled".to_string()); }
+            unsafe { set_name(host, name); }
             let body = std::fs::read(path).map_err(|e| format!("read {name}: {e}"))?;
             if body.len() > MAX_DATA { return Err(format!("file too large: {name}")); }
             total += body.len() + name.len() + 6;
@@ -211,7 +248,9 @@ unsafe extern "C" fn plugin_pack(request: *const c_char) -> *mut c_char {
             out.extend_from_slice(name_bytes);
             out.extend_from_slice(&(body.len() as u32).to_le_bytes());
             out.extend(body.iter().map(|b| b ^ XOR));
+            unsafe { report(host, (index + 1) as u64, file_count_total); }
         }
+        if unsafe { cancelled(host) } { return Err("cancelled".to_string()); }
         std::fs::write(output, out).map_err(|e| format!("write output: {e}"))?;
         Ok(json!({ "packed": files.len() }))
     }));
@@ -285,6 +324,55 @@ mod tests {
         std::fs::remove_file(path).ok();
     }
 
+    static TEST_PROGRESS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    static TEST_TOTAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    static TEST_CANCEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+    unsafe extern "C" fn test_progress(_: *mut std::ffi::c_void, done: u64, total: u64) {
+        TEST_PROGRESS.store(done, std::sync::atomic::Ordering::Relaxed);
+        TEST_TOTAL.store(total, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    unsafe extern "C" fn test_cancelled(_: *mut std::ffi::c_void) -> u8 {
+        if TEST_CANCEL.load(std::sync::atomic::Ordering::Relaxed) { 1 } else { 0 }
+    }
+
+    #[test]
+    fn v2_host_callbacks_report_progress_and_cooperative_cancel() {
+        let archive = temp("callbacks.uupk");
+        std::fs::write(&archive, archive_bytes(&[("a.txt", b"one"), ("b.txt", b"two")])).unwrap();
+        let output = temp("callbacks-out");
+        let host = UuPluginHostV2 {
+            abi_version: UU_PLUGIN_ABI_V2,
+            context: std::ptr::null_mut(),
+            progress: Some(test_progress),
+            set_name: None,
+            is_cancelled: Some(test_cancelled),
+        };
+        TEST_CANCEL.store(false, std::sync::atomic::Ordering::Relaxed);
+        let request = CString::new(serde_json::json!({
+            "archive": archive, "output": output
+        }).to_string()).unwrap();
+        let response = unsafe { CStr::from_ptr(plugin_extract(request.as_ptr(), &host)) }.to_string_lossy().to_string();
+        let value: Value = serde_json::from_str(&response).unwrap();
+        assert_eq!(value["extracted"], 2);
+        assert_eq!(TEST_PROGRESS.load(std::sync::atomic::Ordering::Relaxed), TEST_TOTAL.load(std::sync::atomic::Ordering::Relaxed));
+
+        TEST_CANCEL.store(true, std::sync::atomic::Ordering::Relaxed);
+        let archive2 = temp("callbacks-cancel.uupk");
+        std::fs::write(&archive2, archive_bytes(&[("a.txt", b"one")])).unwrap();
+        let output2 = temp("callbacks-cancel-out");
+        let request2 = CString::new(serde_json::json!({
+            "archive": archive2, "output": output2
+        }).to_string()).unwrap();
+        let cancelled = unsafe { CStr::from_ptr(plugin_extract(request2.as_ptr(), &host)) }.to_string_lossy().to_string();
+        TEST_CANCEL.store(false, std::sync::atomic::Ordering::Relaxed);
+        assert!(cancelled.contains("cancelled"));
+        std::fs::remove_dir_all(output).ok();
+        std::fs::remove_file(archive).ok();
+        std::fs::remove_file(archive2).ok();
+    }
+
     #[test]
     fn rejects_unsafe_or_absolute_names() {
         assert!(safe_relative("../x").is_none());
@@ -298,7 +386,7 @@ mod tests {
         let archive = temp("b.uupk");
         std::fs::write(&archive, archive_bytes(&[("a.txt", b"one"), ("dir/b.txt", b"two")])).unwrap();
         let list_req = CString::new(serde_json::json!({"archive": archive}).to_string()).unwrap();
-        let listed = unsafe { CStr::from_ptr(plugin_list(list_req.as_ptr())) }.to_string_lossy().to_string();
+        let listed = unsafe { CStr::from_ptr(plugin_list(list_req.as_ptr(), std::ptr::null())) }.to_string_lossy().to_string();
         let value: Value = serde_json::from_str(&listed).unwrap();
         assert_eq!(value["entries"].as_array().unwrap().len(), 2);
 
@@ -306,7 +394,7 @@ mod tests {
         let extract_req = CString::new(serde_json::json!({
             "archive": archive, "output": output, "entries": ["a.txt"]
         }).to_string()).unwrap();
-        let extracted = unsafe { CStr::from_ptr(plugin_extract(extract_req.as_ptr())) }.to_string_lossy().to_string();
+        let extracted = unsafe { CStr::from_ptr(plugin_extract(extract_req.as_ptr(), std::ptr::null())) }.to_string_lossy().to_string();
         let value: Value = serde_json::from_str(&extracted).unwrap();
         assert_eq!(value["extracted"], 1);
         assert_eq!(std::fs::read(output.join("a.txt")).unwrap(), b"one");
@@ -323,7 +411,7 @@ mod tests {
         std::fs::write(source.join("sub/b.txt"), b"two").unwrap();
         let output = temp("packed.uupk");
         let request = CString::new(serde_json::json!({"source": source, "output": output}).to_string()).unwrap();
-        let response = unsafe { CStr::from_ptr(plugin_pack(request.as_ptr())) }.to_string_lossy().to_string();
+        let response = unsafe { CStr::from_ptr(plugin_pack(request.as_ptr(), std::ptr::null())) }.to_string_lossy().to_string();
         let value: Value = serde_json::from_str(&response).unwrap();
         assert_eq!(value["packed"], 2);
         let entries = parse(output.to_str().unwrap()).unwrap();
@@ -332,7 +420,7 @@ mod tests {
 
         let single = temp("packed-one.uupk");
         let request = CString::new(serde_json::json!({"source": source.join("a.txt"), "output": single}).to_string()).unwrap();
-        let response = unsafe { CStr::from_ptr(plugin_pack(request.as_ptr())) }.to_string_lossy().to_string();
+        let response = unsafe { CStr::from_ptr(plugin_pack(request.as_ptr(), std::ptr::null())) }.to_string_lossy().to_string();
         let value: Value = serde_json::from_str(&response).unwrap();
         assert_eq!(value["packed"], 1);
         std::fs::remove_dir_all(source).ok();

@@ -11,8 +11,21 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-/** Install a user-selected `.zip` package. The package is validated and probed before it is kept. */
+/** Install a user-selected `.zip` package after an explicit same-process/no-sandbox acknowledgement. */
 internal fun MainActivity.installLocalPlugin(uri: Uri) {
+    val ownerTabId = activeTab.tabId
+    val confirm = UuDialogBuilder(this, keepChainOpen = false)
+        .setTitle(R.string.plugins_title)
+        .setMessage(R.string.plugins_warning)
+        .setNegativeButton(R.string.action_cancel, null)
+        .setPositiveButton(R.string.plugins_install) { _, _ -> installLocalPluginConfirmed(uri) }
+        .create()
+    rootDialogToTab(confirm, ownerTabId)
+    confirm.keepTabsTappable()
+    confirm.show()
+}
+
+private fun MainActivity.installLocalPluginConfirmed(uri: Uri) {
     val progress = UuProgressDialog(this).apply {
         setMessage(getString(R.string.plugins_installing))
         setCancelable(false)
@@ -107,7 +120,8 @@ private fun MainActivity.showPluginDetail(plugin: LocalPlugin) {
             append(getString(R.string.plugins_capabilities,
                 if (plugin.canList) getString(R.string.plugins_yes) else getString(R.string.plugins_no),
                 if (plugin.canExtract) getString(R.string.plugins_yes) else getString(R.string.plugins_no),
-                if (plugin.canPack) getString(R.string.plugins_yes) else getString(R.string.plugins_no)))
+                if (plugin.canPack) getString(R.string.plugins_yes) else getString(R.string.plugins_no),
+                if (plugin.canProgress) getString(R.string.plugins_yes) else getString(R.string.plugins_no)))
         }
         setPadding(UuMetrics.px(this@showPluginDetail, R.dimen.space_lg), UuMetrics.px(this@showPluginDetail, R.dimen.space_sm),
             UuMetrics.px(this@showPluginDetail, R.dimen.space_lg), UuMetrics.px(this@showPluginDetail, R.dimen.space_sm))

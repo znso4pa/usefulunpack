@@ -82,8 +82,11 @@ fun compressAccessors(fmt: String): ProgressAccessors = when (fmt) {
     else -> if (fmt.startsWith("plugin:")) pluginProgressAccessors() else throw IllegalArgumentException("unsupported compress format: $fmt")
 }
 
-/** ABI v1 plugins have no native progress/cancel callbacks yet; show indeterminate progress. */
-private fun pluginProgressAccessors() = ProgressAccessors({ 0L }, { 0L }, { 0L }, { 0L }, { null }, {})
+/** ABI v2 plugins report cooperative progress/cancel; ABI v1 stays indeterminate. */
+private fun pluginProgressAccessors() = ProgressAccessors(
+    { PluginCore.pluginProgressCount() }, { PluginCore.pluginProgressTotal() },
+    { 0L }, { 0L }, { PluginCore.pluginProgressName() }, { PluginCore.pluginCancel() },
+)
 
 /**
  * In-window floating layer hosting operation progress cards.

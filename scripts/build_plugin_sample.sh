@@ -21,7 +21,7 @@ cat > "$OUT/plugin.json" <<'JSON'
   "id": "sample-uupk",
   "name": "Sample UUPK",
   "version": "1.0",
-  "abi": 1,
+  "abi": 2,
   "extensions": ["uupk"],
   "library": {
     "arm64-v8a": "lib/arm64-v8a/libarchive_plugin_sample.so",

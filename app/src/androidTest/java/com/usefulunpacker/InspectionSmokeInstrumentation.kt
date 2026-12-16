@@ -1138,7 +1138,7 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                     val plugin = PluginStore.install(pluginCtx, Uri.fromFile(pluginZip))
                     installedPlugin = plugin
                     check(plugin.id == "sample-uupk" && plugin.extensions == listOf("uupk") &&
-                        plugin.canList && plugin.canExtract && plugin.canPack); checks++
+                        plugin.canList && plugin.canExtract && plugin.canPack && plugin.canProgress); checks++
                     PluginStore.setEnabled(pluginCtx, plugin.id, true)
                     PluginRegistry.refresh(pluginCtx)
                     check(PluginRegistry.formatFor("probe.uupk") == "plugin:${plugin.id}"); checks++
@@ -1152,6 +1152,7 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                         JSONObject().put("archive", archive.absolutePath).put("output", pluginOut.absolutePath).toString()).orEmpty())
                     check(extracted.getInt("extracted") == 2 && File(pluginOut, "hello.txt").readText() == "Hello plugin\n" &&
                         File(pluginOut, "sub/data.bin").readBytes().contentEquals(ByteArray(16) { it.toByte() })); checks++
+                    check(PluginCore.pluginProgressTotal() > 0L); checks++
                     val packSource = File(pluginTemp, "pack-src").apply { mkdirs(); resolve("p.txt").writeText("Packed") }
                     val packed = File(pluginTemp, "packed.uupk")
                     val pack = JSONObject(PluginCore.pluginCall(library, "pack",

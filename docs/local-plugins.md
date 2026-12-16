@@ -1,4 +1,4 @@
-# Local native plugins (ABI v1)
+# Local native plugins (ABI v1/v2)
 
 This is an opt-in developer feature, not a format registry. A plugin is a Rust
 `cdylib` built for the device ABI and installed from an app-private package.
@@ -6,9 +6,17 @@ Archives, the File Agent, local MCP and UU/UUT never load a plugin
 automatically; only **Settings → Local plugins** does, after you explicitly
 install and enable it.
 
-> **Security.** The plugin runs inside the app process with the app's full file
-> and network access. There is no sandbox. Install only code you built or
-> reviewed. Android 10+ allows `dlopen` of app-private files but not `exec`;
+> **Security model (important).** Permissions follow the process, not the
+> plugin file. Once a `.so` is loaded it shares the app's UID and runs in the
+> app process, so it automatically inherits every permission the app has been
+> granted (shared-storage access, network, etc.). There is no kernel sandbox
+> and no "this plugin may only touch one directory" kernel guarantee. Therefore
+> the risk is not whether the `.so` sits on local disk: a malicious or tampered
+> `.so` plus an already-authorized app equals full app capability abuse. Local
+> installation only removes the remote-download step; it does not lower the
+> upper bound of same-process execution. Install only code you built or
+> reviewed, keep `sha256` in `plugin.json` for integrity pinning, and verify
+> updates. Android 10+ allows `dlopen` of app-private files but not `exec`;
 > some OEM builds may still reject it, and app-store policies usually forbid
 > dynamic code loading. This feature is for local/self-built use.
 
@@ -29,7 +37,8 @@ lib/armeabi-v7a/libmy_plugin.so
   "id": "sample-uupk",
   "name": "Sample UUPK",
   "version": "1.0",
-  "abi": 1,
+  "abi": 2,
+  "sha256": "<64-hex SHA-256 of the selected .so>",
   "extensions": ["uupk"],
   "library": {
     "arm64-v8a": "lib/arm64-v8a/libarchive_plugin_sample.so",
@@ -40,12 +49,17 @@ lib/armeabi-v7a/libmy_plugin.so
 
 The app reads `plugin.json`, chooses the first `Build.SUPPORTED_ABIS` entry
 present in `library`, probes the `.so` through the ABI, and only then moves the
-package under `noBackupFilesDir/local-plugins/<id>/`. Limits: 64 MiB zip,
-128 MiB extracted, 64 entries (directories included), 32 MiB per file, 64 KiB manifest, safe relative paths only.
+package under `noBackupFilesDir/local-plugins/<id>/`. If `plugin.json` carries
+`sha256` (recommended), it must be a 64-character lowercase hex SHA-256 of the
+chosen `.so` or installation is refused. The installed record pins the `.so`
+SHA-256 and verifies it before every later native call. Limits: 64 MiB zip,
+128 MiB extracted, 64 entries (directories included), 32 MiB per file, 64 KiB
+manifest, safe relative paths only. Installation requires an explicit
+same-process/no-sandbox acknowledgement in Settings.
 
 ## Rust ABI
 
-The stable header is `crates/plugin-api/src/lib.rs`:
+The stable header is `crates/plugin-api/src/lib.rs`. ABI v1 remains supported:
 
 ```rust
 #[repr(C)]
@@ -63,8 +77,34 @@ pub struct UuPluginV1 {
 }
 ```
 
-Export `uu_plugin_v1() -> *const UuPluginV1`. Each call takes a JSON request and
-returns a heap JSON response:
+Export `uu_plugin_v1() -> *const UuPluginV1` for that version. ABI v2 is preferred
+when present: export `uu_plugin_v2() -> *const UuPluginV2` (manifest `"abi": 2`).
+It keeps the same JSON request/response contract and adds a host table passed to
+each `extract`/`pack`/`list` operation:
+
+```rust
+#[repr(C)]
+pub struct UuPluginHostV2 {
+    pub abi_version: u32,          // 2
+    pub context: *mut c_void,      // pass back unchanged (may be null)
+    pub progress: Option<unsafe extern "C" fn(*mut c_void, u64, u64)>,
+    pub set_name: Option<unsafe extern "C" fn(*mut c_void, *const c_char)>,
+    pub is_cancelled: Option<unsafe extern "C" fn(*mut c_void) -> u8>,
+}
+pub type UuPluginCallV2 = unsafe extern "C" fn(*const c_char, *const UuPluginHostV2) -> *mut c_char;
+```
+
+A v2 plugin may set capability bit `8` (`UU_PLUGIN_CAP_PROGRESS`) and call the
+callbacks while doing work; the host exposes one serialized call at a time, keeps
+the callback table alive for the duration of a call, ignores callbacks outside an
+active call, and bounds/cleans the reported entry name. `progress(done, total)` drives the app's top progress
+bar, `set_name(name)` shows the current entry, and `is_cancelled(context)` returns
+1 after the user cancels. Cancellation is cooperative: check it between entries or
+chunks and stop early; the host also converts a completed call into
+`CancellationException` when cancellation was requested. ABI v1 plugins keep
+working but show indeterminate progress and cannot observe cancellation.
+
+Each call takes a JSON request and returns a heap JSON response:
 
 | Operation | Request | Response |
 |---|---|---|
@@ -108,9 +148,11 @@ plugin source is for the ABI demonstration only; it is not a real game format.
   repacks through the same `pack` call.
 - Manual extraction picker also lists extractable enabled plugins; list-only
   plugins appear as preview/source recognition only. Plugin `pack` does not
-  receive the app-wide level/password/split settings (ABI v1 has no fields for
-  them); use plugin-specific options when available.
-- Not implemented yet: signature scan, progress/cancel hooks (ABI v1 has none;
-  extraction/packing show indeterminate progress), and per-plugin trust
-  signatures. The File Agent, local MCP and UU/UUT explicitly reject plugin
-  formats.
+  receive the app-wide level/password/split settings (ABI v1/v2 have no fields
+  for them); use plugin-specific options when available.
+- Implemented ABI v2 host callbacks: cooperative progress, current entry name
+  and cancellation; legacy ABI v1 remains accepted and stays indeterminate.
+- Not implemented yet: signature scan and per-plugin trust signatures (the host
+  does enforce the installed library SHA-256 on every call and optional manifest
+  `sha256` at install time). The File Agent, local MCP and UU/UUT explicitly
+  reject plugin formats.

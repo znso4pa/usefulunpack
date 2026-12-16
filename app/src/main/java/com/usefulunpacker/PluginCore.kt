@@ -16,4 +16,10 @@ object PluginCore {
 
     /** Drop a cached library before its file is replaced on update. */
     external fun pluginForget(path: String)
+
+    /** Cooperative ABI v2 progress/cancel state for the active plugin call. */
+    external fun pluginProgressCount(): Long
+    external fun pluginProgressTotal(): Long
+    external fun pluginProgressName(): String?
+    external fun pluginCancel()
 }

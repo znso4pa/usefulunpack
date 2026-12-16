@@ -24,6 +24,7 @@ internal data class LocalPlugin(
     val canList get() = capabilities and 1 != 0
     val canExtract get() = capabilities and 2 != 0
     val canPack get() = capabilities and 4 != 0
+    val canProgress get() = capabilities and 8 != 0
 }
 
 internal object PluginStore {
@@ -129,7 +130,8 @@ internal object PluginStore {
             val manifest = JSONObject(manifestFile.readText())
             val id = manifest.optString("id")
             require(ID.matches(id)) { "invalid plugin id" }
-            require(manifest.optInt("abi", 0) == 1) { "unsupported plugin ABI" }
+            val declaredAbi = manifest.optInt("abi", 0)
+            require(declaredAbi in 1..2) { "unsupported plugin ABI" }
             val libraries = manifest.optJSONObject("library") ?: throw IOException("missing library map")
             val abi = Build.SUPPORTED_ABIS.firstOrNull { libraries.has(it) }
                 ?: throw IOException("no plugin library for this CPU")
@@ -137,13 +139,18 @@ internal object PluginStore {
             require(relative.endsWith(".so", ignoreCase = true)) { "library must be a .so" }
             val source = File(stage, relative)
             require(source.isFile && source.canonicalFile.toPath().startsWith(stage.canonicalFile.toPath())) { "invalid plugin library path" }
+            val declaredHash = manifest.optString("sha256").trim().lowercase()
+            if (declaredHash.isNotEmpty()) {
+                require(Regex("[0-9a-f]{64}").matches(declaredHash)) { "invalid plugin sha256" }
+                require(sha256(source) == declaredHash) { "plugin library sha256 mismatch" }
+            }
             val probeJson = try {
                 PluginCore.pluginProbe(source.absolutePath) ?: throw IOException("plugin probe returned null")
             } finally {
                 try { PluginCore.pluginForget(source.absolutePath) } catch (_: LinkageError) { }
             }
             val probe = JSONObject(probeJson)
-            require(probe.optInt("abi", 0) == 1) { "unsupported plugin ABI" }
+            require(probe.optInt("abi", 0) == declaredAbi) { "unsupported plugin ABI" }
             require(probe.optString("id") == id) { "plugin id does not match manifest" }
             val extensions = probe.optJSONArray("extensions")?.let { array ->
                 List(array.length()) { array.optString(it) }

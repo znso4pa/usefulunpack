@@ -849,6 +849,7 @@
     <string name="agent_step_collapsed">已折叠</string>
     <string name="agent_activity_expand">Token 用量</string>
     <string name="agent_activity_collapse">收起用量</string>
+    <string name="agent_process_title">执行过程 · %1$d 步</string>
     <string name="agent_tool_result_items">%1$d 项</string>
     <string name="agent_tool_awaiting">等待确认 · %1$s</string>
     <string name="agent_tool_success">已完成 · %1$s</string>

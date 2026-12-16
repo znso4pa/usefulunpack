@@ -851,6 +851,7 @@
     <string name="agent_step_collapsed">Collapsed</string>
     <string name="agent_activity_expand">Token usage</string>
     <string name="agent_activity_collapse">Hide token usage</string>
+    <string name="agent_process_title">Process · %1$d steps</string>
     <string name="agent_tool_result_items">%1$d items</string>
     <string name="agent_tool_awaiting">Awaiting confirmation · %1$s</string>
     <string name="agent_tool_success">Completed · %1$s</string>

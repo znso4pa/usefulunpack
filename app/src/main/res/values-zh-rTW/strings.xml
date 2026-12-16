@@ -844,6 +844,7 @@
     <string name="agent_step_collapsed">已收合</string>
     <string name="agent_activity_expand">Token 用量</string>
     <string name="agent_activity_collapse">收合用量</string>
+    <string name="agent_process_title">執行過程 · %1$d 步</string>
     <string name="agent_tool_result_items">%1$d 項</string>
     <string name="agent_tool_awaiting">等待確認 · %1$s</string>
     <string name="agent_tool_success">已完成 · %1$s</string>

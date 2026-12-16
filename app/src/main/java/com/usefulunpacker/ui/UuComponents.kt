@@ -421,6 +421,12 @@ class UuActionRow @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? =
         }
     var valueText: CharSequence? = null
         set(value) { field = value; renderText() }
+    /** Update the leading label without replacing the row's click listener. */
+    fun updateTitle(title: CharSequence) {
+        rowTitle = title
+        renderText()
+    }
+
     private fun renderText() {
         text = if (valueText.isNullOrEmpty()) rowTitle else android.text.SpannableStringBuilder().apply {
             append(rowTitle); append('\n')

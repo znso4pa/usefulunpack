@@ -844,6 +844,7 @@
     <string name="agent_step_collapsed">折りたたみ済み</string>
     <string name="agent_activity_expand">トークン使用量</string>
     <string name="agent_activity_collapse">使用量を閉じる</string>
+    <string name="agent_process_title">実行プロセス · %1$d ステップ</string>
     <string name="agent_tool_result_items">%1$d 件</string>
     <string name="agent_tool_awaiting">確認待ち · %1$s</string>
     <string name="agent_tool_success">完了 · %1$s</string>

@@ -1005,7 +1005,7 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                 val sessionLabel = act.getString(R.string.agent_sessions)
                 val picker = openDialog {
                     checkNotNull(find(panel) {
-                        it is UuActionRow && it.isShown && it.text.toString().lineSequence().first() == sessionLabel
+                        it is UuActionRow && it.isShown && it.contentDescription == sessionLabel
                     }).performClick()
                 }
                 val ordinary = openDialog { picker.getButton(AlertDialog.BUTTON_NEUTRAL).performClick() }
@@ -1028,7 +1028,7 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                 fun pickSavedWorkbench() {
                     val picker = openDialog {
                         val sessionRow = find(checkNotNull(dialog?.window?.decorView)) {
-                            it is UuActionRow && it.text.toString().lineSequence().first() == targetContext.getString(R.string.agent_sessions)
+                            it is UuActionRow && it.contentDescription == targetContext.getString(R.string.agent_sessions)
                         }
                         checkNotNull(sessionRow).performClick()
                     }

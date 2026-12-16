@@ -1037,8 +1037,9 @@ private fun Context.engineCheckText(result: JSONObject): String = buildString {
 
 internal fun MainActivity.agentForm() = LinearLayout(this).apply {
     orientation = LinearLayout.VERTICAL
-    val gutter = resources.getDimensionPixelSize(R.dimen.space_xl)
-    setPadding(gutter, gutter / 2, gutter, gutter / 2)
+    val gutter = resources.getDimensionPixelSize(R.dimen.space_lg)
+    setPadding(gutter, resources.getDimensionPixelSize(R.dimen.space_sm), gutter,
+        resources.getDimensionPixelSize(R.dimen.space_md))
 }
 
 internal fun Context.agentSection(vararg items: View) = UuActionPanel(this).apply {

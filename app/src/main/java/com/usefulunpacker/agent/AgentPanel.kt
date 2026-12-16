@@ -2,6 +2,7 @@ package com.usefulunpacker
 
 import android.content.Context
 import android.graphics.Rect
+import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
@@ -93,7 +94,7 @@ internal class AgentPanel(
     }
     val mode = UuButton(activity).apply { actionStyle = ActionStyle.SECONDARY }
     val modeBar = UuActionBar(activity).apply {
-        addView(mode, LinearLayout.LayoutParams(0, WRAP, 1f))
+        addView(mode, LinearLayout.LayoutParams(WRAP, WRAP))
         addView(referenceRow, LinearLayout.LayoutParams(0, WRAP, 1f))
     }
 
@@ -127,7 +128,9 @@ internal class AgentPanel(
         conversation.addView(details)
         conversation.addSpaced(TextView(activity).apply {
             UuMetrics.text(this)
-            setTextColor(activity.getColor(R.color.text_secondary))
+            gravity = Gravity.CENTER
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.text_sm))
+            setTextColor(activity.getColor(R.color.text_hint))
             setText(R.string.agent_data_notice)
         }, R.dimen.space_sm)
     }
@@ -138,21 +141,45 @@ internal class AgentPanel(
     }
     val welcome = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
-        val p = UuMetrics.px(activity, R.dimen.space_lg)
+        gravity = Gravity.CENTER_HORIZONTAL
+        val p = UuMetrics.px(activity, R.dimen.space_xl)
         setPadding(p, p, p, p)
         background = roundedBg(UuMetrics.px(activity, R.dimen.corner_card),
             activity.getColor(R.color.bg_surface), activity.dp(1), activity.getColor(R.color.hairline))
         addView(TextView(activity).apply {
-            UuMetrics.text(this, title = true)
-            setText(R.string.agent_welcome_title)
-            setTextColor(activity.getColor(R.color.text_primary))
+            text = "✦"
+            gravity = Gravity.CENTER
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.text_title))
+            setTextColor(activity.getColor(R.color.accent))
+            val box = UuMetrics.px(activity, R.dimen.touch_target)
+            layoutParams = LinearLayout.LayoutParams(box, box)
+            background = roundedBg(box / 2,
+                androidx.core.graphics.ColorUtils.blendARGB(activity.getColor(R.color.bg_surface),
+                    activity.getColor(R.color.accent), 0.12f), activity.dp(1), activity.getColor(R.color.hairline))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         })
         addSpaced(TextView(activity).apply {
+            UuMetrics.text(this, title = true)
+            gravity = Gravity.CENTER
+            setText(R.string.agent_welcome_title)
+            setTextColor(activity.getColor(R.color.text_primary))
+        }, R.dimen.space_md)
+        addSpaced(TextView(activity).apply {
             UuMetrics.text(this)
+            gravity = Gravity.CENTER
             setText(R.string.agent_welcome_body)
             setTextColor(activity.getColor(R.color.text_secondary))
-        }, R.dimen.space_xs)
-        addSpaced(welcomeStatus, R.dimen.space_sm)
+            setLineSpacing(0f, 1.14f)
+        }, R.dimen.space_sm)
+        addSpaced(welcomeStatus.apply {
+            gravity = Gravity.CENTER
+            setTextColor(activity.getColor(R.color.text_secondary))
+            val h = UuMetrics.px(activity, R.dimen.space_md)
+            val v = UuMetrics.px(activity, R.dimen.space_xs)
+            setPadding(h, v, h, v)
+            background = roundedBg(UuMetrics.px(activity, R.dimen.corner_input),
+                activity.getColor(R.color.bg_surface_raised), activity.dp(1), activity.getColor(R.color.hairline))
+        }, R.dimen.space_md)
     }
 
     val turnCards = mutableMapOf<Int, AgentTurnCard>()
@@ -232,12 +259,21 @@ internal class AgentPanel(
             if (workbenchTab != null) id = R.id.translationWorkbenchComposer
             val inset = UuMetrics.px(activity, R.dimen.space_sm)
             setPadding(inset, 0, inset, inset)
-            setBackgroundColor(activity.getColor(R.color.bg_surface_raised))
-            addView(modeBar)
-            addView(UuActionBar(activity).apply {
-                addView(prompt, LinearLayout.LayoutParams(0, WRAP, 1f))
-                addView(send, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = activity.dp(8) })
-                addView(stop, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = activity.dp(8) })
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            addView(LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                background = roundedBg(UuMetrics.px(activity, R.dimen.corner_card),
+                    activity.getColor(R.color.bg_surface), activity.dp(1), activity.getColor(R.color.hairline))
+                val inner = UuMetrics.px(activity, R.dimen.space_xs)
+                setPadding(inner, inner, inner, inner)
+                addView(modeBar, LinearLayout.LayoutParams(MATCH, WRAP).apply {
+                    bottomMargin = UuMetrics.px(activity, R.dimen.space_xs)
+                })
+                addView(UuActionBar(activity).apply {
+                    addView(prompt, LinearLayout.LayoutParams(0, WRAP, 1f))
+                    addView(send, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = activity.dp(8) })
+                    addView(stop, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = activity.dp(8) })
+                })
             })
         })
     }
@@ -355,7 +391,9 @@ internal class AgentPanel(
             ?: activity.getString(R.string.agent_welcome_unset)
         val modelName = session.model.ifBlank { activity.getString(R.string.agent_welcome_unset) }
         val context = listOf(workspaceName, modelName, activity.getString(session.taskMode.labelId)).joinToString(" · ")
-        sessionRow.valueText = sessionTitle(session).let { title -> if (title.isEmpty()) context else "$title · $context" }
+        sessionRow.updateTitle(sessionTitle(session))
+        sessionRow.valueText = context
+        sessionRow.contentDescription = activity.getString(R.string.agent_sessions)
         sessionNameRow.valueText = sessionTitle(session)
         workspaceRow.valueText = session.workspace
         modelRow.valueText = listOf(session.model, session.baseUrl).filter(String::isNotEmpty).joinToString("\n")

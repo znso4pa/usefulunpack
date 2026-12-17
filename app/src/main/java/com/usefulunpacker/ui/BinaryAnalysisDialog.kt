@@ -218,7 +218,7 @@ private class BinaryAnalysisPanel(
         val header = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = roundedBg(dp(14), C["bg_surface_card"]!!, dp(1), C["hairline"]!!)
+            background = roundedBg(dp(14), C["surface_card"]!!, dp(1), C["hairline"]!!)
             addView(nameRow)
             addView(UuHorizontalScrollView(activity).apply {
                 addView(headerInfo)
@@ -268,7 +268,7 @@ private class BinaryAnalysisPanel(
         content.addView(TextView(activity).apply {
             UuMetrics.text(this)
             text = message
-            setTextColor(C["state_error"]!!)
+            setTextColor(C["error"]!!)
             gravity = Gravity.CENTER
             setPadding(dp(16), dp(24), dp(16), dp(24))
         }, FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER))
@@ -286,7 +286,7 @@ private class BinaryAnalysisPanel(
     private fun infoChip(label: String, value: String): LinearLayout = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(10), dp(7), dp(10), dp(7))
-        background = roundedBg(dp(10), C["bg_surface_dim"]!!, dp(1), C["hairline"]!!)
+        background = roundedBg(dp(10), C["surface_dim"]!!, dp(1), C["hairline"]!!)
         layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(8) }
         addView(text(label, 9f, C["tertiary"]!!, bold = true).apply { letterSpacing = 0.08f })
         addView(text(value, 12f, C["primary"]!!, mono = true).apply {
@@ -340,7 +340,7 @@ private class BinaryAnalysisPanel(
     private fun card(): LinearLayout = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(12), dp(11), dp(12), dp(11))
-        background = roundedBg(dp(12), C["bg_surface_card"]!!, dp(1), C["hairline"]!!)
+        background = roundedBg(dp(12), C["surface_card"]!!, dp(1), C["hairline"]!!)
         layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) }
     }
 
@@ -379,7 +379,7 @@ private class BinaryAnalysisPanel(
             card.addView(text(activity.getString(R.string.binary_analysis_overview_entropy), 10f, C["tertiary"]!!, bold = true).apply { letterSpacing = 0.1f })
             card.addView(EntropyHeatmapView(activity, blocks).apply {
                 layoutParams = LinearLayout.LayoutParams(MATCH, dp(46)).apply { topMargin = dp(8) }
-                background = roundedBg(dp(6), C["bg_surface_dim"]!!)
+                background = roundedBg(dp(6), C["surface_dim"]!!)
             })
             if (summary != null) {
                 card.addView(text(activity.getString(
@@ -599,7 +599,7 @@ private class BinaryAnalysisPanel(
         val rows = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = roundedBg(dp(12), C["bg_surface_dark"]!!, dp(1), C["hairline"]!!)
+            background = roundedBg(dp(12), C["surface_dark"]!!, dp(1), C["hairline"]!!)
             minimumWidth = activity.resources.displayMetrics.widthPixels - dp(60)
         }
         for (i in 0 until instructions.length()) {
@@ -622,7 +622,7 @@ private class BinaryAnalysisPanel(
                     val targetOffset = binaryJsonLong(row.opt("targetOffset"))
                     if (targetOffset != null) append(" (file ").append(String.format(Locale.US, "0x%X", targetOffset)).append(')')
                 }
-                appendColored(suffix, C["state_warning"]!!)
+                appendColored(suffix, C["warning"]!!)
             }
             rows.addView(TextView(activity).apply {
                 text = sb
@@ -810,7 +810,7 @@ private class BinaryAnalysisPanel(
                 setTextIsSelectable(true)
                 setLineSpacing(dp(2).toFloat(), 1f)
                 setPadding(dp(12), dp(10), dp(12), dp(10))
-                background = roundedBg(dp(12), C["bg_surface_dark"]!!, dp(1), C["hairline"]!!)
+                background = roundedBg(dp(12), C["surface_dark"]!!, dp(1), C["hairline"]!!)
             })
         }
         val copyRow = LinearLayout(activity).apply {
@@ -886,7 +886,7 @@ private class BinaryAnalysisPanel(
                     val group = LinearLayout(activity).apply {
                         orientation = LinearLayout.VERTICAL
                         setPadding(dp(12), dp(9), dp(12), dp(9))
-                        background = roundedBg(dp(12), C["bg_surface_dark"]!!, dp(1), C["hairline"]!!)
+                        background = roundedBg(dp(12), C["surface_dark"]!!, dp(1), C["hairline"]!!)
                         layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(6) }
                     }
                     val header = LinearLayout(activity).apply {

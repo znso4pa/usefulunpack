@@ -210,6 +210,44 @@ class InspectionSmokeInstrumentation : Instrumentation() {
             onMain { dialog?.dismiss() }
             waitForIdleSync()
             checks++
+            stage="binary-analysis-ui"
+            val binaryUiFile=File(root,"binary-ui.bin").apply {
+                writeBytes("UUQA binary analysis fixture 0123456789".toByteArray(Charsets.US_ASCII))
+            }
+            fun findBinaryView(view: View, predicate: (View)->Boolean): View? {
+                if(predicate(view)) return view
+                if(view is ViewGroup) for(i in 0 until view.childCount) findBinaryView(view.getChildAt(i),predicate)?.let { return it }
+                return null
+            }
+            onMain { checkNotNull(activity).showBinaryAnalysis(binaryUiFile) }
+            waitForIdleSync()
+            var binaryReady=false
+            repeat(80) {
+                if(!binaryReady) {
+                    onMain {
+                        val dlg=checkNotNull(activity).rootedDialogs.lastOrNull()?.dlg as? AlertDialog
+                        binaryReady=dlg?.isShowing==true && dlg.window?.decorView?.let { contains(it,"RAW") }==true
+                    }
+                    if(!binaryReady) Thread.sleep(50)
+                }
+            }
+            check(binaryReady); checks++
+            var binaryTabs=0
+            onMain {
+                val dlg=checkNotNull(activity).rootedDialogs.lastOrNull()?.dlg as? AlertDialog
+                val decor=checkNotNull(dlg?.window?.decorView)
+                for(labelRes in listOf(R.string.binary_analysis_tab_disasm,R.string.binary_analysis_tab_strings,
+                        R.string.binary_analysis_tab_structure,R.string.binary_analysis_tab_overview)) {
+                    val label=targetContext.getString(labelRes)
+                    val button=findBinaryView(decor) { it is UuButton && it.text.toString()==label }
+                    checkNotNull(button).performClick()
+                    binaryTabs++
+                }
+            }
+            waitForIdleSync()
+            check(binaryTabs==4); checks++
+            onMain { (checkNotNull(activity).rootedDialogs.lastOrNull()?.dlg as? AlertDialog)?.dismiss() }
+            waitForIdleSync()
             stage="line-editor-input"
             val original=a.resolve("script.txt").readBytes()
             onMain {

@@ -545,8 +545,12 @@ internal fun MainActivity.carveHit(f: File, hit: ScanHit) {
 private fun MainActivity.showSeparateDestDialog(f: File, hit: ScanHit, extract: Boolean, message: String?) {
     val base = f.nameWithoutExtension
     val newFolder = uniqueFile(currentDir, base)
+    lateinit var dialog: AlertDialog
     fun optionRow(text: String, color: Int, onClick: () -> Unit) = UuActionRow(this).apply {
-        bind(text, onClick = onClick)
+        bind(text, onClick = {
+            dialog.dismiss()
+            onClick()
+        })
         setTextColor(color)
     }
     val body = LinearLayout(this).apply {
@@ -573,11 +577,13 @@ private fun MainActivity.showSeparateDestDialog(f: File, hit: ScanHit, extract: 
             else separateToFile(f, hit, currentDir)
         })
     }
-    com.usefulunpacker.UuDialogBuilder(this)
+    dialog = com.usefulunpacker.UuDialogBuilder(this)
         .setTitle(getString(R.string.separate))
         .setView(body)
         .setNegativeButton(R.string.action_cancel, null)
-        .show().also { it.keepTabsTappable() }
+        .create()
+    dialog.show()
+    dialog.keepTabsTappable()
 }
 
 /** Magic internal offset: bytes BEFORE the magic where the container itself

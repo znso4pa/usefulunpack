@@ -1500,7 +1500,7 @@
     <string name="translation_mode_load_failed">翻訳セッションを読み込めません</string>
 
     <string name="ide_folder">フォルダー</string>
-    <string name="ide_browser_hint">ワークスペースを選び、テキストファイルをタップして編集します。</string>
+    <string name="ide_browser_hint">テキストファイルをタップして編集を開始します。</string>
     <string name="ide_no_workspace">ワークスペース未選択</string>
     <string name="translation_mode_hero_title">開始または再開</string>
 </resources>

@@ -40,6 +40,7 @@ private val C_RES = mapOf(
     "tertiary_light" to R.color.text_tertiary_light,
     "hint" to R.color.text_hint,
     "surface" to R.color.bg_surface,
+    "surface_card" to R.color.bg_surface_card,
     "surface_dim" to R.color.bg_surface_dim,
     "surface_dark" to R.color.bg_surface_dark,
     "surface_raised" to R.color.bg_surface_raised,

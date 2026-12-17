@@ -1505,7 +1505,7 @@
     <string name="translation_mode_load_failed">无法加载翻译会话</string>
 
     <string name="ide_folder">文件夹</string>
-    <string name="ide_browser_hint">选择工作区后，点击文本文件即可开始编辑。</string>
+    <string name="ide_browser_hint">点击文本文件即可开始编辑。</string>
     <string name="ide_no_workspace">未选择工作区</string>
     <string name="translation_mode_hero_title">开始或继续</string>
 </resources>

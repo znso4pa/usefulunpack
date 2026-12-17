@@ -28,6 +28,26 @@ def direct_control_bodies(source):
         yield match.end(), "".join(visible)
 
 appearance_call = re.compile(r"\b(?:setTextColor|setHintTextColor|setBackgroundColor|setBackgroundResource|setPadding|setColorFilter)\s*\(|(?<![.\w])(?:background|backgroundTintList|textSize|minHeight|minimumHeight|minWidth|minimumWidth|imageTintList)\s*=(?!=)")
+def c_token_keys():
+    source = (root / "app/src/main/java/com/usefulunpacker/util/Constants.kt").read_text()
+    return set(re.findall(r'"([A-Za-z0-9_]+)"\s+to\s+R\.color\.', source))
+
+
+def missing_c_tokens(source, keys):
+    literals = re.compile(r'//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'')
+    hits = []
+    for match in re.finditer(r'C\["([^"]+)"\]', source):
+        if match.group(1) not in keys:
+            prefix = source[:match.start()]
+            # Ignore comments; a real Kotlin use sits on a non-comment line.
+            line_no = prefix.count("\n") + 1
+            line = source.splitlines()[line_no - 1].lstrip()
+            if line.startswith(("//", "*")):
+                continue
+            hits.append((line_no, match.group(1)))
+    return hits
+
+
 if "--self-test" in sys.argv:
     cases = [
         ('UuButton(ctx).apply { background = custom }', True),
@@ -39,11 +59,18 @@ if "--self-test" in sys.argv:
     for source, expected in cases:
         found = any(appearance_call.search(body) for _, body in direct_control_bodies(source))
         assert found == expected, source
+    keys = c_token_keys()
+    assert keys and missing_c_tokens('val c = C["surface_card"]', keys) == []
+    bad = missing_c_tokens('val c = C["bg_surface_card"]!!', keys)
+    assert bad == [(1, "bg_surface_card")], bad
     print("Shared-control boundary regression cases: OK")
     sys.exit(0)
 
 for file in (root / "app/src/main/java").rglob("*.kt"):
     source = file.read_text()
+    if file.name != "Constants.kt":
+        for line, key in missing_c_tokens(source, c_token_keys()):
+            failures.append(f"{file.relative_to(root)}:{line}: C[\"{key}\"] is not a token in Constants.kt C_RES (would throw NullPointerException)")
     if re.search(r"addFlags\([^\n]*FLAG_DIM_BEHIND", source):
         failures.append(f"{file.relative_to(root)}: system dimming must not darken the independent tab strip")
     if re.search(r"\b(?:rootToTab|blockBehind)\s*=\s*false", source):

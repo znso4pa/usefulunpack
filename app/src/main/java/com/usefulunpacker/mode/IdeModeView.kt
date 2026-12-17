@@ -539,7 +539,12 @@ internal class IdeModeView(private val activity: MainActivity) : LinearLayout(ac
         suppressEditor = false
         val root = workspaceRoot
         filePathText.text = try {
-            root?.let { session.file.relativeTo(it).path }?.takeIf { it.isNotEmpty() } ?: session.file.name
+            val relative = root?.let { session.file.relativeTo(it).path }.orEmpty()
+            when {
+                relative.isEmpty() || relative == session.file.name ->
+                    root?.let { workspaceLabel(it) } ?: session.file.parent ?: ""
+                else -> relative
+            }
         } catch (_: Exception) { session.file.name }
         showEditor()
         updateEditorStatus()

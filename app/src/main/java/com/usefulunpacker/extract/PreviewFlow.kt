@@ -121,6 +121,9 @@ internal fun MainActivity.previewTitleOf(tab: TabState): String {
  * at archive contents. Entries/selection state live on the TabState.
  */
 internal fun MainActivity.renderPreview(tab: TabState, src: File, entries: List<ArchiveEntry>, format: String, pwd: String, openKey: String, encNote: String = "") {
+    // Preview is its own layer: a freshly added tab starts with homeVisible=true
+    // and would otherwise stay on the hub over the preview we are opening.
+    tab.homeVisible = false
     tab.previewActive = true
     tab.previewSrc = src
     tab.previewFormat = format

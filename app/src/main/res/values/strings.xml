@@ -1508,7 +1508,7 @@
     <string name="translation_mode_load_failed">Could not load translation sessions.</string>
 
     <string name="ide_folder">Folder</string>
-    <string name="ide_browser_hint">Choose a workspace, then tap a text file to edit.</string>
+    <string name="ide_browser_hint">Tap a text file to start editing.</string>
     <string name="ide_no_workspace">No workspace</string>
     <string name="translation_mode_hero_title">Start or continue</string>
 </resources>

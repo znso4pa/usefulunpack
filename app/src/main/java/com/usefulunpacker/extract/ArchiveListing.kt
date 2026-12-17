@@ -158,7 +158,10 @@ internal fun listEntriesJson(
                         return@runFeatureOnUiThread
                     }
                     val before = tabs.size
-                    addTab()
+                    // Pass the extracted parent as the directory: addTab(null) starts
+                    // on the home hub (homeVisible = true), which would cover the
+                    // preview we render right after this.
+                    addTab(extracted.parentFile)
                     if (tabs.size == before) { com.usefulunpacker.deleteOutputChecked(outDir, recursive = true); return@runFeatureOnUiThread  // max tabs reached
                     }
                     val newTab = tabs.last()

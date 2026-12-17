@@ -1500,7 +1500,7 @@
     <string name="translation_mode_load_failed">無法載入翻譯工作階段</string>
 
     <string name="ide_folder">資料夾</string>
-    <string name="ide_browser_hint">選擇工作區後，點擊文字檔案即可開始編輯。</string>
+    <string name="ide_browser_hint">點擊文字檔案即可開始編輯。</string>
     <string name="ide_no_workspace">未選擇工作區</string>
     <string name="translation_mode_hero_title">開始或繼續</string>
 </resources>

@@ -57,6 +57,20 @@ class InspectionSmokeInstrumentation : Instrumentation() {
             a.resolve("vendor.txt").writeBytes(byteArrayOf(0x87.toByte(),0x40))
             b.resolve("vendor.txt").writeText("①")
             check(LocalizationChecker.check(a.resolve("vendor.txt"),b.resolve("vendor.txt"),sourceEncoding="CP932",targetEncoding="CP932").errors == 0); checks++
+            stage = "v7.3-enhancements"
+            check(updateRecentWorkspaces(listOf("/a","/b"),"/b") == listOf("/b","/a")); checks++
+            check(validIdeNewFileName(" notes.txt ")=="notes.txt" && validIdeNewFileName("../x")==null); checks++
+            val previewFixture = listOf(
+                ArchiveEntry("scenario/start.ks","start.ks",10,false,false,1),
+                ArchiveEntry("readme.txt","readme.txt",5,false,false,0))
+            check(previewEntryMatches(previewFixture[0],"SCENARIO")); checks++
+            val previewAdapter = PreviewAdapter(targetContext,previewFixture,mutableSetOf(),mutableSetOf())
+            previewAdapter.searchQuery = "ks"
+            check(previewAdapter.count == 1); checks++
+            val ideSearchRoot = root.resolve("ide-search").apply { mkdirs() }
+            ideSearchRoot.resolve("script.ks").writeText("first\nNeedle line\nlast\n")
+            val ideHits = searchIdeWorkspace(ideSearchRoot,"needle")
+            check(ideHits.size == 1 && ideHits[0].line == 2); checks++
             stage = "engine-text"
             val engineGame = root.resolve("engine-game").apply { mkdirs() }
             engineGame.resolve("scenario").mkdirs()

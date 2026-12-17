@@ -182,7 +182,14 @@
                 android:ellipsize="middle"
                 android:paddingStart="@dimen/space_sm" />
 
-            <!-- Actions: search (icon) + overflow (编辑/条目/转换为CSO) -->
+            <!-- Actions: filter + search (icon) + overflow (编辑/条目/转换为CSO) -->
+            <com.usefulunpacker.UuIconButton
+                android:id="@+id/btnPreviewFilter"
+                android:layout_width="@dimen/icon_action"
+                android:layout_height="@dimen/icon_action"
+                android:src="@drawable/ic_filter"
+                android:contentDescription="@string/preview_filter_action" />
+
             <com.usefulunpacker.UuIconButton
                 android:id="@+id/btnPreviewSearch"
                 android:layout_width="@dimen/icon_action"
@@ -197,6 +204,38 @@
                 android:src="@drawable/ic_overflow"
                 android:contentDescription="更多操作" />
         </com.usefulunpacker.UuActionBar>
+
+        <!-- In-preview entry filter (hidden until the filter button is tapped) -->
+        <LinearLayout
+            android:id="@+id/previewFilterBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="@color/bg_surface"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
+            android:visibility="gone">
+
+            <com.usefulunpacker.UuTextField
+                android:id="@+id/etPreviewFilter"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:hint="@string/preview_filter_hint"
+                android:inputType="text"
+                android:imeOptions="actionDone"
+                android:singleLine="true" />
+
+            <com.usefulunpacker.UuIconButton
+                android:id="@+id/btnPreviewFilterClear"
+                android:layout_width="@dimen/icon_action"
+                android:layout_height="@dimen/icon_action"
+                android:src="@drawable/ic_clear"
+                android:contentDescription="@string/preview_filter_clear" />
+        </LinearLayout>
 
         <!-- Entry list -->
         <ListView

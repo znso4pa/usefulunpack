@@ -336,6 +336,10 @@
     <string name="extract_result_stats">合計：%1$d\n✅ 成功：%2$d\n❌ エラー：%3$d\n📦 その他：%4$d</string>
     <string name="extract_new_folder">📁 %1$s: %2$s</string>
     <string name="preview_stats">%1$d ファイル、%2$s  |  選択 %3$d、%4$s</string>
+    <string name="preview_filter_action">項目を絞り込む</string>
+    <string name="preview_filter_hint">名前またはパスで絞り込み…</string>
+    <string name="preview_filter_clear">絞り込みをクリア</string>
+    <string name="preview_filter_stats">%1$d/%2$d 件一致 · 選択 %3$d、%4$s</string>
     <!-- XP3 暗号化：状態ラベルは単一の探測（xp3SchemeToken）由来で、
          プレビュータイトル / スキャン結果 / uu l で共有される。方式を持つ
          2 系統は方式名をそのまま出す ——「どれか」が知りたいことそのもの。 -->
@@ -1082,6 +1086,8 @@
     <string name="task_center_empty">📋 タスクはありません</string>
     <string name="task_center_row">%1$s · %2$s</string>
     <string name="task_center_row_detail">%1$s · 成果物 %2$d 件</string>
+    <string name="task_center_copy_report">📋 タスクレポートをコピー</string>
+    <string name="task_center_report_copied">✅ タスクレポートをコピーしました</string>
     <string name="task_center_output_location">📂 保存先フォルダーを開く</string>
     <string name="task_center_output_missing">⚠️ 成果物が移動、削除されたか、アクセスできません。</string>
     <string name="task_center_stop">🛑 タスクをキャンセル</string>
@@ -1502,5 +1508,23 @@
     <string name="ide_folder">フォルダー</string>
     <string name="ide_browser_hint">テキストファイルをタップして編集を開始します。</string>
     <string name="ide_no_workspace">ワークスペース未選択</string>
+    <string name="ide_filter_hint">現在のフォルダを絞り込み…</string>
+    <string name="ide_no_match_files">一致するファイルがありません</string>
+    <string name="ide_new_file">新規</string>
+    <string name="ide_new_file_title">新しいテキストファイル</string>
+    <string name="ide_new_file_hint">ファイル名（例: notes.txt）</string>
+    <string name="ide_new_file_create">作成</string>
+    <string name="ide_new_file_invalid">無効なファイル名またはパス区切りが含まれています</string>
+    <string name="ide_new_file_exists">同じ名前のファイルが既にあります</string>
+    <string name="ide_new_file_created">作成しました：%1$s</string>
+    <string name="ide_new_file_failed">ファイルを作成できませんでした</string>
+    <string name="ide_other_workspace">別のフォルダを選択…</string>
+    <string name="ide_workspace_search">検索</string>
+    <string name="ide_workspace_search_title">ワークスペースのテキストを検索</string>
+    <string name="ide_workspace_search_hint">キーワードを入力してワークスペース内のテキストファイルを検索…</string>
+    <string name="ide_workspace_search_empty">一致するテキストがありません</string>
+    <string name="ide_workspace_search_found">%1$d 件一致</string>
+    <string name="ide_workspace_search_status">ワークスペースを検索中…</string>
+    <string name="ide_workspace_search_failed">検索に失敗しました</string>
     <string name="translation_mode_hero_title">開始または再開</string>
 </resources>

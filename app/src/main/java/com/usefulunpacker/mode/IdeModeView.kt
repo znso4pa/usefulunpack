@@ -57,16 +57,18 @@ internal class IdeModeView(private val activity: MainActivity) : LinearLayout(ac
     private var listingGeneration = 0
     private var loading = false
     private var suppressEditor = false
+    private var allEntries: List<Entry> = emptyList()
     private var browserEntries: List<Entry> = emptyList()
+    private var recentWorkspaces: List<String> = parseRecentWorkspaces(prefs.getString("ide_recent_workspaces", null))
     private var imeCompact = false
 
-    private data class Entry(val file: File, val isDir: Boolean, val dirty: Boolean)
+    private data class Entry(val file: File, val isDir: Boolean, val dirty: Boolean, val isParent: Boolean = false)
 
     private val header = ModeHeaderBar(activity, R.string.ide_title, iconRes = R.drawable.ic_code).apply {
         addAction(UuButton(activity).apply {
             actionStyle = ActionStyle.TEXT
             setText(R.string.ide_workspace)
-            setOnClickListener { chooseWorkspace() }
+            setOnClickListener { showWorkspaceChooser() }
         })
     }
 
@@ -105,6 +107,34 @@ internal class IdeModeView(private val activity: MainActivity) : LinearLayout(ac
         textCol.addView(pathCaption, LayoutParams(MATCH, WRAP))
         textCol.addView(pathText, LayoutParams(MATCH, WRAP).apply { topMargin = activity.dp(2) })
         addView(textCol, LayoutParams(0, WRAP, 1f))
+        addView(iconView(activity, R.drawable.ic_chevron_right, activity.dp(14), C["tertiary"]!!),
+            LayoutParams(activity.dp(18), activity.dp(18)))
+        foreground = ripple(activity, C["ripple"]!!)
+        isClickable = true
+        isFocusable = true
+        setOnClickListener { showWorkspaceChooser() }
+    }
+    private val browserFilter = UuTextField(activity).apply {
+        setSingleLine(true)
+        setHint(R.string.ide_filter_hint)
+        imeOptions = EditorInfo.IME_ACTION_DONE
+    }
+    private val workspaceSearchButton = UuButton(activity).apply {
+        actionStyle = ActionStyle.TEXT
+        setText(R.string.ide_workspace_search)
+        setOnClickListener { showWorkspaceSearch() }
+    }
+    private val newFileButton = UuButton(activity).apply {
+        actionStyle = ActionStyle.TEXT
+        setText(R.string.ide_new_file)
+        setOnClickListener { createNewFile() }
+    }
+    private val browserToolsRow = LinearLayout(activity).apply {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        addView(browserFilter, LayoutParams(0, WRAP, 1f))
+        addView(workspaceSearchButton, LayoutParams(WRAP, WRAP).apply { marginStart = activity.dp(4) })
+        addView(newFileButton, LayoutParams(WRAP, WRAP).apply { marginStart = activity.dp(2) })
     }
     private val browserHint = TextView(activity).apply {
         setTextColor(C["tertiary"]!!)
@@ -121,15 +151,16 @@ internal class IdeModeView(private val activity: MainActivity) : LinearLayout(ac
         clipToPadding = false
         setPadding(0, activity.dp(4), 0, activity.dp(4))
     }
+    private val emptyLabel = textView(activity, activity.getString(R.string.ide_empty), 12f, C["tertiary"]!!).apply {
+        gravity = Gravity.CENTER
+        layoutParams = LayoutParams(MATCH, WRAP).apply { topMargin = activity.dp(10) }
+    }
     private val emptyView = LinearLayout(activity).apply {
         orientation = VERTICAL
         gravity = Gravity.CENTER
         setPadding(activity.dp(20), activity.dp(24), activity.dp(20), activity.dp(24))
         addView(iconView(activity, R.drawable.ic_file, activity.dp(24), withAlpha(C["tertiary"]!!, 0x88)))
-        addView(textView(activity, activity.getString(R.string.ide_empty), 12f, C["tertiary"]!!).apply {
-            gravity = Gravity.CENTER
-            layoutParams = LayoutParams(MATCH, WRAP).apply { topMargin = activity.dp(10) }
-        })
+        addView(emptyLabel)
         visibility = GONE
     }
     private val browserLoading = LinearLayout(activity).apply {
@@ -212,7 +243,10 @@ internal class IdeModeView(private val activity: MainActivity) : LinearLayout(ac
 
         // ── Browser ────────────────────────────────────────────────
         browserView.addView(workspaceCard, LayoutParams(MATCH, WRAP).apply {
-            setMargins(activity.dp(12), activity.dp(10), activity.dp(12), activity.dp(8))
+            setMargins(activity.dp(12), activity.dp(10), activity.dp(12), activity.dp(6))
+        })
+        browserView.addView(browserToolsRow, LayoutParams(MATCH, WRAP).apply {
+            setMargins(activity.dp(12), 0, activity.dp(12), activity.dp(2))
         })
         browserView.addView(browserHint, LayoutParams(MATCH, WRAP).apply {
             setMargins(activity.dp(16), 0, activity.dp(16), activity.dp(8))
@@ -326,6 +360,11 @@ internal class IdeModeView(private val activity: MainActivity) : LinearLayout(ac
         editor.setOnClickListener { updateEditorStatus() }
         editor.setOnFocusChangeListener { _, _ -> updateEditorStatus() }
 
+        browserFilter.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) { applyBrowserFilter() }
+        })
         val saved = prefs.getString("ide_workspace", null)?.let(::File)
         val fallback = activity.activeTab.currentDir
         setWorkspace(saved?.takeIf { it.isDirectory && it.canRead() } ?: fallback)
@@ -422,7 +461,7 @@ internal class IdeModeView(private val activity: MainActivity) : LinearLayout(ac
                     orientation = VERTICAL
                     setPadding(activity.dp(11), 0, activity.dp(8), 0)
                 }
-                val up = entry.isDir && entry.file == workspaceRoot && currentDir != workspaceRoot
+                val up = entry.isParent
                 val title = if (up) ".." else entry.file.name.ifEmpty { "/" } + if (entry.isDir) "/" else ""
                 val sub = when {
                     up -> activity.getString(R.string.nav_up)
@@ -467,13 +506,20 @@ internal class IdeModeView(private val activity: MainActivity) : LinearLayout(ac
         if (!canonical.isDirectory || !canonical.canRead()) return
         workspaceRoot = canonical
         currentDir = canonical
-        prefs.edit().putString("ide_workspace", canonical.absolutePath).apply()
+        recentWorkspaces = updateRecentWorkspaces(recentWorkspaces, canonical.absolutePath)
+        prefs.edit()
+            .putString("ide_workspace", canonical.absolutePath)
+            .putString("ide_recent_workspaces", encodeRecentWorkspaces(recentWorkspaces))
+            .apply()
+        if (browserFilter.text?.isNotEmpty() == true) browserFilter.setText("")
         updateHeader()
         showBrowser()
         navigateTo(canonical)
     }
 
-    fun openFile(file: File) {
+    fun openFile(file: File) { openFileAtLine(file, null) }
+
+    private fun openFileAtLine(file: File, targetLine: Int?) {
         val canonical = try { file.canonicalFile } catch (_: Exception) { null } ?: return
         if (!canonical.isFile) return
         val workspace = workspaceRoot
@@ -485,6 +531,7 @@ internal class IdeModeView(private val activity: MainActivity) : LinearLayout(ac
         val key = canonical.path
         documents[key]?.let {
             bindDocument(it)
+            applyInitialLine(it, targetLine)
             return
         }
         if (canonical.length() > TextDocumentSession.MAX_BYTES) {
@@ -522,8 +569,16 @@ internal class IdeModeView(private val activity: MainActivity) : LinearLayout(ac
                 }
                 documents[key] = session
                 bindDocument(session)
+                applyInitialLine(session, targetLine)
             }
         }
+    }
+
+    private fun applyInitialLine(session: TextDocumentSession, line: Int?) {
+        if (line == null) return
+        val offset = session.lineStartOffset(line)
+        editor.setSelection(offset.coerceIn(0, session.text.length))
+        updateEditorStatus()
     }
 
     private fun showBrowserLoading(show: Boolean) {
@@ -601,11 +656,26 @@ internal class IdeModeView(private val activity: MainActivity) : LinearLayout(ac
         return true
     }
 
+    private fun applyBrowserFilter() {
+        val query = browserFilter.text?.toString().orEmpty()
+        browserEntries = if (query.isBlank()) allEntries else allEntries.filter {
+            !it.isParent && ideEntryNameMatches(it.file.name, query)
+        }
+        (fileList.adapter as? BaseAdapter)?.notifyDataSetChanged()
+        val empty = browserEntries.isEmpty()
+        emptyLabel.text = activity.getString(
+            if (empty && allEntries.isNotEmpty() && query.isNotBlank()) R.string.ide_no_match_files else R.string.ide_empty
+        )
+        emptyView.visibility = if (empty) View.VISIBLE else View.GONE
+    }
+
     private fun navigateTo(dir: File) {
         val root = workspaceRoot ?: return
         val target = try { dir.canonicalFile } catch (_: Exception) { return }
         if (!target.toPath().startsWith(root.toPath()) || !target.isDirectory) return
+        val changedDir = currentDir != target
         currentDir = target
+        if (changedDir && browserFilter.text?.isNotEmpty() == true) browserFilter.setText("")
         val relative = try { target.toRelativeString(root) } catch (_: Exception) { "" }
         pathText.text = workspaceLabel(root) + if (relative.isNotEmpty() && relative != ".") "/$relative" else ""
         val generation = ++listingGeneration
@@ -613,7 +683,7 @@ internal class IdeModeView(private val activity: MainActivity) : LinearLayout(ac
             val entries = ArrayList<Entry>()
             if (target != root) target.parentFile?.takeIf {
                 try { it.canonicalFile.toPath().startsWith(root.toPath()) } catch (_: Exception) { false }
-            }?.let { entries.add(Entry(it, true, false)) }
+            }?.let { entries.add(Entry(it, true, false, isParent = true)) }
             val listed = try {
                 target.listFiles()?.sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.lowercase() }))?.take(2000).orEmpty()
             } catch (_: Exception) { emptyList() }
@@ -625,9 +695,8 @@ internal class IdeModeView(private val activity: MainActivity) : LinearLayout(ac
             activity.runFeatureOnUiThread {
                 if (activity.isFinishing || activity.isDestroyed) return@runFeatureOnUiThread
                 if (generation != listingGeneration) return@runFeatureOnUiThread
-                browserEntries = entries
-                (fileList.adapter as BaseAdapter).notifyDataSetChanged()
-                emptyView.visibility = if (entries.isEmpty()) View.VISIBLE else View.GONE
+                allEntries = entries
+                applyBrowserFilter()
             }
         }
     }
@@ -652,9 +721,180 @@ internal class IdeModeView(private val activity: MainActivity) : LinearLayout(ac
         redoButton.isEnabled = session.history.canRedo()
     }
 
+    private fun showWorkspaceSearch() {
+        val root = workspaceRoot ?: return
+        val queryField = UuTextField(activity).apply {
+            setSingleLine(true)
+            setHint(R.string.ide_workspace_search_hint)
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+        }
+        val searchButton = UuButton(activity).apply {
+            actionStyle = ActionStyle.SECONDARY
+            setText(R.string.ide_workspace_search)
+        }
+        val status = textView(activity, "", 11f, C["secondary"]!!)
+        val results = LinearLayout(activity).apply { orientation = VERTICAL }
+        val listHeight = activity.dp((resources.configuration.screenHeightDp * 0.42f).toInt().coerceIn(160, 320))
+        val scroll = UuScrollView(activity).apply {
+            addView(results, LayoutParams(MATCH, WRAP))
+        }
+        val body = LinearLayout(activity).apply {
+            orientation = VERTICAL
+            setPadding(activity.dp(12), activity.dp(8), activity.dp(12), activity.dp(8))
+            addView(LinearLayout(activity).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(queryField, LayoutParams(0, WRAP, 1f))
+                addView(searchButton, LayoutParams(WRAP, WRAP).apply { marginStart = activity.dp(6) })
+            }, LayoutParams(MATCH, WRAP))
+            addView(status, LayoutParams(MATCH, WRAP).apply { topMargin = activity.dp(8); bottomMargin = activity.dp(4) })
+            addView(scroll, LayoutParams(MATCH, listHeight))
+        }
+        val dialog = UuDialogBuilder(activity)
+            .setTitle(R.string.ide_workspace_search_title)
+            .setView(body)
+            .setNegativeButton(R.string.action_close, null)
+            .create()
+        var generation = 0
+        fun runSearch() {
+            val query = queryField.text?.toString().orEmpty().trim()
+            if (query.isEmpty()) {
+                status.setText(R.string.ide_workspace_search_hint)
+                return
+            }
+            val gen = ++generation
+            val step = AppDiagnostics.begin("ide_workspace_search")
+            status.setText(R.string.ide_workspace_search_status)
+            results.removeAllViews()
+            searchButton.isEnabled = false
+            thread {
+                val hits = try { searchIdeWorkspace(root, query, maxHits = 100) } catch (_: Exception) { null }
+                if (hits == null) step.fail(FailureCode.IO, "IDE_SEARCH_FAILED", notifyUser = false)
+                else {
+                    step.note("hits=${hits.size}")
+                    step.success()
+                }
+                activity.runFeatureOnUiThread {
+                    if (activity.isFinishing || activity.isDestroyed) return@runFeatureOnUiThread
+                    if (gen != generation || !dialog.isShowing) return@runFeatureOnUiThread
+                    searchButton.isEnabled = true
+                    if (hits == null) {
+                        status.setText(R.string.ide_workspace_search_failed)
+                        return@runFeatureOnUiThread
+                    }
+                    status.text = if (hits.isEmpty()) activity.getString(R.string.ide_workspace_search_empty)
+                        else activity.getString(R.string.ide_workspace_search_found, hits.size)
+                    for (hit in hits) {
+                        val file = File(hit.path)
+                        val relative = try { file.relativeTo(root).path } catch (_: Exception) { file.name }
+                        val row = LinearLayout(activity).apply {
+                            orientation = VERTICAL
+                            setPadding(activity.dp(10), activity.dp(8), activity.dp(10), activity.dp(8))
+                            background = ripple(activity, C["ripple"]!!)
+                            isClickable = true
+                            isFocusable = true
+                            addView(primaryText(activity, "$relative:${hit.line}", 12f, bold = true).apply {
+                                maxLines = 1
+                                ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+                            })
+                            addView(textView(activity, hit.text, 11f, C["secondary"]!!).apply {
+                                maxLines = 2
+                                ellipsize = android.text.TextUtils.TruncateAt.END
+                            })
+                            setOnClickListener {
+                                dialog.dismiss()
+                                openFileAtLine(file, hit.line)
+                            }
+                        }
+                        results.addView(row, LayoutParams(MATCH, WRAP))
+                    }
+                }
+            }
+        }
+        searchButton.setOnClickListener { runSearch() }
+        queryField.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE) {
+                runSearch()
+                true
+            } else false
+        }
+        dialog.setOnDismissListener { generation++ }
+        dialog.show()
+        dialog.keepTabsTappable()
+        queryField.requestFocus()
+    }
+
+    private fun showWorkspaceChooser() {
+        val currentPath = workspaceRoot?.absolutePath
+        val recent = recentWorkspaces.filter { it != currentPath && File(it).isDirectory }
+        if (recent.isEmpty()) { chooseWorkspace(); return }
+        val labels = recent + activity.getString(R.string.ide_other_workspace)
+        UuDialogBuilder(activity)
+            .setTitle(R.string.ide_choose_workspace)
+            .setItems(labels.toTypedArray()) { _, which ->
+                if (which < recent.size) setWorkspace(File(recent[which])) else chooseWorkspace()
+            }
+            .setNegativeButton(R.string.action_cancel, null)
+            .show().also { it.keepTabsTappable() }
+    }
+
     private fun chooseWorkspace() {
         val start = workspaceRoot ?: android.os.Environment.getExternalStorageDirectory()
         showFolderPickerDialog(activity, start, allowFiles = false) { picked -> setWorkspace(picked) }
+    }
+
+    private fun createNewFile() {
+        val dir = currentDir ?: return
+        val input = UuTextField(activity).apply {
+            setSingleLine(true)
+            setHint(R.string.ide_new_file_hint)
+        }
+        val dialog = UuDialogBuilder(activity)
+            .setTitle(R.string.ide_new_file_title)
+            .setView(input)
+            .setNegativeButton(R.string.action_cancel, null)
+            .setPositiveButton(R.string.ide_new_file_create, null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val name = validIdeNewFileName(input.text?.toString().orEmpty())
+                if (name == null) {
+                    UuNotice.makeText(activity, activity.getString(R.string.ide_new_file_invalid), android.widget.Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                val target = File(dir, name)
+                if (target.exists()) {
+                    UuNotice.makeText(activity, activity.getString(R.string.ide_new_file_exists), android.widget.Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                val canonicalDir = try { dir.canonicalFile } catch (_: Exception) { return@setOnClickListener }
+                val canonicalTarget = try { target.canonicalFile } catch (_: Exception) { return@setOnClickListener }
+                if (canonicalTarget.parentFile != canonicalDir) {
+                    UuNotice.makeText(activity, activity.getString(R.string.ide_new_file_invalid), android.widget.Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                val step = AppDiagnostics.begin("ide_new_file")
+                try {
+                    if (!target.createNewFile()) {
+                        step.fail(FailureCode.INVALID_RESULT, "IDE_FILE_EXISTS", notifyUser = false)
+                        UuNotice.makeText(activity, activity.getString(R.string.ide_new_file_exists), android.widget.Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
+                    step.success()
+                    dialog.dismiss()
+                    if (browserFilter.text?.isNotEmpty() == true) browserFilter.setText("")
+                    navigateTo(dir)
+                    openFile(target)
+                    UuNotice.makeText(activity, activity.getString(R.string.ide_new_file_created, name), android.widget.Toast.LENGTH_SHORT).show()
+                } catch (failure: Exception) {
+                    step.fail(FailureCode.IO, "IDE_NEW_FILE_FAILED", notifyUser = false)
+                    AppDiagnostics.failure("ide_new_file", failure)
+                    UuNotice.makeText(activity, activity.getString(R.string.ide_new_file_failed), android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        dialog.show()
+        dialog.keepTabsTappable()
     }
 
     private fun showEncodingPicker() {

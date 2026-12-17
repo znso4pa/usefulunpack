@@ -142,8 +142,11 @@ internal fun MainActivity.renderPreview(tab: TabState, src: File, entries: List<
         tab.tvPreviewTitle.text = previewTitleOf(tab)
         // Preview top-bar: search icon + overflow menu (编辑/条目/转换 live in
         // the menu and toast when the format doesn't apply — see FolderFragment).
+        tab.btnPreviewFilter.visibility = View.VISIBLE
         tab.btnPreviewSearch.visibility = View.VISIBLE
         tab.btnPreviewOverflow.visibility = View.VISIBLE
+        tab.previewFilterBar.visibility = View.GONE
+        if (tab.etPreviewFilter.text?.isNotEmpty() == true) tab.etPreviewFilter.setText("")
         syncPreview(tab)
         updatePreviewStats(tab)
     }
@@ -162,7 +165,10 @@ internal fun MainActivity.exitPreview(tab: TabState) {
     tab.previewEntries = emptyList()
     tab.previewSelected.clear()
     tab.previewExpanded.clear()
+    tab.previewSearchQuery = ""
     if (tab.viewsBound) {
+        tab.previewFilterBar.visibility = View.GONE
+        if (tab.etPreviewFilter.text?.isNotEmpty() == true) tab.etPreviewFilter.setText("")
         // 可见性不在这里写：navTab 末尾的 applyLayer 会按 previewActive=false 收层
         //（唯一写入点是 browse/TabLayers.kt，这里多写一行就会破坏那条不变式）。
         navTab(tab, tab.currentDir)
@@ -323,6 +329,13 @@ internal fun MainActivity.syncPreview(tab: TabState) {
         { updatePreviewStats(tab) })
     adapter.searchQuery = tab.previewSearchQuery
     tab.previewList.adapter = adapter
+    if (tab.previewSearchQuery.isNotEmpty()) {
+        tab.previewFilterBar.visibility = View.VISIBLE
+        if (tab.etPreviewFilter.text?.toString().orEmpty() != tab.previewSearchQuery) {
+            tab.etPreviewFilter.setText(tab.previewSearchQuery)
+            tab.etPreviewFilter.setSelection(tab.etPreviewFilter.text?.length ?: 0)
+        }
+    }
 }
 
 internal fun MainActivity.updatePreviewStats(tab: TabState) {
@@ -330,8 +343,14 @@ internal fun MainActivity.updatePreviewStats(tab: TabState) {
     val selFiles = sel.count { p -> tab.previewEntries.find { e -> e.path == p }?.isDirectory == false }
     val totalFiles = tab.previewEntries.count { !it.isDirectory }
     val totalSize = tab.previewEntries.filter { !it.isDirectory }.sumOf { it.size }
-    tab.tvPreviewStats.text = getString(R.string.preview_stats, totalFiles, fmt(totalSize), selFiles,
-        fmt(sel.sumOf { p -> tab.previewEntries.find { e -> e.path == p }?.size ?: 0L }))
+    val selSize = sel.sumOf { p -> tab.previewEntries.find { e -> e.path == p }?.size ?: 0L }
+    val query = tab.previewSearchQuery.trim()
+    tab.tvPreviewStats.text = if (query.isNotEmpty()) {
+        val matched = tab.previewEntries.count { previewEntryMatches(it, query) }
+        getString(R.string.preview_filter_stats, matched, tab.previewEntries.size, selFiles, fmt(selSize))
+    } else {
+        getString(R.string.preview_stats, totalFiles, fmt(totalSize), selFiles, fmt(selSize))
+    }
 }
 
 internal fun MainActivity.showPreviewDialog(src: File, entries: List<ArchiveEntry>, format: String, pwd: String = "", openKey: String? = null, ownerTab: TabState = activeTab) {

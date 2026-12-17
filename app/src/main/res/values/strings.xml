@@ -357,6 +357,10 @@
     <string name="extract_result_stats">Total: %1$d\n✅ Success: %2$d\n❌ Errors: %3$d\n📦 Other: %4$d</string>
     <string name="extract_new_folder">📁 %1$s: %2$s</string>
     <string name="preview_stats">%1$d files, %2$s  |  selected %3$d, %4$s</string>
+    <string name="preview_filter_action">Filter entries</string>
+    <string name="preview_filter_hint">Filter by name or path…</string>
+    <string name="preview_filter_clear">Clear filter</string>
+    <string name="preview_filter_stats">%1$d/%2$d entries matched · selected %3$d, %4$s</string>
     <!-- XP3 encryption. The state labels come from ONE probe (xp3SchemeToken)
          and are shown in the preview title, scan rows and `uu l`, so they must
          read the same everywhere. The two scheme-bearing families carry the
@@ -1090,6 +1094,8 @@
     <string name="task_center_empty">📋 No tasks yet</string>
     <string name="task_center_row">%1$s · %2$s</string>
     <string name="task_center_row_detail">%1$s · Outputs %2$d</string>
+    <string name="task_center_copy_report">📋 Copy task report</string>
+    <string name="task_center_report_copied">✅ Task report copied</string>
     <string name="task_center_output_location">📂 Open containing folder</string>
     <string name="task_center_output_missing">⚠️ The output is missing or unavailable.</string>
     <string name="task_center_stop">🛑 Cancel task</string>
@@ -1510,5 +1516,23 @@
     <string name="ide_folder">Folder</string>
     <string name="ide_browser_hint">Tap a text file to start editing.</string>
     <string name="ide_no_workspace">No workspace</string>
+    <string name="ide_filter_hint">Filter this folder…</string>
+    <string name="ide_no_match_files">No matching files</string>
+    <string name="ide_new_file">New</string>
+    <string name="ide_new_file_title">New text file</string>
+    <string name="ide_new_file_hint">File name (e.g. notes.txt)</string>
+    <string name="ide_new_file_create">Create</string>
+    <string name="ide_new_file_invalid">Invalid file name or path separator</string>
+    <string name="ide_new_file_exists">A file with that name already exists</string>
+    <string name="ide_new_file_created">Created: %1$s</string>
+    <string name="ide_new_file_failed">Could not create file</string>
+    <string name="ide_other_workspace">Choose another folder…</string>
+    <string name="ide_workspace_search">Search</string>
+    <string name="ide_workspace_search_title">Search workspace text</string>
+    <string name="ide_workspace_search_hint">Type a keyword to search text files in this workspace…</string>
+    <string name="ide_workspace_search_empty">No matching text</string>
+    <string name="ide_workspace_search_found">%1$d matches</string>
+    <string name="ide_workspace_search_status">Searching workspace…</string>
+    <string name="ide_workspace_search_failed">Search failed</string>
     <string name="translation_mode_hero_title">Start or continue</string>
 </resources>

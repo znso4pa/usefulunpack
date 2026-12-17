@@ -52,6 +52,10 @@ class FolderFragment : Fragment() {
         tab.tvPreviewTitle = root.findViewById(R.id.tvPreviewTitle)
         tab.previewList = root.findViewById(R.id.previewList)
         tab.tvPreviewStats = root.findViewById(R.id.tvPreviewStats)
+        tab.btnPreviewFilter = root.findViewById(R.id.btnPreviewFilter)
+        tab.previewFilterBar = root.findViewById(R.id.previewFilterBar)
+        tab.etPreviewFilter = root.findViewById(R.id.etPreviewFilter)
+        tab.btnPreviewFilterClear = root.findViewById(R.id.btnPreviewFilterClear)
         tab.btnPreviewSearch = root.findViewById(R.id.btnPreviewSearch)
         tab.btnPreviewOverflow = root.findViewById(R.id.btnPreviewOverflow)
 
@@ -84,7 +88,46 @@ class FolderFragment : Fragment() {
             val src = tab.previewSrc ?: return@setOnClickListener
             act.showMergeTargetPicker(src, sel, tab.previewFormat, tab.previewPwd, tab)
         }
-        // Preview top-bar actions: search (icon) + overflow menu (编辑/条目/转换).
+        // Preview top-bar actions: filter + search (icon) + overflow menu (编辑/条目/转换).
+        fun applyPreviewFilter(query: String) {
+            tab.previewSearchQuery = query
+            (tab.previewList.adapter as? PreviewAdapter)?.let { adapter ->
+                adapter.searchQuery = query
+            }
+            act.updatePreviewStats(tab)
+        }
+        fun setPreviewFilterBarVisible(show: Boolean) {
+            tab.previewFilterBar.visibility = if (show) View.VISIBLE else View.GONE
+            val imm = requireContext().getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
+                as? android.view.inputmethod.InputMethodManager
+            if (show) {
+                if (tab.etPreviewFilter.text?.toString().orEmpty() != tab.previewSearchQuery) {
+                    tab.etPreviewFilter.setText(tab.previewSearchQuery)
+                    tab.etPreviewFilter.setSelection(tab.etPreviewFilter.text?.length ?: 0)
+                }
+                tab.etPreviewFilter.requestFocus()
+                tab.etPreviewFilter.post {
+                    imm?.showSoftInput(tab.etPreviewFilter, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+                }
+            } else {
+                if (tab.etPreviewFilter.text?.isNotEmpty() == true) tab.etPreviewFilter.setText("")
+                applyPreviewFilter("")
+                tab.etPreviewFilter.clearFocus()
+                imm?.hideSoftInputFromWindow(tab.etPreviewFilter.windowToken, 0)
+            }
+        }
+        tab.btnPreviewFilter.setOnClickListener {
+            setPreviewFilterBarVisible(tab.previewFilterBar.visibility != View.VISIBLE)
+        }
+        tab.btnPreviewFilterClear.setOnClickListener { tab.etPreviewFilter.setText("") }
+        tab.etPreviewFilter.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                val query = s?.toString().orEmpty()
+                if (query != tab.previewSearchQuery) applyPreviewFilter(query)
+            }
+        })
         tab.btnPreviewSearch.setOnClickListener { act.previewSearch(tab) }
         // 编辑：仅可封包格式；否则 toast 提示。
         fun doEdit() {

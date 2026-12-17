@@ -9,6 +9,13 @@ import android.widget.CheckBox
 import android.widget.ImageView
 import android.widget.TextView
 
+/** Pure predicate shared by the preview list adapter and its stats line. */
+internal fun previewEntryMatches(entry: ArchiveEntry, query: String): Boolean {
+    val q = query.trim().lowercase()
+    if (q.isEmpty()) return true
+    return entry.path.lowercase().contains(q) || entry.name.lowercase().contains(q)
+}
+
 class PreviewAdapter(
     context: Context,
     private val entries: List<ArchiveEntry>,
@@ -28,10 +35,7 @@ class PreviewAdapter(
     private var visible: List<ArchiveEntry> = entries.filter { isVisible(it) }
 
     private fun isVisible(e: ArchiveEntry): Boolean {
-        if (searchQuery.isNotEmpty()) {
-            return e.path.lowercase().contains(searchQuery.lowercase()) ||
-                   e.name.lowercase().contains(searchQuery.lowercase())
-        }
+        if (searchQuery.isNotBlank()) return previewEntryMatches(e, searchQuery)
         val parts = e.path.split('/')
         for (i in 1 until parts.size) {
             val dirPath = parts.take(i).joinToString("/")

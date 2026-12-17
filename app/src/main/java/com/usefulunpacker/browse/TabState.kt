@@ -66,6 +66,10 @@ class TabState(val tabId: Int) {
     lateinit var btnPreviewExtractAll: Button
     lateinit var btnPreviewExtract: Button
     lateinit var btnPreviewMerge: Button
+    lateinit var btnPreviewFilter: ImageButton
+    lateinit var previewFilterBar: LinearLayout
+    lateinit var etPreviewFilter: EditText
+    lateinit var btnPreviewFilterClear: ImageButton
     lateinit var btnPreviewSearch: ImageButton
     lateinit var btnPreviewOverflow: ImageButton
 

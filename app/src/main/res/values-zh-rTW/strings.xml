@@ -343,6 +343,10 @@
     <string name="extract_result_stats">總條目：%1$d\n✅ 成功：%2$d\n❌ 錯誤：%3$d\n📦 其他：%4$d</string>
     <string name="extract_new_folder">📁 %1$s: %2$s</string>
     <string name="preview_stats">共 %1$d 檔案，%2$s  |  已選 %3$d 項，%4$s</string>
+    <string name="preview_filter_action">篩選條目</string>
+    <string name="preview_filter_hint">依名稱或路徑篩選…</string>
+    <string name="preview_filter_clear">清除篩選</string>
+    <string name="preview_filter_stats">%1$d/%2$d 項符合 · 已選 %3$d 項，%4$s</string>
     <!-- XP3 加密：狀態標籤來自同一個探測（xp3SchemeToken），預覽標題 /
          掃描結果 / uu l 三處共用，措辭必須一致。帶方案的兩種家族會把方案名
          帶出來 ——「是哪一種」正是使用者要問的。 -->
@@ -1082,6 +1086,8 @@
     <string name="task_center_empty">📋 目前沒有任務</string>
     <string name="task_center_row">%1$s · %2$s</string>
     <string name="task_center_row_detail">%1$s · 產物 %2$d 項</string>
+    <string name="task_center_copy_report">📋 複製任務報告</string>
+    <string name="task_center_report_copied">✅ 任務報告已複製</string>
     <string name="task_center_output_location">📂 開啟所在目錄</string>
     <string name="task_center_output_missing">⚠️ 產物已移動、刪除或無法存取。</string>
     <string name="task_center_stop">🛑 取消任務</string>
@@ -1502,5 +1508,23 @@
     <string name="ide_folder">資料夾</string>
     <string name="ide_browser_hint">點擊文字檔案即可開始編輯。</string>
     <string name="ide_no_workspace">未選擇工作區</string>
+    <string name="ide_filter_hint">篩選目前目錄…</string>
+    <string name="ide_no_match_files">沒有符合的檔案</string>
+    <string name="ide_new_file">新增</string>
+    <string name="ide_new_file_title">新增文字檔案</string>
+    <string name="ide_new_file_hint">檔案名稱（如 notes.txt）</string>
+    <string name="ide_new_file_create">建立</string>
+    <string name="ide_new_file_invalid">檔案名稱無效或包含路徑分隔符</string>
+    <string name="ide_new_file_exists">同名檔案已存在</string>
+    <string name="ide_new_file_created">已建立：%1$s</string>
+    <string name="ide_new_file_failed">建立檔案失敗</string>
+    <string name="ide_other_workspace">選擇其他目錄…</string>
+    <string name="ide_workspace_search">搜尋</string>
+    <string name="ide_workspace_search_title">搜尋工作區文字</string>
+    <string name="ide_workspace_search_hint">輸入關鍵字，搜尋工作區內的文字檔案…</string>
+    <string name="ide_workspace_search_empty">沒有符合的文字</string>
+    <string name="ide_workspace_search_found">找到 %1$d 處符合</string>
+    <string name="ide_workspace_search_status">正在搜尋工作區…</string>
+    <string name="ide_workspace_search_failed">搜尋失敗</string>
     <string name="translation_mode_hero_title">開始或繼續</string>
 </resources>

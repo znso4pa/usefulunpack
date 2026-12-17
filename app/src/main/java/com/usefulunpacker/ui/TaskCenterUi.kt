@@ -8,7 +8,7 @@ import android.widget.Toast
 import com.usefulunpacker.archive.OpScheduler
 import java.io.File
 
-private data class TaskCenterItem(val id: String, val feature: String, val state: String, val outputs: List<String>, val batch: TranslationBatchTotals? = null)
+private data class TaskCenterItem(val id: String, val feature: String, val state: String, val outputs: List<String>, val batch: TranslationBatchTotals? = null, val text: String = "")
 
 internal fun MainActivity.showTaskCenter() {
     val tab = activeTab
@@ -41,7 +41,7 @@ internal fun MainActivity.showTaskCenter() {
                     } }
                     val ownerState = control ?: stored ?: it.status
                     val state = if (ownerState == "RUNNING" && it.id in nativeQueue) "QUEUED" else ownerState
-                    TaskCenterItem(it.id, it.feature, state, it.outputs, batch)
+                    TaskCenterItem(it.id, it.feature, state, it.outputs, batch, it.text)
                 }
                 .sortedBy { it.state !in setOf("QUEUED", "RUNNING", "PAUSING", "CANCELLING") }
             val update = items to (store?.storageError != null)
@@ -81,6 +81,26 @@ private fun MainActivity.showTaskReceipt(item: TaskCenterItem, tab: TabState) {
         text = getString(R.string.task_center_row_detail, item.id, item.outputs.size)
     })
     item.batch?.let { body.addView(TextView(this).apply { UuMetrics.text(this); text = batchReceiptText(it) }) }
+    val reportText = buildString {
+        append(taskLabel(item)).append('\n')
+        append(getString(R.string.task_center_row_detail, item.id, item.outputs.size)).append('\n')
+        item.batch?.let { append(batchReceiptText(it)).append('\n') }
+        if (item.outputs.isNotEmpty()) {
+            append(item.outputs.joinToString("\n")).append('\n')
+        }
+        append(item.text.trimEnd())
+    }
+    body.addView(UuButton(this).apply {
+        actionStyle = ActionStyle.SECONDARY
+        setText(R.string.task_center_copy_report)
+        setOnClickListener {
+            copyToClipboard(this@showTaskReceipt, reportText)
+            UuNotice.makeText(this@showTaskReceipt, getString(R.string.task_center_report_copied), Toast.LENGTH_SHORT).show()
+        }
+    }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+        topMargin = UuMetrics.px(this@showTaskReceipt, R.dimen.space_sm)
+        bottomMargin = UuMetrics.px(this@showTaskReceipt, R.dimen.space_sm)
+    })
     body.addView(UuActionRow(this).apply {
         bind(getString(R.string.diagnostics_title), navigation = true) { showDiagnostics(item.id, ownerTabId = tab.tabId) }
     })

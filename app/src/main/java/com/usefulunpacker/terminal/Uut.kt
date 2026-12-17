@@ -84,6 +84,9 @@ internal sealed class UutStmt {
     /** `while <条件>` … `end`（迭代上限见 [UutParser.LOOP_MAX]，超限报错而不是卡死）。 */
     class While(val line: Int, val cond: UutCond, val body: List<UutStmt>) : UutStmt()
 
+    /** `assert <条件>`：条件为假时以退出码 1 停止脚本，用于脚本自检。 */
+    class Assert(val line: Int, val cond: UutCond) : UutStmt()
+
     /** `break`：跳出**最内层** for / while。 */
     class Break(val line: Int) : UutStmt()
 
@@ -277,6 +280,8 @@ internal object UutParser {
                         if (term != "end") throw UutParseException(lineNo, "while needs 'end'")
                         out.add(UutStmt.While(lineNo, cond, body))
                     }
+                    raw.startsWith("assert ") ->
+                        out.add(UutStmt.Assert(lineNo, parseCond(raw.removePrefix("assert ").trim(), lineNo)))
                     raw == "break" -> out.add(UutStmt.Break(lineNo))
                     raw == "continue" -> out.add(UutStmt.Continue(lineNo))
                     raw == "return" || raw.startsWith("return ") ->
@@ -448,8 +453,8 @@ internal object UutParser {
     val OPS = listOf("!=", "<=", ">=", "==", "=", "<", ">")
 
     /**
-     * `set n = $n + 1` 的算术：`<整数> <op> <整数>`（op ∈ + - * /）。
-     * 不是算术式 → null（当普通字符串赋值）；除零 → 抛 [ArithmeticException]，
+     * `set n = $n + 1` 的算术：`<整数> <op> <整数>`（op ∈ + - * / %）。
+     * 不是算术式 → null（当普通字符串赋值）；除零/模零 → 抛 [ArithmeticException]，
      * 由执行器转成脚本错误（静默给 0 会让计数器悄悄跑飞）。
      */
     fun evalArith(expr: String): String? {
@@ -460,7 +465,8 @@ internal object UutParser {
             "+" -> a + b
             "-" -> a - b
             "*" -> a * b
-            else -> if (b == 0L) throw ArithmeticException("division by zero") else a / b
+            "/" -> if (b == 0L) throw ArithmeticException("division by zero") else a / b
+            else -> if (b == 0L) throw ArithmeticException("modulo by zero") else a % b
         }.toString()
     }
 
@@ -507,7 +513,7 @@ internal object UutParser {
      */
     const val LOOP_MAX = 10_000
 
-    private val ARITH_REGEX = Regex("^(-?\\d+)\\s*([+\\-*/])\\s*(-?\\d+)$")
+    private val ARITH_REGEX = Regex("^(-?\\d+)\\s*([+\\-*/%])\\s*(-?\\d+)$")
 
     /** 脚本命令行的首个 token 必须是白名单命令（防止套娃 shell）。 */
     fun commandAllowed(firstToken: String): Boolean = firstToken in ALLOWED_COMMANDS

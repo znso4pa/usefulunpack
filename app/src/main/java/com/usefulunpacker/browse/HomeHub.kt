@@ -356,7 +356,7 @@ internal fun buildHomeCards(act: MainActivity, container: LinearLayout, tab: Tab
     content.addView(secondCards, weightedParams(cardRowWeight, cardGap))
 
     // ── 快捷入口：搜索 / 回收站 / 根目录 / 设置 ───────────────────
-    val recycleN = RecycleBin.recycleDir(act).listFiles()?.size ?: 0
+    val recycleN = RecycleBin.getItemCount(act)
     val recycleSub = if (recycleN == 0) act.getString(R.string.home_recycle_empty)
     else act.getString(R.string.home_recycle_sub, recycleN)
     val quick = listOf(

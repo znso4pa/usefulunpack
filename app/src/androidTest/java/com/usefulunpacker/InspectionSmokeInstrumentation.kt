@@ -134,6 +134,21 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                 val run=runtime.invokeSkill("RUN_UUT",JSONObject().put("script",
                     "uu dircmp a a -j\nuu check a/script.txt b/script.txt --profile named -j").put("waitMs",15000))
                 check(!run.isError && run.data.getString("state")=="SUCCESS"); checks++
+                val engineCmd = UuCommands.dispatch(listOf("engine", "engine-game", "-j", "--limit", "2"), binaryCtx)
+                val engineJson = JSONObject(engineCmd.text)
+                check(engineCmd.exitCode == 0 && engineJson.getBoolean("truncated") &&
+                    engineJson.getJSONArray("lines").length() == 2 && engineJson.getInt("total") >= 4 &&
+                    runtime.skills().any { it.name == "UU_ENGINE" }); checks++
+                val uutUpdate = runtime.invokeSkill("RUN_UUT", JSONObject().put("script",
+                    "set n = 10 % 3\nassert n = 1\nassert exist engine-game/scenario/start.ks\necho engine-uut-\$n")
+                    .put("waitMs", 15000))
+                check(!uutUpdate.isError && uutUpdate.data.getString("state") == "SUCCESS" &&
+                    uutUpdate.data.getString("stdout").contains("engine-uut-1")); checks++
+                val uutFail = runtime.invokeSkill("RUN_UUT", JSONObject().put("script",
+                    "assert 1 = 2\necho after-fail").put("waitMs", 15000))
+                check(!uutFail.isError && uutFail.data.getString("state") == "FAILED" &&
+                    uutFail.data.getInt("exitCode") == 1 &&
+                    !uutFail.data.getString("stdout").contains("after-fail")); checks++
                 stage = "sandbox"
                 var denied=false
                 try { workspace.resolve("../outside") } catch (_: McpInputException) { denied=true }

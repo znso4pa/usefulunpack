@@ -627,6 +627,9 @@
     <string name="terminal_banner">UsefulUnpack terminal — type \"uu help\" for the uu command set, \"help\" for built-ins.</string>
     <string name="cli_unknown_command">Unknown command: %1$s (try \"uu help\")</string>
     <string name="cli_help_intro">uu commands (built-ins: ls / pwd / cd / help; anything else runs in sh)</string>
+    <string name="cli_engine_header">Engine %1$s · files %2$d · lines %3$d · shown %4$d</string>
+    <string name="cli_engine_truncated"> · truncated</string>
+    <string name="cli_engine_need_dir">Need a folder: %1$s</string>
     <string name="cli_help_examples">Examples:\n  uu info game.dat          → pfs\n  uu l game.xp3             → list entries\n  uu scan video.mp4         → fN …\n  uu l f0                   → list an embedded ZIP</string>
     <string name="cli_need_file">%1$s: missing a file path</string>
     <string name="cli_pick_file_title">%1$s: choose a file</string>
@@ -723,6 +726,7 @@
     <string name="cli_x_glob_none">no entries match: %1$s</string>
     <string name="cli_x_glob_miss">no match (skipped): %1$s</string>
     <string name="cli_uut_bad_cmp">numeric compare needs integers: %1$s %2$s %3$s</string>
+    <string name="cli_uut_assert_failed">Assertion failed at line %1$s</string>
     <string name="cli_uut_loop_max">while loop hit the %1$s iteration cap — script stopped</string>
     <string name="cli_b64_too_big">file too large for base64: %1$s (limit %2$s)</string>
     <string name="cli_b64_bad">not valid base64: %1$s</string>

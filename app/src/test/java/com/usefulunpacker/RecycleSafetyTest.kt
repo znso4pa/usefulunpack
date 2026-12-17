@@ -110,6 +110,22 @@ class RecycleSafetyTest {
         assertEquals("legacy bytes", target.readText())
     }
 
+    @Test fun itemCountIgnoresManifestAndMatchesRestorableEntries() {
+        val bin = temp.newFolder()
+        assertEquals(0, RecycleBin.itemCountIn(bin))
+        val first = temp.newFile().apply { writeText("one") }
+        assertTrue(RecycleBin.moveToDirectory(bin, first, scheduleBackfill = synchronous))
+        assertTrue(File(bin, "manifest.json").isFile)
+        assertEquals(1, RecycleBin.itemCountIn(bin))
+        val second = temp.newFile().apply { writeText("two") }
+        assertTrue(RecycleBin.moveToDirectory(bin, second, scheduleBackfill = synchronous))
+        assertEquals(2, RecycleBin.itemCountIn(bin))
+        val entries = RecycleBin.listEntriesIn(bin)
+        assertEquals(2, entries.size)
+        for (entry in entries) assertTrue(RecycleBin.restoreFromDirectory(bin, entry.id))
+        assertEquals(0, RecycleBin.itemCountIn(bin))
+    }
+
     @Test fun stagingCleanupCannotBeEitherANoopOrOverBroad() {
         val incomplete = temp.newFolder()
         File(incomplete, "payload").writeText("partial")

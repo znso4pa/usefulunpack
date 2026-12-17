@@ -472,10 +472,17 @@ object RecycleBin {
         return sum
     }
 
-    fun getItemCount(context: Context): Int {
-        val dir = recycleDir(context)
-        val manifest = readManifest(dir) ?: return dir.listFiles()?.count { it.isDirectory && it.name != "." && it.name != ".." } ?: 0
-        return manifest.getJSONArray("entries").length()
+    fun getItemCount(context: Context): Int = itemCountIn(recycleDir(context))
+
+    /**
+     * Number of recycle entries in [dir], excluding the manifest file itself.
+     * The home card counts restorable items, so counting raw children of the
+     * recycle directory over-reported by one whenever manifest.json existed.
+     */
+    internal fun itemCountIn(dir: File): Int {
+        val manifest = readManifest(dir)
+        if (manifest != null) return manifest.optJSONArray("entries")?.length() ?: 0
+        return dir.listFiles()?.count { it.isDirectory && it.name != "." && it.name != ".." } ?: 0
     }
 
     private fun uniqueFile(dir: File, name: String): File {

@@ -102,7 +102,7 @@ internal object UuCommands {
         LIST_FORMATS, HELP, DOCS, INFO, LIST, CAT, HASH, GREP, COPY, MV, RENAME, RM, MKDIR,
         TREE, DU, STAT, EXTRACT, PACK, SET, SCAN, CSO, AUDIO, VIDEO,
         ENC, MVDEC, RMD, ADD, FIND, DIFF, HEX, DD, CMP, STRINGS, SED, TR, GUESS, IMG, FD, B64, DIRCMP, CHECK,
-        ENTROPY, STRUCT, INSPECT_BINARY, JSON, DISASM, DRAFT
+        ENTROPY, STRUCT, INSPECT_BINARY, JSON, DISASM, DRAFT, ENGINE
     }
 
     internal class Cmd(val name: String, val kind: Kind, val summary: String, val usage: String)
@@ -166,6 +166,7 @@ internal object UuCommands {
         Cmd("json",    Kind.JSON,        "Extract a JSON key/index chain (or pipe: ... | json PATH)", "uu json <file.json> <path>"),
         Cmd("disasm",  Kind.DISASM,      "Disassemble PE .exe/.dll or x86/x64 bytes (JSON / --text)", "uu disasm <file> [offset] [len] [--arch x86|x64] [--max N] [--text]"),
         Cmd("draft",   Kind.DRAFT,       "Manage a private plain-text translation draft (JSON)", "uu draft <open|list|status|read|edit|propose|confirm|undo|reset|profile|preview|check|export|delete> [args]"),
+        Cmd("engine",  Kind.ENGINE,      "Scan game scripts for translatable text (JSON with -j)", "uu engine <folder> [-j] [--limit N]"),
         Cmd("sed",    Kind.SED,          "Replace content (text, or hex bytes with --bytes)", "uu sed <from> <to> <file...> [-i] [--bytes]"),
         Cmd("tr",     Kind.TR,           "Transform bytes through a pipeline (xor/add/rot/skip)", "uu tr <file> \"skip 16 | xor 0xAA\" [-o out] [-f]"),
         Cmd("guess",  Kind.GUESS,        "Guess which transform turns a file back into a known format", "uu guess <file>"),
@@ -249,6 +250,7 @@ internal object UuCommands {
                 Kind.JSON -> json(args, ctx)
                 Kind.DISASM -> disasm(args, ctx)
                 Kind.DRAFT -> draft(args, ctx)
+                Kind.ENGINE -> engine(args, ctx)
                 Kind.SED -> sed(args, ctx)
                 Kind.TR -> tr(args, ctx)
                 Kind.GUESS -> guess(args, ctx)
@@ -335,9 +337,9 @@ internal object UuCommands {
             "-e <enc>      " to "source text encoding (uu cat) · ascii | utf8 | utf16le | utf16be | shift_jis | gbk (uu strings)",
             "-o <dir>      " to "output directory (uu x / mvdec / img; for uu x the entries then follow unambiguously)",
             "-i            " to "case-insensitive search (uu grep) · edit the file in place (uu sed)",
-            "-j            " to "raw entry JSON (uu l): n/s/d/e; structured reports (uu dircmp / check) · byte-range JSON (uu hex)",
+            "-j            " to "raw entry JSON (uu l): n/s/d/e; structured reports (uu dircmp / check / engine) · byte-range JSON (uu hex)",
             "--after <N>   " to "issue/change cursor returned by the previous report (uu dircmp / check)",
-            "--limit <N>   " to "report page size 1-50, default 20 (uu dircmp / check)",
+            "--limit <N>   " to "report page size 1-50, default 20 (uu dircmp / check) · displayed lines 1-5000, default 200 (uu engine)",
             "--project " to "check paired text directories by relative paths, with coverage and hashes (uu check)",
             "--profile <name> " to "encoding (default), named or printf; confirm grammar and line correspondence (uu check)",
             "--source-encoding <ENC> " to "source read encoding, default auto (BOM or valid UTF-8 only; uu check)",
@@ -372,7 +374,7 @@ internal object UuCommands {
         sb.append("-".repeat(8)).append('\n')
         sb.append("  fN            ").append("descriptor from \"ls\" / \"uu scan\" — uu l f0 / uu x f0 / uu dd if=f0 of=part.bin\n")
         sb.append("  * ?           ").append("wildcards expand in the current dir — uu x *.zip / uu hash *.png\n")
-        sb.append("  |             ").append("pipe into a filter: grep / head / tail / wc / sort(+-r) / json <path> — uu l a.zip | sort\n")
+        sb.append("  |             ").append("pipe into a filter: grep / head / tail / wc / sort(+-r -n -u) / uniq [-c] / json <path> — uu l a.zip | sort\n")
         sb.append("  > >>          ").append("redirect output to a file (>> appends) — uu l a.zip > list.txt\n")
         sb.append("  && ; ||       ").append("chain: && runs on success, || runs on failure — uu l f0 || uu scan f0\n")
         sb.append("  uu run <file> ").append("run a UUT script: uu run [-k] file.uut [args...] — see below\n")
@@ -396,7 +398,8 @@ internal object UuCommands {
         sb.append("  \$? / \$errorlevel  ").append("exit code of the previous command\n")
         sb.append("  entries (uu x)       ").append("take * and ? matched against the full entry path — uu x a.zip \"*.png\"\n")
         sb.append("  if n > 3 / n <= 3    ").append("numeric compare (< > <= >=); = and != are literal text\n")
-        sb.append("  set n = \$n + 1       ").append("arithmetic on integers (+ - * /), division by zero errors out\n")
+        sb.append("  set n = \$n + 1       ").append("arithmetic on integers (+ - * / %), division or modulo by zero errors out\n")
+        sb.append("  assert v = xp3        ").append("assert <condition>; false stops the script with exit 1\n")
         sb.append("  while n < 5 ... end  ").append("loop (stops with an error after ").append(UutParser.LOOP_MAX.toString()).append(" iterations)\n")
         sb.append("  break                ").append("leave the innermost for / while\n")
         sb.append("  ... # note           ").append("trailing comments: # at word start, not inside quotes\n")
@@ -842,8 +845,25 @@ internal object UuCommands {
             }
             "sort" -> {
                 val rev = tokens.any { it == "-r" }
-                val sorted = if (rev) lines.sortedDescending() else lines.sorted()
-                sorted.joinToString("\n") to 0
+                val numeric = tokens.any { it == "-n" }
+                val unique = tokens.any { it == "-u" }
+                val sorted = if (numeric) lines.sortedWith(
+                    compareBy<String>({ it.trim().toDoubleOrNull() ?: Double.POSITIVE_INFINITY }, { it })
+                ) else lines.sorted()
+                val ordered = if (rev) sorted.reversed() else sorted
+                (if (unique) ordered.distinct() else ordered).joinToString("\n") to 0
+            }
+            "uniq" -> {
+                val counted = tokens.any { it == "-c" }
+                val out = ArrayList<String>()
+                var i = 0
+                while (i < lines.size) {
+                    var j = i + 1
+                    while (j < lines.size && lines[j] == lines[i]) j++
+                    out.add(if (counted) "${j - i} ${lines[i]}" else lines[i])
+                    i = j
+                }
+                out.joinToString("\n") to 0
             }
             "json" -> {
                 val path = tokens.getOrNull(1)

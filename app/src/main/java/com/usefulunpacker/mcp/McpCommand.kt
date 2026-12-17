@@ -34,7 +34,7 @@ internal data class McpCommand(
 
     companion object {
         private val FD_REF_RE = Regex("^f\\d+$")
-        private val PIPE_FILTERS = setOf("grep", "head", "tail", "wc", "sort")
+        private val PIPE_FILTERS = setOf("grep", "head", "tail", "wc", "sort", "uniq")
 
         fun parse(argv: List<String>): McpCommand {
             val args = if (argv.firstOrNull() == "uu") argv.drop(1) else argv
@@ -193,6 +193,7 @@ internal data class McpCommand(
             "img" -> setOf("-o", "-q")
             "dircmp" -> INSPECTION_VALUE_FLAGS.toSet()
             "check" -> LOCALIZATION_VALUE_FLAGS.toSet()
+            "engine" -> setOf("--limit")
             else -> emptySet()
         }
 
@@ -209,6 +210,7 @@ internal data class McpCommand(
             "run" -> setOf("-k")
             "dircmp" -> setOf("-j")
             "check" -> setOf("-j", "--project")
+            "engine" -> setOf("-j")
             else -> emptySet()
         }
 
@@ -346,6 +348,7 @@ internal data class McpCommand(
             is UutStmt.IfInline, is UutStmt.If -> "if"
             is UutStmt.For -> "for"
             is UutStmt.While -> "while"
+            is UutStmt.Assert -> "assert"
             is UutStmt.Break -> "break"
             is UutStmt.Continue -> "continue"
             is UutStmt.Return -> "return"
@@ -393,6 +396,7 @@ internal data class McpCommand(
                     validateCond(stmt.cond, paths)
                     stmt.body.forEach { validateStmt(it, paths, secrets) }
                 }
+                is UutStmt.Assert -> validateCond(stmt.cond, paths)
                 is UutStmt.Break, is UutStmt.Continue, is UutStmt.Return -> Unit
             }
         }
@@ -468,7 +472,7 @@ internal data class McpCommand(
                             }
                         }
                     } else if (head !in PIPE_FILTERS) {
-                        throw McpInputException("Line $lineNo: pipe stage must be grep, head, tail, wc or sort")
+                        throw McpInputException("Line $lineNo: pipe stage must be grep, head, tail, wc, sort or uniq")
                     }
                 }
             }

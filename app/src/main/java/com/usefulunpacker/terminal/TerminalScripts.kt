@@ -294,6 +294,18 @@ internal fun TerminalPanel.execUut(
                     if (sub.exit != 0 && !keepGoing) return UutRun(ran, exit, st.line)
                 }
             }
+            is UutStmt.Assert -> {
+                val okAssert = evalCond(st.cond, vars, ec.s.cwd)
+                if (okAssert == null) {
+                    ec.emit(badCmp(st.cond))
+                    return UutRun(ran + 1, 1, st.line)
+                }
+                if (!okAssert) {
+                    ec.emit(str(R.string.cli_uut_assert_failed, st.line.toString()))
+                    return UutRun(ran + 1, 1, st.line)
+                }
+                ran++
+            }
             is UutStmt.Break -> return UutRun(ran, exit, 0, broke = true)
             is UutStmt.Continue -> return UutRun(ran, exit, 0, continued = true)
             is UutStmt.If -> {

@@ -246,6 +246,7 @@ internal class McpArchiveWorker(
         is UutStmt.If -> stmt.line
         is UutStmt.For -> stmt.line
         is UutStmt.While -> stmt.line
+        is UutStmt.Assert -> stmt.line
         is UutStmt.Break -> stmt.line
         is UutStmt.Continue -> stmt.line
         is UutStmt.Return -> stmt.line
@@ -444,6 +445,16 @@ internal class McpArchiveWorker(
                         if (sub.continued) continue
                         if (sub.exit != 0 && !keepGoing) return UutRun(ran, exit, st.line, error = lastErr)
                     }
+                }
+                is UutStmt.Assert -> {
+                    val okAssert = evalCond(st.cond, state.vars, state.cwd)
+                        ?: return UutRun(ran + 1, 1, st.line, error = "Line ${st.line}: invalid numeric comparison")
+                    if (!okAssert) {
+                        val msg = "Line ${st.line}: assertion failed"
+                        emit(msg)
+                        return UutRun(ran + 1, 1, st.line, error = msg)
+                    }
+                    ran++
                 }
                 is UutStmt.Break -> return UutRun(ran, exit, 0, broke = true)
                 is UutStmt.Continue -> return UutRun(ran, exit, 0, continued = true)

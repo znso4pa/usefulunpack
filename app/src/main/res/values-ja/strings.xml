@@ -620,6 +620,9 @@
     <string name="terminal_banner">UsefulUnpack ターミナル — \"uu help\" で uu コマンド一覧、\"help\" で内蔵コマンドを表示。</string>
     <string name="cli_unknown_command">未知のコマンド：%1$s（\"uu help\" を参照）</string>
     <string name="cli_help_intro">uu コマンドセット（内蔵：ls / pwd / cd / help。それ以外は sh で実行）</string>
+    <string name="cli_engine_header">エンジン %1$s · ファイル %2$d · 行 %3$d · 表示 %4$d</string>
+    <string name="cli_engine_truncated"> · 省略</string>
+    <string name="cli_engine_need_dir">フォルダを指定してください：%1$s</string>
     <string name="cli_help_examples">例：\n  uu info game.dat          → pfs\n  uu l game.xp3             → エントリ一覧\n  uu scan video.mp4         → fN …\n  uu l f0                   → 埋め込み ZIP を一覧</string>
     <string name="cli_need_file">%1$s：ファイルパスがありません</string>
     <string name="cli_pick_file_title">%1$s：ファイルを選択</string>
@@ -716,6 +719,7 @@
     <string name="cli_x_glob_none">一致するエントリがありません：%1$s</string>
     <string name="cli_x_glob_miss">一致せず（スキップ）：%1$s</string>
     <string name="cli_uut_bad_cmp">数値比較には整数が必要です：%1$s %2$s %3$s</string>
+    <string name="cli_uut_assert_failed">アサーション失敗（%1$s 行目）</string>
     <string name="cli_uut_loop_max">while が反復上限 %1$s に達しました——スクリプトを停止</string>
     <string name="cli_b64_too_big">base64 には大きすぎます：%1$s（上限 %2$s）</string>
     <string name="cli_b64_bad">base64 として不正です：%1$s</string>

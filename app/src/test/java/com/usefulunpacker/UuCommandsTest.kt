@@ -301,7 +301,7 @@ class UuCommandsTest {
         val r = UuCommands.dispatch(listOf("docs"), c)
         assertEquals(0, r.exitCode)
         // 表格派生自同一张命令表:抽查若干命令都在
-        for (name in listOf("cat", "grep", "rm", "set", "mv", "tree", "du", "stat", "mkdir", "cso")) {
+        for (name in listOf("cat", "grep", "rm", "set", "mv", "tree", "du", "stat", "mkdir", "cso", "engine")) {
             assertTrue("missing $name", r.text.contains("uu $name"))
         }
         assertTrue(r.text.contains("PARAMETERS"))
@@ -318,6 +318,7 @@ class UuCommandsTest {
             "\$1 \$2 / \$argc / \$args", "if v = xp3 / else / end", "return [code]",
             // v4：数值比较 / 算术 / while / break
             "if n > 3 / n <= 3", "set n = \$n + 1", "while n < 5 ... end", "break",
+            "assert v = xp3", "uniq [-c]",
         )) {
             assertTrue("missing UUT doc: $kw", r.text.contains(kw))
         }

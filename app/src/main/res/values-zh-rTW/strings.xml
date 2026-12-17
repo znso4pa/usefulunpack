@@ -620,6 +620,9 @@
     <string name="terminal_banner">UsefulUnpack 終端機 — 輸入 \"uu help\" 查看 uu 命令集，\"help\" 查看內建命令。</string>
     <string name="cli_unknown_command">未知命令：%1$s（試試 \"uu help\"）</string>
     <string name="cli_help_intro">uu 命令集（內建：ls / pwd / cd / help；其餘命令由 sh 執行）</string>
+    <string name="cli_engine_header">引擎 %1$s · 檔案 %2$d · 行 %3$d · 顯示 %4$d</string>
+    <string name="cli_engine_truncated"> · 已截斷</string>
+    <string name="cli_engine_need_dir">需要資料夾：%1$s</string>
     <string name="cli_help_examples">範例：\n  uu info game.dat          → pfs\n  uu l game.xp3             → 列條目\n  uu scan video.mp4         → fN …\n  uu l f0                   → 列內嵌 ZIP</string>
     <string name="cli_need_file">%1$s：缺少檔案路徑</string>
     <string name="cli_pick_file_title">%1$s：選擇一個檔案</string>
@@ -716,6 +719,7 @@
     <string name="cli_x_glob_none">沒有條目匹配：%1$s</string>
     <string name="cli_x_glob_miss">未匹配（已略過）：%1$s</string>
     <string name="cli_uut_bad_cmp">數值比較需要整數：%1$s %2$s %3$s</string>
+    <string name="cli_uut_assert_failed">斷言失敗（第 %1$s 行）</string>
     <string name="cli_uut_loop_max">while 達到 %1$s 次迭代上限——指令碼已停止</string>
     <string name="cli_b64_too_big">檔案太大，無法 base64：%1$s（上限 %2$s）</string>
     <string name="cli_b64_bad">不是合法的 base64：%1$s</string>

@@ -584,6 +584,7 @@ private fun serializeUutStmt(stmt: UutStmt): String = when (stmt) {
     is UutStmt.If -> "if:${serializeCond(stmt.cond)}{${stmt.thenBody.joinToString(";", transform = ::serializeUutStmt)}}else{${stmt.elseBody.joinToString(";", transform = ::serializeUutStmt)}}"
     is UutStmt.For -> "for:${stmt.varName}:${stmt.rawPatterns}{${stmt.body.joinToString(";", transform = ::serializeUutStmt)}}"
     is UutStmt.While -> "while:${serializeCond(stmt.cond)}{${stmt.body.joinToString(";", transform = ::serializeUutStmt)}}"
+    is UutStmt.Assert -> "assert:${serializeCond(stmt.cond)}"
     is UutStmt.Break -> "break"
     is UutStmt.Continue -> "continue"
     is UutStmt.Return -> "return:${stmt.rawCode}"

@@ -504,7 +504,10 @@
     <!-- ═══ Signature scan (binwalk-like) ═══ -->
     <string name="action_scan">🔍 Scan</string>
     <string name="scan_progress">Scanning…</string>
-    <string name="scan_progress_bytes">Scanning… %1$s / %2$s</string>
+    <string name="scan_progress_bytes">Scanning… %1$s / %2$s (%3$d%%)</string>
+    <string name="scan_hits_count">%1$d hits</string>
+    <string name="scan_copy_report">Copy report</string>
+    <string name="scan_report_copied">Scan report copied</string>
     <string name="scan_decimal">DECIMAL</string>
     <string name="scan_hex">HEXADECIMAL</string>
     <string name="scan_description">DESCRIPTION</string>

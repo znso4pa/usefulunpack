@@ -4,8 +4,13 @@ use jni::sys::{jboolean, jstring, jlong, JNI_TRUE, JNI_FALSE};
 use archive_common::{s, json_escape, extract_result_json, ProgressWriter, ProgressReader};
 use archive_common::{extract_progress, compress_progress};
 use std::fs::{self, File};
-use std::io::{self, BufReader, Read, Seek, SeekFrom};
+use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
+
+/// Larger streaming buffers for the pure-Rust compression backends: the old
+/// default 8 KiB BufReader/raw File paths meant tens of thousands of small
+/// syscalls for ordinary multi-hundred-MB archives.
+const IO_BUF: usize = 256 * 1024;
 
 /// Output name: strip the compression suffix. "foo.txt.gz" → "foo.txt".
 fn output_name(input: &str) -> String {
@@ -20,34 +25,20 @@ fn output_name(input: &str) -> String {
 fn gzip_member_count(input: &str) -> u64 {
     let Ok(mut f) = File::open(input) else { return 0 };
     let mut count = 0u64;
-    let mut carry: [u8; 2] = [0, 0];
-    let mut first = true;
-    let mut buf = [0u8; 1 << 16];
+    let mut carry = [0u8; 2];
+    let mut carry_len = 0usize;
+    let mut buf = vec![0u8; 1 << 20];
+    let mut window = Vec::with_capacity((1 << 20) + 2);
+    let needle: &[u8] = &[0x1f, 0x8b, 0x08];
     loop {
         let n = match f.read(&mut buf) { Ok(n) => n, Err(_) => break };
         if n == 0 { break; }
-        let mut i = 0usize;
-        if !first {
-            // Cross-boundary magic: two possible straddles.
-            // (a) `1F 8B` at the very end of the previous chunk, `08` here:
-            if carry[1] == 0x1f && buf[0] == 0x8b && n > 1 && buf[1] == 0x08 {
-                count += 1;
-            }
-            // (b) `1F` at the end of the previous chunk, `8B 08` here:
-            if carry[0] == 0x1f && carry[1] == 0x8b && n > 0 && buf[0] == 0x08 {
-                count += 1;
-            }
-        }
-        while i + 2 < n {
-            if buf[i] == 0x1f && buf[i + 1] == 0x8b && buf[i + 2] == 0x08 {
-                count += 1;
-                i += 3;
-            } else {
-                i += 1;
-            }
-        }
-        carry = [buf[n - 2], buf[n - 1]];
-        first = false;
+        window.clear();
+        window.extend_from_slice(&carry[..carry_len]);
+        window.extend_from_slice(&buf[..n]);
+        count += memchr::memmem::find_iter(&window, needle).count() as u64;
+        carry_len = window.len().min(2);
+        carry[..carry_len].copy_from_slice(&window[window.len() - carry_len..]);
     }
     count
 }
@@ -101,20 +92,22 @@ fn extract_gz(input: &str, output: &str) -> Result<u32, String> {
     // 两个分支的错误类型不同（map_err 产出 String，但 early-return 用了整函数类型），
     // 所以各自独立收尾，不塞进同一个 Result 变量。
     if single {
-        let rdr = BufReader::new(File::open(input).map_err(|e| format!("gzip: {e}"))?);
+        let rdr = BufReader::with_capacity(IO_BUF, File::open(input).map_err(|e| format!("gzip: {e}"))?);
         let mut dec = flate2::read::MultiGzDecoder::new(rdr);
-        let mut w = ProgressWriter::extract(archive_common::BoundedWriter::new(out, cap));
-        if let Err(e) = io::copy(&mut dec, &mut w) {
+        let writer = BufWriter::with_capacity(IO_BUF, out);
+        let mut w = ProgressWriter::extract(archive_common::BoundedWriter::new(writer, cap));
+        if let Err(e) = io::copy(&mut dec, &mut w).and_then(|_| w.flush()) {
             let _ = fs::remove_file(&dest);
             return Err(format!("gzip: {e}"));
         }
     } else {
-        let rdr = BufReader::new(ProgressReader::extract(
+        let rdr = BufReader::with_capacity(IO_BUF, ProgressReader::extract(
             File::open(input).map_err(|e| format!("gzip: {e}"))?,
         ));
         let mut dec = flate2::read::MultiGzDecoder::new(rdr);
-        let mut w = archive_common::BoundedWriter::new(out, cap);
-        if let Err(e) = io::copy(&mut dec, &mut w) {
+        let writer = BufWriter::with_capacity(IO_BUF, out);
+        let mut w = archive_common::BoundedWriter::new(writer, cap);
+        if let Err(e) = io::copy(&mut dec, &mut w).and_then(|_| w.flush()) {
             let _ = fs::remove_file(&dest);
             return Err(format!("gzip: {e}"));
         }
@@ -123,16 +116,17 @@ fn extract_gz(input: &str, output: &str) -> Result<u32, String> {
 }
 
 fn compress_gz(input: &str, output: &str, level: i32) -> Result<u32, String> {
-    let src = File::open(input).map_err(|e| format!("{e}"))?;
-    let size = src.metadata().map(|m| m.len()).unwrap_or(0);
-    let out = File::create(output).map_err(|e| format!("{e}"))?;
+    let src = BufReader::with_capacity(IO_BUF, File::open(input).map_err(|e| format!("{e}"))?);
+    let size = src.get_ref().metadata().map(|m| m.len()).unwrap_or(0);
+    let out = BufWriter::with_capacity(IO_BUF, File::create(output).map_err(|e| format!("{e}"))?);
     let mut enc = flate2::write::GzEncoder::new(out, flate2::Compression::new(level.clamp(0, 9) as u32));
     let name = Path::new(input).file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
     compress_progress::reset(size);
     compress_progress::set_name(&name);
     compress_progress::set_file(size);
     io::copy(&mut ProgressReader::compress(src), &mut enc).map_err(|e| format!("gzip: {e}"))?;
-    enc.finish().map_err(|e| format!("gzip: {e}"))?;
+    let mut finished = enc.finish().map_err(|e| format!("gzip: {e}"))?;
+    finished.flush().map_err(|e| format!("gzip: {e}"))?;
     Ok(0)
 }
 
@@ -222,7 +216,6 @@ mod tests {
         PROGRESS_LOCK.lock().unwrap_or_else(|e| e.into_inner())
     }
     use super::*;
-    use std::io::Write as _;
 
     fn tmp(tag: &str) -> std::path::PathBuf {
         std::env::temp_dir().join(format!("uu_gz_{}_{}", std::process::id(), tag))

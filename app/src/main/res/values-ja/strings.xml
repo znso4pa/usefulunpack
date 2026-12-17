@@ -482,7 +482,10 @@
     <!-- ═══ Signature scan (binwalk-like) ═══ -->
     <string name="action_scan">🔍 スキャン</string>
     <string name="scan_progress">スキャン中…</string>
-    <string name="scan_progress_bytes">スキャン中… %1$s / %2$s</string>
+    <string name="scan_progress_bytes">スキャン中… %1$s / %2$s（%3$d%%）</string>
+    <string name="scan_hits_count">%1$d 件のヒット</string>
+    <string name="scan_copy_report">レポートをコピー</string>
+    <string name="scan_report_copied">スキャンレポートをコピーしました</string>
     <string name="scan_decimal">10進数</string>
     <string name="scan_hex">16進数</string>
     <string name="scan_description">説明</string>

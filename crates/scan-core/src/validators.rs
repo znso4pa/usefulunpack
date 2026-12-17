@@ -8,6 +8,8 @@
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 
+use crate::scan_cancelled;
+
 pub const CONFIDENCE_MEDIUM: u8 = 128;
 pub const CONFIDENCE_HIGH: u8 = 250;
 
@@ -20,11 +22,84 @@ pub struct HitInfo {
 
 type Validator = fn(&mut File, u64, u64) -> Option<HitInfo>;
 
-fn read_at(f: &mut File, off: u64, buf: &mut [u8]) -> bool {
-    if f.seek(SeekFrom::Start(off)).is_err() {
-        return false;
+/// Reads up to `buf.len()` bytes at [off] without changing the file cursor.
+/// Unix uses `pread` so header probes don't each pay a seek syscall; other
+/// platforms keep the seek-based fallback.
+fn read_up_to(f: &mut File, off: u64, buf: &mut [u8]) -> usize {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::FileExt;
+        let mut done = 0usize;
+        while done < buf.len() {
+            match f.read_at(&mut buf[done..], off + done as u64) {
+                Ok(0) => break,
+                Ok(n) => done += n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => break,
+            }
+        }
+        done
     }
-    f.read_exact(buf).is_ok()
+    #[cfg(not(unix))]
+    {
+        if f.seek(SeekFrom::Start(off)).is_err() {
+            return 0;
+        }
+        let mut done = 0usize;
+        while done < buf.len() {
+            match f.read(&mut buf[done..]) {
+                Ok(0) => break,
+                Ok(n) => done += n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => break,
+            }
+        }
+        done
+    }
+}
+
+fn read_at(f: &mut File, off: u64, buf: &mut [u8]) -> bool {
+    read_up_to(f, off, buf) == buf.len()
+}
+
+/// Small positional read cache for validators that walk many fixed headers
+/// (tar 512-byte records, zip 30-byte local headers, zstd/lz4 block headers).
+/// Headers within one 8 KiB window share a single pread instead of one
+/// seek+read syscall per struct.
+struct CachedReader<'a> {
+    f: &'a mut File,
+    buf: Vec<u8>,
+    start: u64,
+    len: usize,
+}
+
+impl<'a> CachedReader<'a> {
+    fn new(f: &'a mut File) -> Self {
+        Self { f, buf: vec![0u8; 8 * 1024], start: 0, len: 0 }
+    }
+
+    fn read_exact_at(&mut self, pos: u64, out: &mut [u8]) -> bool {
+        if out.is_empty() {
+            return true;
+        }
+        if pos >= self.start {
+            let rel = (pos - self.start) as usize;
+            if rel.checked_add(out.len()).map_or(false, |end| end <= self.len) {
+                out.copy_from_slice(&self.buf[rel..rel + out.len()]);
+                return true;
+            }
+        }
+        if out.len() >= self.buf.len() / 2 {
+            return read_at(self.f, pos, out);
+        }
+        self.start = pos;
+        self.len = read_up_to(self.f, pos, &mut self.buf);
+        if self.len < out.len() {
+            return false;
+        }
+        out.copy_from_slice(&self.buf[..out.len()]);
+        true
+    }
 }
 
 /// Absolute position of the first NUL byte at or after [off], scanning in
@@ -136,36 +211,35 @@ fn validate_zip(f: &mut File, off: u64, file_len: u64) -> Option<HitInfo> {
     let end = file_len.min(off + FWD_CAP);
     let mut buf = [0u8; 64 * 1024];
     let mut window: Vec<u8> = Vec::with_capacity(buf.len() + 3);
-    let mut overlap: Vec<u8> = Vec::new();
+    let mut overlap = [0u8; 3];
+    let mut overlap_len = 0usize;
     while pos < end {
-        if f.seek(SeekFrom::Start(pos)).is_err() {
+        if scan_cancelled() {
             return None;
         }
-        let n = f.read(&mut buf).unwrap_or(0);
+        let want = (end - pos).min(buf.len() as u64) as usize;
+        let n = read_up_to(f, pos, &mut buf[..want]);
         if n == 0 {
             break;
         }
         window.clear();
-        window.extend_from_slice(&overlap);
-        window.extend_from_slice(&buf[..n]);
-        let base = pos.saturating_sub(overlap.len() as u64);
-        let mut hit_at: Option<u64> = None;
-        for idx in 0..=window.len().saturating_sub(EOCD_MAGIC.len()) {
-            if window[idx..idx + EOCD_MAGIC.len()] == EOCD_MAGIC {
-                hit_at = Some(base + idx as u64);
-                break;
-            }
+        if overlap_len > 0 {
+            window.extend_from_slice(&overlap[..overlap_len]);
         }
-        if let Some(eocd_abs) = hit_at {
+        window.extend_from_slice(&buf[..n]);
+        let base = pos.saturating_sub(overlap_len as u64);
+        if let Some(idx) = memchr::memmem::find(&window, &EOCD_MAGIC) {
+            let eocd_abs = base + idx as u64;
             if let Some(info) = check_eocd(f, eocd_abs, off, file_len) {
                 return Some(info);
             }
             // False EOCD: skip past it so it is not re-found.
             pos = pos.max(eocd_abs + 1);
-            overlap.clear();
+            overlap_len = 0;
             continue;
         }
-        overlap = window[window.len().saturating_sub(EOCD_MAGIC.len() - 1)..].to_vec();
+        overlap_len = window.len().min(EOCD_MAGIC.len() - 1);
+        overlap[..overlap_len].copy_from_slice(&window[window.len() - overlap_len..]);
         pos += n as u64;
     }
     None
@@ -482,9 +556,13 @@ fn gzip_dry_run(f: &mut File, off: u64) -> bool {
     // GzDecoder (single member): stops after the first member's footer, so a
     // gzip embedded mid-host with trailing bytes validates cleanly.
     let mut dec = flate2::read::GzDecoder::new(limited);
-    let mut sink = [0u8; 8192];
+    let mut sink = [0u8; 64 * 1024];
     let mut produced = 0usize;
     loop {
+        if scan_cancelled() {
+            let _ = f.seek(SeekFrom::Start(off));
+            return false;
+        }
         match dec.read(&mut sink) {
             Ok(0) => break, // clean EOF → valid stream
             Ok(n) => {
@@ -519,9 +597,13 @@ fn xz_dry_run(f: &mut File, off: u64) -> bool {
     }
     let limited = f.take(DRY_RUN_OUT as u64 * 2);
     let mut dec = xz2::read::XzDecoder::new(limited);
-    let mut sink = [0u8; 8192];
+    let mut sink = [0u8; 64 * 1024];
     let mut produced = 0usize;
     loop {
+        if scan_cancelled() {
+            let _ = f.seek(SeekFrom::Start(off));
+            return false;
+        }
         match dec.read(&mut sink) {
             Ok(0) => break, // clean EOF → valid stream
             Ok(n) => {
@@ -578,19 +660,48 @@ fn lzma_dry_run(f: &mut File, off: u64) -> bool {
     // end (so trailing host bytes after an embedded stream are never consumed),
     // but a crafted header can declare a huge usize — never read more than ~2
     // MiB of *input*. A large real archive will hit the take bound and error,
-    // which the `sink.len() >= 256` branch accepts.
+    // which the `sink.len() >= 256` branch accepts. The sink itself counts
+    // output with a hard cap instead of growing a Vec: a few-KiB alone stream
+    // can legitimately expand to gigabytes, and a validator has no reason to
+    // allocate them just to prove it decodes.
     let limited = f.take(DRY_RUN_OUT as u64 * 2);
-    let mut sink = Vec::new();
     let mut br = std::io::BufReader::new(limited);
+    let mut sink = CountingSink { count: 0, cap: DRY_RUN_OUT };
+    if scan_cancelled() {
+        let _ = f.seek(SeekFrom::Start(off));
+        return false;
+    }
     let result = lzma_rs::lzma_decompress(&mut br, &mut sink);
     let _ = f.seek(SeekFrom::Start(off));
     if result.is_err() {
         // Truncated input (our take bound hit mid-stream, or a corrupt tail)
         // is acceptable for a legit archive if it produced a plausible amount
         // of output before failing.
-        return sink.len() >= 256;
+        return sink.count >= 256;
     }
-    !sink.is_empty()
+    sink.count > 0
+}
+
+/// Bounded output sink for a decoder probe: keeps only a byte count so a
+/// compressed stream that expands to gigabytes cannot balloon the scan heap.
+struct CountingSink {
+    count: usize,
+    cap: usize,
+}
+
+impl std::io::Write for CountingSink {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if scan_cancelled() {
+            return Err(std::io::Error::new(std::io::ErrorKind::Other, "cancelled"));
+        }
+        if self.count >= self.cap {
+            return Err(std::io::Error::new(std::io::ErrorKind::Other, "probe output cap"));
+        }
+        let take = buf.len().min(self.cap - self.count);
+        self.count += take;
+        Ok(take)
+    }
+    fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
 }
 
 /// bzip2: the magic table already carries the full 10-byte
@@ -607,9 +718,13 @@ fn zlib_dry_run(f: &mut File, off: u64) -> bool {
     }
     let limited = f.take(DRY_RUN_OUT as u64 * 2);
     let mut dec = flate2::read::ZlibDecoder::new(limited);
-    let mut sink = [0u8; 8192];
+    let mut sink = [0u8; 64 * 1024];
     let mut produced = 0usize;
     loop {
+        if scan_cancelled() {
+            let _ = f.seek(SeekFrom::Start(off));
+            return false;
+        }
         match dec.read(&mut sink) {
             Ok(0) => break,
             Ok(n) => {
@@ -698,13 +813,17 @@ fn validate_zstd(f: &mut File, off: u64, file_len: u64) -> Option<HitInfo> {
     let header_len = 4 + 1 + fhd_size + fcs_size + dict_size;
     let mut pos = off + header_len;
     let mut guard = 0u32;
+    let mut reader = CachedReader::new(f);
     while guard < 10_000_000 {
         guard += 1;
+        if guard % 256 == 0 && scan_cancelled() {
+            return None;
+        }
         if pos + 3 > file_len {
             return None;
         }
         let mut bh = [0u8; 3];
-        if !read_at(f, pos, &mut bh) {
+        if !reader.read_exact_at(pos, &mut bh) {
             return None;
         }
         let bits = (bh[0] as u32) | ((bh[1] as u32) << 8) | ((bh[2] as u32) << 16);
@@ -789,13 +908,17 @@ fn validate_lz4(f: &mut File, off: u64, file_len: u64) -> Option<HitInfo> {
     // Walk blocks: u32 LE length, bit31 = uncompressed; 0 = end marker.
     let mut data_size: u64 = 0;
     let mut guard = 0u32;
+    let mut reader = CachedReader::new(f);
     while guard < 10_000_000 {
         guard += 1;
+        if guard % 256 == 0 && scan_cancelled() {
+            return None;
+        }
         if pos + 4 > file_len {
             return None;
         }
         let mut sz = [0u8; 4];
-        if !read_at(f, pos, &mut sz) {
+        if !reader.read_exact_at(pos, &mut sz) {
             return None;
         }
         let raw = u32le(&sz, 0);
@@ -1240,8 +1363,9 @@ fn validate_tar(f: &mut File, off: u64, file_len: u64) -> Option<HitInfo> {
         return None;
     }
     let start = off - TAR_MAGIC_OFFSET; // archive start (byte 0)
+    let mut reader = CachedReader::new(f);
     let mut h = [0u8; 512];
-    if !read_at(f, start, &mut h) {
+    if !reader.read_exact_at(start, &mut h) {
         return None;
     }
     if &h[257..262] != b"ustar" {
@@ -1266,8 +1390,11 @@ fn validate_tar(f: &mut File, off: u64, file_len: u64) -> Option<HitInfo> {
         if guard > 10_000_000 {
             return None;
         }
+        if guard % 256 == 0 && scan_cancelled() {
+            return None;
+        }
         let mut hb = [0u8; 512];
-        if !read_at(f, pos, &mut hb) {
+        if !reader.read_exact_at(pos, &mut hb) {
             break;
         }
         if hb.iter().all(|&b| b == 0) {
@@ -1365,8 +1492,9 @@ pub fn tar_entry_ranges(f: &mut File, magic_off: u64, file_len: u64) -> Vec<(u64
         return out;
     }
     let start = magic_off - TAR_MAGIC_OFFSET;
+    let mut reader = CachedReader::new(f);
     let mut h = [0u8; 512];
-    if !read_at(f, start, &mut h) {
+    if !reader.read_exact_at(start, &mut h) {
         return out;
     }
     if &h[257..262] != b"ustar" || !tar_header_checksum_ok(&h) {
@@ -1381,8 +1509,11 @@ pub fn tar_entry_ranges(f: &mut File, magic_off: u64, file_len: u64) -> Vec<(u64
         if guard > 10_000_000 {
             break;
         }
+        if guard % 256 == 0 && scan_cancelled() {
+            break;
+        }
         let mut hb = [0u8; 512];
-        if !read_at(f, pos, &mut hb) {
+        if !reader.read_exact_at(pos, &mut hb) {
             break;
         }
         if hb.iter().all(|&b| b == 0) || !tar_header_checksum_ok(&hb) {
@@ -1424,10 +1555,14 @@ pub fn zip_stored_ranges(f: &mut File, off: u64, file_len: u64) -> Vec<(u64, u64
     let mut out = Vec::new();
     let mut pos = off;
     let mut guard = 0usize;
+    let mut reader = CachedReader::new(f);
     while pos + 30 <= file_len && guard < NEST_MAX_ENTRIES {
         guard += 1;
+        if guard % 256 == 0 && scan_cancelled() {
+            break;
+        }
         let mut lh = [0u8; 30];
-        if !read_at(f, pos, &mut lh) {
+        if !reader.read_exact_at(pos, &mut lh) {
             break;
         }
         if lh[0..4] != LFH {
@@ -1664,8 +1799,9 @@ pub fn validate_nsa_whole_file(f: &mut File, file_len: u64) -> Option<HitInfo> {
     if file_len < 6 {
         return None;
     }
+    let mut reader = CachedReader::new(f);
     let mut hdr = [0u8; 6];
-    if !read_at(f, 0, &mut hdr) {
+    if !reader.read_exact_at(0, &mut hdr) {
         return None;
     }
     let count = u16::from_be_bytes([hdr[0], hdr[1]]) as usize;
@@ -1674,13 +1810,16 @@ pub fn validate_nsa_whole_file(f: &mut File, file_len: u64) -> Option<HitInfo> {
     }
     let mut pos: u64 = 6;
     let mut max_data_end: u64 = 0;
-    for _ in 0..count {
+    for entry_index in 0..count {
+        if entry_index % 256 == 0 && scan_cancelled() {
+            return None;
+        }
         // Filename: NUL-terminated, bounded, printable ASCII (real NSA names
         // are like "bg\542-1.jpg" — this rejects random binary data).
         let mut name_len = 0usize;
         let mut name_buf = [0u8; 1];
         loop {
-            if pos >= file_len || !read_at(f, pos, &mut name_buf) {
+            if pos >= file_len || !reader.read_exact_at(pos, &mut name_buf) {
                 return None;
             }
             pos += 1;
@@ -1701,7 +1840,7 @@ pub fn validate_nsa_whole_file(f: &mut File, file_len: u64) -> Option<HitInfo> {
             return None;
         }
         let mut meta = [0u8; 13];
-        if !read_at(f, pos, &mut meta) {
+        if !reader.read_exact_at(pos, &mut meta) {
             return None;
         }
         pos += 13;

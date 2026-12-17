@@ -85,6 +85,17 @@ class InspectionSmokeInstrumentation : Instrumentation() {
             }
             File(root, "binary-schema.json").writeText("""{"name":"Sample","fields":[{"name":"magic","type":"bytes","length":4},{"name":"version","type":"u32le"}]}""")
             val binaryCtx = UuCommands.Ctx(null, root, str = { id, args -> targetContext.getString(id, *args) })
+            stage = "signature-scan"
+            val scanZip = File(root, "scan-sample.zip")
+            java.util.zip.ZipOutputStream(scanZip.outputStream()).use { z ->
+                z.putNextEntry(java.util.zip.ZipEntry("hello.txt")); z.write("hello scan".toByteArray()); z.closeEntry()
+            }
+            val scanGz = File(root, "scan-sample.txt.gz")
+            java.util.zip.GZIPOutputStream(scanGz.outputStream()).use { it.write("gzip scan".toByteArray()) }
+            val scanZipJson = ScanCore.scanFile(scanZip.absolutePath)
+            val scanGzJson = ScanCore.scanFile(scanGz.absolutePath)
+            check(scanZipJson != null && scanZipJson.contains("ZIP archive") &&
+                scanGzJson != null && scanGzJson.contains("gzip compressed data")); checks++
             val entropy = UuCommands.dispatch(listOf("entropy", "binary.bin", "0", "24"), binaryCtx)
             check(entropy.exitCode == 0 && JSONObject(entropy.text).getLong("scannedBytes") == 24L); checks++
             val parsed = UuCommands.dispatch(listOf("struct", "binary.bin", "binary-schema.json"), binaryCtx)

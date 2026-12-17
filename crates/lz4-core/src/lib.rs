@@ -4,9 +4,11 @@ use jni::sys::{jboolean, jstring, jlong, JNI_TRUE, JNI_FALSE};
 use archive_common::{s, json_escape, extract_result_json, ProgressWriter, ProgressReader};
 use archive_common::{extract_progress, compress_progress};
 use std::fs::File;
-use std::io::{self, Read};
+use std::io::{self, BufReader, BufWriter, Read, Write};
 use lz4_flex::frame::{FrameDecoder, FrameEncoder, FrameInfo};
 use std::path::Path;
+
+const IO_BUF: usize = 256 * 1024;
 
 fn list_lz4_inner(input: &str) -> Result<String, String> {
     let name = std::path::Path::new(input)
@@ -26,7 +28,7 @@ fn decompress_lz4_inner(input: &str, output: &str) -> Result<u32, String> {
     let out_path = std::path::Path::new(output).join(&name);
     if let Some(p) = out_path.parent() { std::fs::create_dir_all(p).map_err(|e| format!("lz4: {e}"))?; }
 
-    let file = std::fs::File::open(input).map_err(|e| format!("lz4: {e}"))?;
+    let file = BufReader::with_capacity(IO_BUF, std::fs::File::open(input).map_err(|e| format!("lz4: {e}"))?);
     let mut decoder = CancellableReader(FrameDecoder::new(file));
     let out_file = std::fs::File::create(&out_path).map_err(|e| format!("lz4: {e}"))?;
     // Cap output at the frame's declared content size (when present) so a
@@ -36,12 +38,13 @@ fn decompress_lz4_inner(input: &str, output: &str) -> Result<u32, String> {
     // fall back to the hard cap so a crafted frame without the flag can't
     // expand to fill disk (same policy as xz/bzip2/zstd).
     let cap = if declared > 0 { declared } else { archive_common::DEFAULT_EXTRACT_CAP };
-    let mut writer = ProgressWriter::extract(archive_common::BoundedWriter::new(out_file, cap));
+    let writer = BufWriter::with_capacity(IO_BUF, out_file);
+    let mut writer = ProgressWriter::extract(archive_common::BoundedWriter::new(writer, cap));
 
     extract_progress::reset(declared);
     extract_progress::set_name(&name);
     extract_progress::set_file(extract_progress::total_bytes());
-    if let Err(e) = std::io::copy(&mut decoder, &mut writer) {
+    if let Err(e) = std::io::copy(&mut decoder, &mut writer).and_then(|_| writer.flush()) {
         let _ = std::fs::remove_file(&out_path);
         return Err(format!("lz4: {e}"));
     }
@@ -90,9 +93,9 @@ fn lz4_content_size(input: &str) -> Result<Option<u64>, String> {
 }
 
 fn compress_lz4(input: &str, output: &str, _level: i32) -> Result<u32, String> {
-    let src = File::open(input).map_err(|e| format!("lz4: {e}"))?;
-    let size = src.metadata().map(|m| m.len()).unwrap_or(0);
-    let out = std::fs::File::create(output).map_err(|e| format!("lz4: {e}"))?;
+    let src = BufReader::with_capacity(IO_BUF, File::open(input).map_err(|e| format!("lz4: {e}"))?);
+    let size = src.get_ref().metadata().map(|m| m.len()).unwrap_or(0);
+    let out = BufWriter::with_capacity(IO_BUF, std::fs::File::create(output).map_err(|e| format!("lz4: {e}"))?);
     let name = Path::new(input).file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
     let info = FrameInfo::new().content_size(Some(size));
     let mut enc = FrameEncoder::with_frame_info(info, out);
@@ -100,7 +103,8 @@ fn compress_lz4(input: &str, output: &str, _level: i32) -> Result<u32, String> {
     compress_progress::set_name(&name);
     compress_progress::set_file(size);
     io::copy(&mut ProgressReader::compress(src), &mut enc).map_err(|e| format!("lz4: {e}"))?;
-    enc.finish().map_err(|e| format!("lz4: {e}"))?;
+    let mut finished = enc.finish().map_err(|e| format!("lz4: {e}"))?;
+    finished.flush().map_err(|e| format!("lz4: {e}"))?;
     Ok(0)
 }
 
@@ -176,7 +180,6 @@ pub fn extract_progress_snapshot() -> (u64, u64, u64, u64) {
 mod tests {
     use super::*;
     use lz4_flex::frame::{FrameEncoder, FrameInfo};
-    use std::io::Write as _;
 
     fn make_frame(path: &std::path::Path, data: &[u8], with_content_size: bool) {
         let file = std::fs::File::create(path).unwrap();

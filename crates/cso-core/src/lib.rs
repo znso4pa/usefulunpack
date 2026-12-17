@@ -18,9 +18,7 @@ use jni::JNIEnv;
 use jni::objects::{JClass, JString};
 use jni::sys::{jboolean, jstring, jlong, JNI_TRUE, JNI_FALSE};
 use archive_common::{s, extract_progress};
-use flate2::write::ZlibEncoder;
-use flate2::read::ZlibDecoder;
-use flate2::Compression;
+use flate2::{Compress, Compression, Decompress, FlushCompress, FlushDecompress, Status};
 use std::io::{Read, Seek, SeekFrom, Write};
 
 const CSO_MAGIC: &[u8; 4] = b"CISO";
@@ -109,14 +107,19 @@ fn read_cso_index(input: &str) -> Result<ParsedCso, String> {
     Ok(ParsedCso { block_size, total_bytes, entries })
 }
 
-/// Decodes one CSO block into a Vec<u8> (may be shorter than block_size for the last block).
+/// Decodes one CSO block into `out` (reused across blocks). `dec` is reset
+/// per compressed block instead of allocating a fresh ZlibDecoder for every
+/// 2 KiB sector (a PSP ISO has hundreds of thousands of them).
 fn read_cso_block(
     f: &mut std::fs::File,
     entry: &IndexEntry,
     next: &IndexEntry,
     block_size: usize,
     cur_pos: &mut u64,
-) -> Result<Vec<u8>, String> {
+    data: &mut Vec<u8>,
+    out: &mut Vec<u8>,
+    dec: &mut Decompress,
+) -> Result<(), String> {
     let start = entry.pos;
     let end = next.pos;
     if end < start {
@@ -129,30 +132,41 @@ fn read_cso_block(
     if *cur_pos != start {
         f.seek(SeekFrom::Start(start)).map_err(|e| format!("CSO seek: {e}"))?;
     }
-    let mut data = vec![0u8; len];
-    f.read_exact(&mut data).map_err(|e| format!("CSO read block: {e}"))?;
+    data.resize(len, 0);
+    f.read_exact(data).map_err(|e| format!("CSO read block: {e}"))?;
     *cur_pos = end;
-    if entry.compressed {
-        let mut dec = ZlibDecoder::new(&data[..]);
-        let mut out = vec![0u8; block_size];
-        let mut filled = 0usize;
-        loop {
-            let n = dec.read(&mut out[filled..]).map_err(|e| format!("CSO inflate: {e}"))?;
-            if n == 0 { break; }
-            filled += n;
-            if filled >= block_size {
-                let mut extra = [0u8; 1];
-                if dec.read(&mut extra).map_err(|e| format!("CSO inflate: {e}"))? != 0 {
-                    return Err(format!("CSO: block inflates beyond {block_size} bytes"));
-                }
-                break;
-            }
-        }
-        out.truncate(filled);
-        Ok(out)
-    } else {
-        Ok(data)
+    if !entry.compressed {
+        out.clear();
+        out.extend_from_slice(data);
+        return Ok(());
     }
+    dec.reset(true);
+    // One spare byte lets us detect a stream that inflates past block_size.
+    out.clear();
+    out.resize(block_size + 1, 0);
+    let mut filled = 0usize;
+    let mut consumed = 0usize;
+    loop {
+        let before_in = dec.total_in() as usize;
+        let before_out = dec.total_out() as usize;
+        let status = dec.decompress(&data[consumed..], &mut out[filled..], FlushDecompress::Finish)
+            .map_err(|e| format!("CSO inflate: {e}"))?;
+        let consumed_now = (dec.total_in() as usize) - before_in;
+        let produced_now = (dec.total_out() as usize) - before_out;
+        consumed += consumed_now;
+        filled += produced_now;
+        if filled > block_size {
+            return Err(format!("CSO: block inflates beyond {block_size} bytes"));
+        }
+        if status == Status::StreamEnd {
+            break;
+        }
+        if produced_now == 0 && consumed_now == 0 {
+            break; // truncated/ended input: keep whatever was decoded, matching the reader path
+        }
+    }
+    out.truncate(filled);
+    Ok(())
 }
 
 /// CSO → ISO: decompresses a compressed ISO image back to the original bytes.
@@ -173,15 +187,19 @@ fn cso_to_iso_inner(input: &str, output: &str) -> Result<u32, String> {
 
     let mut written: u64 = 0;
     let mut cur_pos: u64 = 0;
+    let mut data = Vec::with_capacity(64 * 1024);
+    let mut out_block = Vec::with_capacity(cso.block_size as usize + 1);
+    let mut dec = Decompress::new(true);
     for i in 0..block_count {
         if extract_progress::cancelled() { return Err("cancelled".to_string()); }
-        let b = read_cso_block(&mut src, &cso.entries[i], &cso.entries[i + 1], cso.block_size as usize, &mut cur_pos)?;
-        if written + b.len() as u64 > cso.total_bytes {
+        read_cso_block(&mut src, &cso.entries[i], &cso.entries[i + 1], cso.block_size as usize,
+            &mut cur_pos, &mut data, &mut out_block, &mut dec)?;
+        if written + out_block.len() as u64 > cso.total_bytes {
             return Err(format!("CSO: output exceeds declared size {}", cso.total_bytes));
         }
-        out.write_all(&b).map_err(|e| format!("CSO write: {e}"))?;
-        written += b.len() as u64;
-        extract_progress::add_bytes(b.len() as u64);
+        out.write_all(&out_block).map_err(|e| format!("CSO write: {e}"))?;
+        written += out_block.len() as u64;
+        extract_progress::add_bytes(out_block.len() as u64);
     }
     out.flush().map_err(|e| format!("CSO flush: {e}"))?;
     if written < cso.total_bytes {
@@ -211,27 +229,52 @@ fn iso_to_cso(input: &str, output: &str, block_size: u32) -> Result<u32, String>
     hdr.resize(header_size, 0);
     out.write_all(&hdr).map_err(|e| format!("CSO header: {e}"))?;
 
+    let bs = block_size as usize;
+    let mut block = vec![0u8; bs];
+    let mut compressed = vec![0u8; bs];
+    let mut comp = Compress::new(Compression::default(), true);
     let mut index_offsets: Vec<u32> = Vec::with_capacity(block_count as usize);
     let mut data_pos: u64 = header_size as u64;
     for i in 0..block_count {
         if extract_progress::cancelled() { return Err("cancelled".to_string()); }
         let start = i * block_size as u64;
-        let len = ((src_len - start) as usize).min(block_size as usize);
-        let mut buf = vec![0u8; len];
-        src.read_exact(&mut buf).map_err(|e| format!("CSO read: {e}"))?;
-        let mut enc = ZlibEncoder::new(Vec::new(), Compression::default());
-        enc.write_all(&buf).map_err(|e| format!("CSO deflate: {e}"))?;
-        let compressed = enc.finish().map_err(|e| format!("CSO deflate: {e}"))?;
-        let (flag, payload) = if compressed.len() < len {
-            (1u32, compressed)
+        let len = ((src_len - start) as usize).min(bs);
+        let block = &mut block[..len];
+        src.read_exact(block).map_err(|e| format!("CSO read: {e}"))?;
+        // Reuse one zlib compressor + buffers per sector. Stop as soon as the
+        // compressed stream cannot beat the raw block (output reaches `len`);
+        // those incompressible sectors would have been stored raw anyway.
+        comp.reset();
+        let mut consumed = 0usize;
+        let mut produced = 0usize;
+        let mut stream_end = false;
+        loop {
+            let before_in = comp.total_in() as usize;
+            let before_out = comp.total_out() as usize;
+            let status = comp.compress(&block[consumed..], &mut compressed[produced..len], FlushCompress::Finish)
+                .map_err(|e| format!("CSO deflate: {e}"))?;
+            let consumed_now = (comp.total_in() as usize) - before_in;
+            let produced_now = (comp.total_out() as usize) - before_out;
+            consumed += consumed_now;
+            produced += produced_now;
+            if status == Status::StreamEnd {
+                stream_end = true;
+                break;
+            }
+            if produced >= len { break; }
+            if consumed_now == 0 && produced_now == 0 { break; }
+        }
+        let use_compressed = stream_end && produced < len;
+        let (flag, payload): (u32, &[u8]) = if use_compressed {
+            (1u32, &compressed[..produced])
         } else {
-            (0u32, buf)
+            (0u32, block)
         };
         if data_pos + payload.len() as u64 >= (1u64 << 31) {
             return Err("CSO: data area exceeds 2 GiB (format limit)".to_string());
         }
         index_offsets.push(((data_pos as u32) << 1) | flag);
-        out.write_all(&payload).map_err(|e| format!("CSO data: {e}"))?;
+        out.write_all(payload).map_err(|e| format!("CSO data: {e}"))?;
         data_pos += payload.len() as u64;
         extract_progress::add_bytes(len as u64);
     }

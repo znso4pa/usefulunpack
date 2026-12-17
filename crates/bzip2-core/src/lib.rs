@@ -4,8 +4,10 @@ use jni::sys::{jboolean, jstring, jlong, JNI_TRUE, JNI_FALSE};
 use archive_common::{s, json_escape, extract_result_json, ProgressReader};
 use archive_common::{extract_progress, compress_progress};
 use std::fs::{self, File};
-use std::io::{self, BufReader, Read};
+use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::Path;
+
+const IO_BUF: usize = 256 * 1024;
 
 /// Read adapter that fails on cancel (checked per input read) without
 /// counting progress bytes — the C `BzDecoder` pulls from this as needed.
@@ -40,19 +42,17 @@ fn extract_bz2(input: &str, output: &str) -> Result<u32, String> {
     // the whole run. Report the **read** side instead: total = archive size and
     // bytes = archive bytes consumed. The bar then means "how much of the
     // archive we've chewed through", which is monotonic and reaches 100%.
-    let file = BufReader::new(ProgressReader::extract(in_file));
+    let file = BufReader::with_capacity(IO_BUF, ProgressReader::extract(in_file));
     let mut dec = bzip2::read::BzDecoder::new(CancelReader(file));
     // No declared uncompressed size → bound output with the shared hard cap so a
     // crafted bomb can't fill disk. Deliberately NOT ProgressWriter::extract:
     // that would double-count against the read-side bytes fed above.
-    let mut writer = archive_common::BoundedWriter::new(
-        File::create(&dest).map_err(|e| format!("{e}"))?,
-        archive_common::DEFAULT_EXTRACT_CAP,
-    );
+    let out = BufWriter::with_capacity(IO_BUF, File::create(&dest).map_err(|e| format!("{e}"))?);
+    let mut writer = archive_common::BoundedWriter::new(out, archive_common::DEFAULT_EXTRACT_CAP);
     extract_progress::reset(in_len);
     extract_progress::set_name(&name);
     extract_progress::set_file(in_len);
-    if let Err(e) = io::copy(&mut dec, &mut writer) {
+    if let Err(e) = io::copy(&mut dec, &mut writer).and_then(|_| writer.flush()) {
         let _ = fs::remove_file(&dest);
         return Err(format!("bzip2: {e}"));
     }
@@ -60,9 +60,9 @@ fn extract_bz2(input: &str, output: &str) -> Result<u32, String> {
 }
 
 fn compress_bz2(input: &str, output: &str, level: i32) -> Result<u32, String> {
-    let src = File::open(input).map_err(|e| format!("{e}"))?;
-    let size = src.metadata().map(|m| m.len()).unwrap_or(0);
-    let out = File::create(output).map_err(|e| format!("{e}"))?;
+    let src = BufReader::with_capacity(IO_BUF, File::open(input).map_err(|e| format!("{e}"))?);
+    let size = src.get_ref().metadata().map(|m| m.len()).unwrap_or(0);
+    let out = BufWriter::with_capacity(IO_BUF, File::create(output).map_err(|e| format!("{e}"))?);
     let lvl = bzip2::Compression::new(level.clamp(1, 9) as u32);
     let mut enc = bzip2::write::BzEncoder::new(out, lvl);
     let name = Path::new(input).file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
@@ -70,7 +70,8 @@ fn compress_bz2(input: &str, output: &str, level: i32) -> Result<u32, String> {
     compress_progress::set_name(&name);
     compress_progress::set_file(size);
     io::copy(&mut ProgressReader::compress(src), &mut enc).map_err(|e| format!("bzip2: {e}"))?;
-    enc.finish().map_err(|e| format!("bzip2: {e}"))?;
+    let mut finished = enc.finish().map_err(|e| format!("bzip2: {e}"))?;
+    finished.flush().map_err(|e| format!("bzip2: {e}"))?;
     Ok(0)
 }
 

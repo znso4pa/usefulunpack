@@ -12,6 +12,8 @@ use std::collections::HashSet;
 use std::io::{BufReader, BufWriter};
 use std::path::{Path, PathBuf};
 
+const IO_BUF: usize = 256 * 1024;
+
 // ─── XP3 (Kirikiri) ────────────────────────
 
 /// Only small entries are buffered for the KSD-mode-2 filter probe — the filter
@@ -123,7 +125,7 @@ pub extern "system" fn Java_com_usefulunpacker_Xp3Core_xp3Extract(
 
 fn extract_xp3(input: &str, output: &str) -> Result<(u32, u32), String> {
     let file = File::open(input).map_err(|e| format!("{e}"))?;
-    let mut archive = oneshot_async(XP3Archive::open(SyncIo(BufReader::new(file))))
+    let mut archive = oneshot_async(XP3Archive::open(SyncIo(BufReader::with_capacity(IO_BUF, file))))
         .map_err(|e| format!("XP3: {e}"))?;
     let total = archive.entries().len() as u32;
     extract_progress::reset(archive.entries().iter().map(|e| e.size).sum());
@@ -147,7 +149,7 @@ fn extract_xp3(input: &str, output: &str) -> Result<(u32, u32), String> {
             Ok(f) => f,
             Err(_) => { fail += 1; continue; }
         };
-        let mut out_stream = SyncIo(ProgressWriter::extract(BufWriter::new(out_file)));
+        let mut out_stream = SyncIo(ProgressWriter::extract(BufWriter::with_capacity(IO_BUF, out_file)));
         let xf = match oneshot_async(archive.by_index(i)) {
             Some(Ok(f)) => f,
             _ => { let _ = fs::remove_file(&dest); fail += 1; continue; }
@@ -232,7 +234,7 @@ pub extern "system" fn Java_com_usefulunpacker_Xp3Core_xp3ProbeScheme(
 
 fn list_xp3(input: &str) -> Result<String, String> {
     let file = File::open(input).map_err(|e| format!("{e}"))?;
-    let archive = oneshot_async(XP3Archive::open(SyncIo(BufReader::new(file))))
+    let archive = oneshot_async(XP3Archive::open(SyncIo(BufReader::with_capacity(IO_BUF, file))))
         .map_err(|e| format!("XP3: {e}"))?;
     let raw_names: Vec<&str> = archive.entries().iter().map(|e| e.name.as_str()).collect();
     let normalized: Vec<String> = raw_names.iter().map(|n| n.replace('\\', "/")).collect();
@@ -281,7 +283,7 @@ fn extract_xp3_selected(input: &str, output: &str, selected: &str) -> Result<(u3
     let sel_set: HashSet<&str> = selected.lines().filter(|l| !l.is_empty()).collect();
     if sel_set.is_empty() { return Ok((0, 0)); }
     let file = File::open(input).map_err(|e| format!("{e}"))?;
-    let mut archive = oneshot_async(XP3Archive::open(SyncIo(BufReader::new(file))))
+    let mut archive = oneshot_async(XP3Archive::open(SyncIo(BufReader::with_capacity(IO_BUF, file))))
         .map_err(|e| format!("XP3: {e}"))?;
     let matches = |raw_name: &str| {
         let norm_name = raw_name.replace('\\', "/");
@@ -308,7 +310,7 @@ fn extract_xp3_selected(input: &str, output: &str, selected: &str) -> Result<(u3
             Ok(f) => f,
             Err(_) => { fail += 1; continue; }
         };
-        let mut out_stream = SyncIo(ProgressWriter::extract(BufWriter::new(out_file)));
+        let mut out_stream = SyncIo(ProgressWriter::extract(BufWriter::with_capacity(IO_BUF, out_file)));
         let xf = match oneshot_async(archive.by_index(i)) {
             Some(Ok(f)) => f,
             _ => { let _ = fs::remove_file(&dest); fail += 1; continue; }
@@ -666,7 +668,7 @@ fn create_xp3(input: &str, output: &str, level: i32, enc: &str) -> Result<u32, S
     let out_file = File::create(output).map_err(|e| format!("XP3 create {output}: {e}"))?;
     let mut writer = oneshot_async(XP3Writer::new(
         XP3Version::Current { minor: 0 },
-        SyncIo(BufWriter::new(out_file)),
+        SyncIo(BufWriter::with_capacity(IO_BUF, out_file)),
     )).map_err(|e| format!("XP3: {e}"))?;
 
     let lvl = level.clamp(0, 9) as u8;
@@ -679,7 +681,7 @@ fn create_xp3(input: &str, output: &str, level: i32, enc: &str) -> Result<u32, S
         // level 0 = raw store (no zlib wrapper), matching "store" semantics
         let compression: Option<u8> = if lvl == 0 { None } else { Some(lvl) };
         let src_file = File::open(src).map_err(|e| format!("XP3 open {}: {e}", src.display()))?;
-        let mut reader = SyncIo(ProgressReader::compress(BufReader::new(src_file)));
+        let mut reader = SyncIo(ProgressReader::compress(BufReader::with_capacity(IO_BUF, src_file)));
         let write_result = match &cipher {
             Some(PackCipher::Cxdec(cx)) => {
                 // The cipher keys off adler32(plaintext), which is also the ADLR
@@ -902,7 +904,7 @@ mod tests {
         let out_file = std::fs::File::create(&xp3).unwrap();
         let mut writer = oneshot_async(XP3Writer::new(
             XP3Version::Current { minor: 0 },
-            SyncIo(BufWriter::new(out_file)),
+            SyncIo(BufWriter::with_capacity(IO_BUF, out_file)),
         )).unwrap();
         for (name, mut payload) in [("Readme.txt", &b"payload-one"[..]), ("readme.txt", &b"payload-two"[..])] {
             let mut fw = oneshot_async(writer.file(name.to_string(), false, Some(6))).unwrap();
@@ -948,7 +950,7 @@ mod tests {
             let out_file = File::create(&prot).unwrap();
             let mut writer = oneshot_async(XP3Writer::new(
                 XP3Version::Current { minor: 0 },
-                SyncIo(BufWriter::new(out_file)),
+                SyncIo(BufWriter::with_capacity(IO_BUF, out_file)),
             )).unwrap();
             let mut fw = oneshot_async(writer.file("a.bin".to_string(), true, Some(6))).unwrap();
             let mut payload: &[u8] = &noise;

@@ -54,16 +54,20 @@ fn extract_lzma(input: &str, output: &str) -> Result<u32, String> {
     // NOT ProgressWriter::extract — that would double-count against the read-side
     // bytes already fed by ProgressReader above.
     let mut writer = archive_common::BoundedWriter::new(
-        File::create(&dest).map_err(|e| format!("{e}"))?,
+        std::io::BufWriter::with_capacity(256 * 1024, File::create(&dest).map_err(|e| format!("{e}"))?),
         cap,
     );
     extract_progress::reset(in_len);
     extract_progress::set_name(&name);
     extract_progress::set_file(in_len);
-    lzma_rs::lzma_decompress(&mut r, &mut writer).map_err(|e| {
+    if let Err(e) = lzma_rs::lzma_decompress(&mut r, &mut writer) {
         let _ = fs::remove_file(&dest);
-        format!("lzma: {e}")
-    })?;
+        return Err(format!("lzma: {e}"));
+    }
+    if let Err(e) = writer.flush() {
+        let _ = fs::remove_file(&dest);
+        return Err(format!("lzma: {e}"));
+    }
     // lzma_rs stops reading short of EOF (it knows the uncompressed size), so the
     // counter ends short of the total and "done" still looks like "stalled". The
     // operation IS complete — close the remaining gap so the bar lands on 100%.
@@ -124,9 +128,10 @@ fn compress_lzma(input: &str, output: &str, level: i32) -> Result<u32, String> {
     compress_progress::reset(size);
     compress_progress::set_name(&name);
     compress_progress::set_file(size);
-    let mut r = ProgressReader::compress(BufReader::new(src));
-    let mut w = io::BufWriter::new(out_file);
+    let mut r = ProgressReader::compress(BufReader::with_capacity(256 * 1024, src));
+    let mut w = io::BufWriter::with_capacity(256 * 1024, out_file);
     lzma_alone_compress(&mut r, &mut w, level).map_err(|e| format!("lzma: {e}"))?;
+    w.flush().map_err(|e| format!("lzma: {e}"))?;
     Ok(0)
 }
 

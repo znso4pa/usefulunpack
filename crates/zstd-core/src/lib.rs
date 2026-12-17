@@ -4,8 +4,10 @@ use jni::sys::{jboolean, jstring, jlong, JNI_TRUE, JNI_FALSE};
 use archive_common::{s, json_escape, extract_result_json, ProgressReader};
 use archive_common::{extract_progress, compress_progress};
 use std::fs::{self, File};
-use std::io;
+use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::path::Path;
+
+const IO_BUF: usize = 256 * 1024;
 
 fn output_name(input: &str) -> String {
     Path::new(input).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "output".to_string())
@@ -14,33 +16,6 @@ fn output_name(input: &str) -> String {
 fn list_zst(input: &str) -> Result<String, String> {
     let name = output_name(input);
     Ok(format!(r#"[{{"n":"{}","s":0,"d":false,"e":false}}]"#, json_escape(&name)))
-}
-
-/// 在内存 cursor 上喂**读侧**字节进度。
-///
-/// zstd 把整个输入读进内存再解（多帧需要回看游标），所以不能用
-/// `ProgressReader`（它只实现 `Read`，而这里还要 `Seek`/position）。
-/// 这个包装只实现 `Read` 并把消费掉的字节喂给 `extract_progress`，
-/// 同时保留 `pos()` 供多帧循环判断是否还有下一帧。
-struct FrameCursor<'a> {
-    c: std::io::Cursor<&'a Vec<u8>>,
-}
-
-impl<'a> FrameCursor<'a> {
-    fn pos(&self) -> usize {
-        self.c.position() as usize
-    }
-}
-
-impl<'a> std::io::Read for FrameCursor<'a> {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        if extract_progress::cancelled() {
-            return Err(std::io::Error::new(std::io::ErrorKind::Other, "cancelled"));
-        }
-        let n = self.c.read(buf)?;
-        extract_progress::add_bytes(n as u64);
-        Ok(n)
-    }
 }
 
 /// Upper bound on the window a zstd frame may declare, in bytes.
@@ -57,31 +32,19 @@ fn extract_zst(input: &str, output: &str) -> Result<u32, String> {
     let dest = Path::new(output).join(&name);
     if let Some(p) = dest.parent() { fs::create_dir_all(p).map_err(|e| format!("{e}"))?; }
 
-    // Multi-frame zstd: StreamingDecoder only handles a single frame. After the
-    // first frame ends (decoder returns0 bytes), we recreate the decoder for the
-    // next frame. Each concatenated frame starts with the zstd magic number.
     let meta = fs::metadata(input).map_err(|e| format!("zstd: {e}"))?;
-    if meta.len() > 512 * 1024 * 1024 {
-        return Err("zstd: file too large (>512MB), streaming not supported".to_string());
+    let in_len = meta.len();
+    if in_len == 0 {
+        return Err("zstd: empty input".to_string());
     }
-    let all_bytes = fs::read(input).map_err(|e| format!("zstd: {e}"))?;
-    let in_len = all_bytes.len() as u64;
-    let mut cursor = FrameCursor { c: std::io::Cursor::new(&all_bytes) };
 
-    // A zstd frame header stores no uncompressed size, so a write-side total is
-    // unknowable — feeding OUTPUT bytes with total=0 left the UI on a spinner for
-    // the whole run. Report the **read** side instead: total = archive size and
-    // bytes = archive bytes consumed (FrameCursor feeds those). Monotonic, and it
-    // reaches 100% at end of input.
-    let mut writer = archive_common::BoundedWriter::new(
-        File::create(&dest).map_err(|e| format!("{e}"))?,
-        archive_common::DEFAULT_EXTRACT_CAP,
-    );
-    // Any failure below must not leave a half-written file behind: the caller
-    // only sees the Err, so the leftover would look to the user (and to a later
-    // "did it extract?" check) like a successful extraction. Verified against
-    // faults/truncated-rawfile1.zst-19.zst, which previously left
-    // `truncated-rawfile1.zst-19` on disk.
+    // Stream frames through a fixed 256 KiB buffer instead of reading the
+    // whole archive into memory (the old code rejected >512 MiB and doubled
+    // peak RAM for every decompression). Progress counts consumed archive
+    // bytes — total = archive size, same read-side caliber as xz/bzip2.
+    let out_file = File::create(&dest).map_err(|e| format!("zstd: {e}"))?;
+    let writer = BufWriter::with_capacity(IO_BUF, out_file);
+    let mut writer = archive_common::BoundedWriter::new(writer, archive_common::DEFAULT_EXTRACT_CAP);
     let fail = |e: String| -> String {
         let _ = fs::remove_file(&dest);
         e
@@ -89,41 +52,44 @@ fn extract_zst(input: &str, output: &str) -> Result<u32, String> {
     extract_progress::reset(in_len);
     extract_progress::set_name(&name);
     extract_progress::set_file(in_len);
+    let file = File::open(input).map_err(|e| fail(format!("zstd: {e}")))?;
+    let mut reader = ProgressReader::extract(BufReader::with_capacity(IO_BUF, file));
 
-    // Decode first frame.
-    //
-    // `StreamingDecoder::new` uses ruzstd's DEFAULT_MAX_WINDOW_SIZE = 100MB,
-    // which silently REJECTS high-level frames: zstd level 22 writes
-    // window_log=27 (128MB), so every `.zst-22` sample in files4testing failed
-    // while the system zstd decoded it fine. The spec permits far larger windows,
-    // so raise the limit explicitly. Still bounded — see ZSTD_MAX_WINDOW below —
-    // because the window is allocated before any of it is validated.
-    let mut dec = ruzstd::decoding::StreamingDecoder::new_with_max_window_size(
-        &mut cursor,
-        ZSTD_MAX_WINDOW,
-    )
-    .map_err(|e| fail(format!("zstd: {e}")))?;
-    io::copy(&mut dec, &mut writer).map_err(|e| fail(format!("zstd: {e}")))?;
-
-    // Try additional frames (multi-frame concatenation)
-    while cursor.pos() < all_bytes.len() {
-        match ruzstd::decoding::StreamingDecoder::new_with_max_window_size(&mut cursor, ZSTD_MAX_WINDOW) {
-            Ok(mut dec2) => {
-                if io::copy(&mut dec2, &mut writer).map_err(|e| fail(format!("zstd: {e}")))? == 0 {
-                    break; // empty frame, no more data
-                }
+    let mut first = true;
+    loop {
+        match reader.fill_buf() {
+            Ok(buf) if buf.is_empty() => break,
+            Ok(_) => {}
+            Err(e) => return Err(fail(format!("zstd: {e}"))),
+        }
+        // Decode first frame errors out (an empty/garbage input is not a
+        // valid archive). A later header that isn't another frame is treated
+        // as trailing data and ends the stream, matching the old loop.
+        let dec_res = ruzstd::decoding::StreamingDecoder::new_with_max_window_size(
+            &mut reader,
+            ZSTD_MAX_WINDOW,
+        );
+        let mut dec = match dec_res {
+            Ok(d) => d,
+            Err(e) => {
+                if first { return Err(fail(format!("zstd: {e}"))); }
+                break;
             }
-            Err(_) => break, // not a valid frame header, done
+        };
+        first = false;
+        let copied = io::copy(&mut dec, &mut writer).map_err(|e| fail(format!("zstd: {e}")))?;
+        if copied == 0 {
+            break;
         }
     }
-
+    writer.flush().map_err(|e| fail(format!("zstd: {e}")))?;
     Ok(0)
 }
 
 fn compress_zst(input: &str, output: &str, level: i32) -> Result<u32, String> {
-    let src = File::open(input).map_err(|e| format!("zstd: {e}"))?;
-    let size = src.metadata().map(|m| m.len()).unwrap_or(0);
-    let out = File::create(output).map_err(|e| format!("{e}"))?;
+    let src = BufReader::with_capacity(IO_BUF, File::open(input).map_err(|e| format!("zstd: {e}"))?);
+    let size = src.get_ref().metadata().map(|m| m.len()).unwrap_or(0);
+    let out = BufWriter::with_capacity(IO_BUF, File::create(output).map_err(|e| format!("{e}"))?);
     let level = if level < 1 { 3 } else { level.min(22) };
     let mut enc = oxiarc_zstd::ZstdStreamEncoder::new(out, level);
     let name = Path::new(input).file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
@@ -131,7 +97,8 @@ fn compress_zst(input: &str, output: &str, level: i32) -> Result<u32, String> {
     compress_progress::set_name(&name);
     compress_progress::set_file(size);
     io::copy(&mut ProgressReader::compress(src), &mut enc).map_err(|e| format!("zstd: {e}"))?;
-    enc.finish().map_err(|e| format!("zstd: {e}"))?;
+    let mut finished = enc.finish().map_err(|e| format!("zstd: {e}"))?;
+    finished.flush().map_err(|e| format!("zstd: {e}"))?;
     Ok(0)
 }
 
@@ -217,7 +184,6 @@ mod tests {
         LOCK.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    use std::io::Write as _;
 
     fn tmp(tag: &str) -> std::path::PathBuf {
         std::env::temp_dir().join(format!("uu_zst_{}_{}", std::process::id(), tag))
@@ -259,6 +225,28 @@ mod tests {
         blob.truncate(blob.len() / 2);
         std::fs::write(&bad, &blob).unwrap();
         assert!(extract_zst(bad.to_str().unwrap(), out.to_str().unwrap()).is_err());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn multi_frame_streaming_extracts_concatenated_and_ignores_trailing() {
+        let _g = lock();
+        let dir = tmp("multiframe");
+        std::fs::create_dir_all(&dir).unwrap();
+        let a: Vec<u8> = (0..70_000u32).map(|i| (i.wrapping_mul(7) % 251) as u8).collect();
+        let b = b"second zstd frame payload ".repeat(3000);
+        let mut blob = zst_bytes(&a);
+        blob.extend_from_slice(&zst_bytes(&b));
+        blob.extend_from_slice(b"trailing non-frame bytes");
+        let zst = dir.join("multi.zst");
+        std::fs::write(&zst, &blob).unwrap();
+        let out = dir.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        extract_zst(zst.to_str().unwrap(), out.to_str().unwrap()).unwrap();
+        let got = std::fs::read(out.join("multi")).unwrap();
+        let mut want = a;
+        want.extend_from_slice(&b);
+        assert_eq!(got, want);
         std::fs::remove_dir_all(&dir).ok();
     }
 

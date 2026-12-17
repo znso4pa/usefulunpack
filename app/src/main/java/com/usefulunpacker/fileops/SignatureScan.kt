@@ -305,9 +305,9 @@ internal fun MainActivity.showSignatureScan(f: File) {
             val tot = ScanCore.scanProgressTotal()
             runFeatureOnUiThread { if (isFinishing || isDestroyed) return@runFeatureOnUiThread;
                 if (!pd.isShowing) return@runFeatureOnUiThread
-                val pct = if (tot > 0) (bytes * 1000 / tot).toInt().coerceIn(0, 1000) else 0
-                pd.progress = pct
-                pd.setMessage(getString(R.string.scan_progress_bytes, fmt(bytes), fmt(tot)))
+                val pct = if (tot > 0) (bytes * 100 / tot).toInt().coerceIn(0, 100) else 0
+                pd.progress = pct * 10
+                pd.setMessage(getString(R.string.scan_progress_bytes, fmt(bytes), fmt(tot), pct))
             }
         }
     }
@@ -338,6 +338,7 @@ private fun MainActivity.showScanResultDialog(f: File, hits: List<ScanHit>, elap
     val sep = "-".repeat(72)
     val header = buildString {
         appendLine(f.name)
+        appendLine(getString(R.string.scan_hits_count, hits.size))
         appendLine(sep)
         appendLine("${getString(R.string.scan_decimal)}  ${getString(R.string.scan_hex)}  ${getString(R.string.scan_description)}")
         appendLine(sep)
@@ -345,6 +346,17 @@ private fun MainActivity.showScanResultDialog(f: File, hits: List<ScanHit>, elap
     val footer = buildString {
         appendLine(sep)
         append(getString(R.string.scan_footer, 1, SCAN_SIG_COUNT, SCAN_PATTERN_COUNT, elapsed))
+    }
+    fun hitLine(hit: ScanHit): String {
+        val desc = buildString {
+            append(hit.label)
+            if (hit.note.isNotEmpty()) {
+                append(getString(R.string.enc_suffix_paren, xp3SchemeLabel(strFnOf(this@showScanResultDialog), hit.note)))
+            }
+            if (hit.fileCount != null) append(getString(R.string.scan_zip_info, hit.fileCount))
+            if (hit.size != null) append(", ${fmt(hit.size)}")
+        }
+        return "%9d  0x%x  %s".format(hit.offset, hit.offset, desc)
     }
 
     val tvHeader = TextView(this).apply {
@@ -369,17 +381,12 @@ private fun MainActivity.showScanResultDialog(f: File, hits: List<ScanHit>, elap
         override fun getView(pos: Int, v: View?, p: ViewGroup?): View {
             val row = v ?: layoutInflater.inflate(R.layout.item_scan_hit, p, false)
             val hit = hits.getOrNull(pos) ?: return row
-            val desc = buildString {
-                append(hit.label)
-                if (hit.note.isNotEmpty()) {
-                    append(getString(R.string.enc_suffix_paren, xp3SchemeLabel(strFnOf(this@showScanResultDialog), hit.note)))
-                }
-                if (hit.fileCount != null) append(getString(R.string.scan_zip_info, hit.fileCount))
-                if (hit.size != null) append(", ${fmt(hit.size)}")
-            }
-            row.findViewById<TextView>(R.id.scan_hit_text).text =
-                "%9d  0x%x  %s".format(hit.offset, hit.offset, desc)
-            row.findViewById<Button>(R.id.btnExtract).setOnClickListener { if (scanChain == null) extractHit(f, hit) else AppDiagnostics.withTrace(scanChain) { extractHit(f, hit) } }
+            row.findViewById<TextView>(R.id.scan_hit_text).text = hitLine(hit)
+            val extract = row.findViewById<Button>(R.id.btnExtract)
+            // Non-archive hits have nothing to extract — hide the dead button
+            // and leave the useful "Carve (dd)" action.
+            extract.visibility = if (ARCHIVE_LABELS[hit.label] != null) View.VISIBLE else View.GONE
+            extract.setOnClickListener { if (scanChain == null) extractHit(f, hit) else AppDiagnostics.withTrace(scanChain) { extractHit(f, hit) } }
             row.findViewById<Button>(R.id.btnCarve).setOnClickListener { if (scanChain == null) carveHit(f, hit) else AppDiagnostics.withTrace(scanChain) { carveHit(f, hit) } }
             return row
         }
@@ -404,8 +411,25 @@ private fun MainActivity.showScanResultDialog(f: File, hits: List<ScanHit>, elap
     val dlg = com.usefulunpacker.UuDialogBuilder(this)
         .setTitle(getString(R.string.action_scan))
         .setView(root)
+        .setNeutralButton(R.string.scan_copy_report, null)
         .setNegativeButton(getString(R.string.action_close), null)
         .create()
+    // Neutral buttons dismiss by default; copying a report should keep the
+    // result list open so the user can still extract/carve a hit afterwards.
+    dlg.setOnShowListener {
+        dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+            val report = buildString {
+                append(header.trimEnd('\n'))
+                if (hits.isNotEmpty()) {
+                    append('\n')
+                    for (hit in hits) append('\n').append(hitLine(hit))
+                }
+                append('\n').append(footer)
+            }
+            copyToClipboard(this, report)
+            toast(getString(R.string.scan_report_copied))
+        }
+    }
     // Tall scan-result list — bottom-anchor below the tab strip.
     dlg.belowTabs()
     dlg.show()

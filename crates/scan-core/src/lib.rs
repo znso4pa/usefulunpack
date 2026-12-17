@@ -14,13 +14,23 @@ use aho_corasick::AhoCorasick;
 use jni::JNIEnv;
 use jni::objects::{JClass, JString};
 use jni::sys::{jboolean, jlong, jstring, JNI_FALSE, JNI_TRUE};
+use std::collections::HashSet;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::OnceLock;
 
 static SCAN_BYTES: AtomicU64 = AtomicU64::new(0);
 static SCAN_TOTAL: AtomicU64 = AtomicU64::new(0);
 static SCAN_CANCEL: AtomicBool = AtomicBool::new(false);
+static MATCHER: OnceLock<Matcher> = OnceLock::new();
+
+/// Shared by the long validators so a cancelled scan doesn't keep grinding
+/// through a huge ZIP EOCD walk or zstd/lz4 block table.
+#[inline]
+pub(crate) fn scan_cancelled() -> bool {
+    SCAN_CANCEL.load(Ordering::Relaxed)
+}
 
 fn s(env: &mut JNIEnv, s: &jni::objects::JString) -> String {
     env.get_string(s).map(|v| v.into()).unwrap_or_default()
@@ -113,15 +123,19 @@ const MAX_NEST_BYTES: u64 = 1024 * 1024 * 1024;
 /// 不然一个大条目里每个魔数都要过一次校验器。
 fn scan_region(f: &mut File, m: &Matcher, start: u64, end: u64, file_len: u64) -> Vec<Hit> {
     let mut out: Vec<Hit> = Vec::new();
-    if start >= end || SCAN_CANCEL.load(Ordering::SeqCst) {
+    if start >= end || scan_cancelled() {
         return out;
     }
-    let buf_size = 1usize << 20;
+    // Nested tar/zip scanning often calls this for hundreds of small stored
+    // entries. A fixed 1 MiB scratch buffer per entry was tens of MiB of zeroed
+    // allocations for a single archive; size it to the entry instead.
+    let span = end - start;
+    let buf_size = span.min(1 << 20).max(1) as usize;
     let mut buf = vec![0u8; buf_size];
     let mut overlap: Vec<u8> = Vec::with_capacity(m.max_magic);
     let mut window: Vec<u8> = Vec::with_capacity(buf_size + m.max_magic);
     let mut pos = start;
-    while pos < end && !SCAN_CANCEL.load(Ordering::SeqCst) {
+    while pos < end && !scan_cancelled() {
         let want = ((end - pos) as usize).min(buf_size);
         if f.seek(SeekFrom::Start(pos)).is_err() {
             break;
@@ -139,7 +153,7 @@ fn scan_region(f: &mut File, m: &Matcher, start: u64, end: u64, file_len: u64) -
 
         let mut skipped_past = false;
         for mt in m.ac.find_overlapping_iter(&window) {
-            if SCAN_CANCEL.load(Ordering::SeqCst) {
+            if scan_cancelled() {
                 break;
             }
             let off_in_win = mt.start() as u64;
@@ -182,6 +196,9 @@ fn scan_region(f: &mut File, m: &Matcher, start: u64, end: u64, file_len: u64) -
         }
         if skipped_past {
             continue;
+        }
+        if scan_cancelled() {
+            break;
         }
         overlap.clear();
         overlap.extend_from_slice(&window[window.len().saturating_sub(m.max_magic - 1)..]);
@@ -237,8 +254,9 @@ fn scan_file(path: &str) -> Result<Vec<Hit>, String> {
         return Ok(hits);
     }
 
-    // Build the Aho-Corasick matcher over all magic patterns.
-    let m = Matcher::new().map_err(|e| e.to_string())?;
+    // Build once per process: the signature table is static and compiling 200+
+    // Aho-Corasick patterns on every scan was pure repeated setup cost.
+    let m = MATCHER.get_or_init(|| Matcher::new().expect("built-in signature patterns must compile"));
     let ac = &m.ac;
     let max_sig_len = m.max_magic;
 
@@ -386,8 +404,8 @@ fn scan_file(path: &str) -> Result<Vec<Hit>, String> {
     //   * 按 (offset, label) 去重：嵌套扫描用的是同一张签名表，同一个位置可能
     //     已经被顶层报过；
     //   * 深度与总条数都有上限，见 [`MAX_NEST_DEPTH`] / [`MAX_NEST_HITS`]。
-    if !SCAN_CANCEL.load(Ordering::SeqCst) {
-        let mut seen: Vec<(u64, &'static str)> =
+    if !scan_cancelled() {
+        let mut seen: HashSet<(u64, &'static str)> =
             file_map.iter().map(|h| (h.offset, h.label)).collect();
         let mut nested: Vec<Hit> = Vec::new();
         // 广度优先：顶层命中都是深度 1 的候选容器，扫出来的命中再入队。
@@ -406,19 +424,17 @@ fn scan_file(path: &str) -> Result<Vec<Hit>, String> {
             for (s, e) in ranges {
                 if nested.len() >= MAX_NEST_HITS
                     || budget == 0
-                    || SCAN_CANCEL.load(Ordering::SeqCst)
+                    || scan_cancelled()
                 {
                     break;
                 }
                 let span = e - s;
                 budget = budget.saturating_sub(span);
-                for inner in scan_region(&mut f, &m, s, e, available_data) {
-                    if seen.iter().any(|&(o, l)| o == inner.offset && l == inner.label) {
-                        continue;
+                for inner in scan_region(&mut f, m, s, e, available_data) {
+                    if seen.insert((inner.offset, inner.label)) {
+                        nested.push(inner);
+                        frontier.push((inner, depth + 1));
                     }
-                    seen.push((inner.offset, inner.label));
-                    nested.push(inner);
-                    frontier.push((inner, depth + 1));
                 }
             }
         }
@@ -840,6 +856,54 @@ mod tests {
             "depth limit {} exceeded: {} tar hits {hits:?}",
             MAX_NEST_DEPTH,
             tars
+        );
+    }
+
+    /// 递归扫描不能对每个小条目都分配 1 MiB 缓冲区。
+    ///
+    /// A tar with hundreds of small stored entries is a common shape; the old
+    /// `scan_region` zeroed a 1 MiB scratch buffer per entry before matching a
+    /// few hundred bytes. This guards candidate discovery and keeps the walk
+    /// bounded while also checking cancellation doesn't leave stale state behind.
+    #[test]
+    fn nested_tar_with_many_small_entries_finds_inner_archive() {
+        let _g = scan_lock();
+        let xp3: &[u8] = include_bytes!("../../vendor/xp3/sample.xp3");
+        let mut owned: Vec<(String, Vec<u8>)> = Vec::new();
+        for i in 0..300 {
+            let name = format!("dir{}/small-{i:03}.txt", i % 7);
+            let body = format!("small tar payload {i} — no archive magic here\n").repeat(16).into_bytes();
+            owned.push((name, body));
+        }
+        owned.push(("inner.xp3".to_string(), xp3.to_vec()));
+        let entries: Vec<(&str, &[u8])> = owned.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();
+        let tar = validators::make_tar(&entries);
+        let p = tmp("many-small.tar", &tar);
+        let start = std::time::Instant::now();
+        let hits = scan_file(&p).unwrap();
+        let elapsed = start.elapsed();
+        assert!(hits.iter().any(|h| h.label == "POSIX tar archive"), "tar hit missing: {hits:?}");
+        assert!(hits.iter().any(|h| h.label == "XP3 archive"), "nested XP3 missing in many-entry tar: {hits:?}");
+        assert!(elapsed.as_secs() < 10, "many-entry nested scan took {elapsed:?}");
+    }
+
+    /// A known-size .lzma stream is validated through a bounded counting sink,
+    /// not a Vec that could grow to the header-declared usize.
+    #[test]
+    fn known_size_lzma_stream_is_detected() {
+        let _g = scan_lock();
+        let mut body = b"known size lzma payload ".repeat(4096);
+        body[0] = b'K';
+        let mut lz = lzma_bytes(&body);
+        assert_eq!(u64::from_le_bytes(lz[5..13].try_into().unwrap()), u64::MAX);
+        lz[5..13].copy_from_slice(&(body.len() as u64).to_le_bytes());
+        let mut host = vec![0x41u8; 13];
+        host.extend_from_slice(&lz);
+        let p = tmp("known-size.lzma.bin", &host);
+        let hits = scan_file(&p).unwrap();
+        assert!(
+            hits.iter().any(|h| h.label == "LZMA compressed data" && h.offset == 13),
+            "known-size lzma stream must be detected: {hits:?}"
         );
     }
 

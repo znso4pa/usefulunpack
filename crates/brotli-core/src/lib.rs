@@ -4,8 +4,10 @@ use jni::sys::{jboolean, jstring, jlong, JNI_TRUE, JNI_FALSE};
 use archive_common::{s, json_escape, extract_result_json, ProgressReader};
 use archive_common::{extract_progress, compress_progress};
 use std::fs;
-use std::io;
+use std::io::{self, BufReader, BufWriter, Write};
 use std::path::Path;
+
+const IO_BUF: usize = 256 * 1024;
 
 fn output_name(input: &str) -> String {
     Path::new(input).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "output".to_string())
@@ -30,24 +32,24 @@ fn extract_brotli(input: &str, output: &str) -> Result<u32, String> {
     // sat there (Kotlin's coerceAtMost(100) hides the overshoot). Report the
     // **read** side instead: total = archive size, bytes = archive bytes
     // consumed. Same caliber as bzip2/xz/zstd.
-    let mut reader = ProgressReader::extract(r);
+    let mut reader = BufReader::with_capacity(IO_BUF, ProgressReader::extract(r));
     extract_progress::reset(file_len);
     extract_progress::set_name(&name);
     extract_progress::set_file(file_len);
-    let mut decoder = brotli::Decompressor::new(&mut reader, 4096);
-    let mut out_file = std::fs::File::create(&dest).map_err(|e| format!("{e}"))?;
+    let mut decoder = brotli::Decompressor::new(&mut reader, 64 * 1024);
+    let out_file = std::fs::File::create(&dest).map_err(|e| format!("{e}"))?;
     // Bound the output: brotli has no reliable in-header declared size, so a
     // crafted few-KB stream can't expand past the cap and fill disk.
     // Deliberately NOT ProgressWriter::extract — that would double-count against
     // the read-side bytes fed above.
     let mut out = archive_common::BoundedWriter::new(
-        std::io::BufWriter::with_capacity(256 * 1024, &mut out_file),
+        BufWriter::with_capacity(IO_BUF, out_file),
         archive_common::DEFAULT_EXTRACT_CAP,
     );
-    io::copy(&mut decoder, &mut out).map_err(|e| {
+    if let Err(e) = io::copy(&mut decoder, &mut out).and_then(|_| out.flush()) {
         let _ = fs::remove_file(&dest);
-        format!("brotli: {e}")
-    })?;
+        return Err(format!("brotli: {e}"));
+    }
     Ok(0)
 }
 
@@ -55,15 +57,16 @@ fn compress_brotli(input: &str, output: &str, level: i32) -> Result<u32, String>
     let name = output_name(input);
     let dest = Path::new(output).join(&name);
     if let Some(p) = dest.parent() { fs::create_dir_all(p).map_err(|e| format!("{e}"))?; }
-    let mut r = std::fs::File::open(input).map_err(|e| format!("brotli: {e}"))?;
+    let r = std::fs::File::open(input).map_err(|e| format!("brotli: {e}"))?;
     let file_len = r.metadata().map(|m| m.len()).unwrap_or(0);
     let q = level.clamp(0, 11) as u32;
-    let w = std::fs::File::create(&dest).map_err(|e| format!("{e}"))?;
-    let mut encoder = brotli::CompressorWriter::new(w, 4096, q, 22);
+    let w = BufWriter::with_capacity(IO_BUF, std::fs::File::create(&dest).map_err(|e| format!("{e}"))?);
+    let mut encoder = brotli::CompressorWriter::new(w, 64 * 1024, q, 22);
     compress_progress::reset(file_len);
     compress_progress::set_name(&name);
     compress_progress::set_file(file_len);
-    io::copy(&mut archive_common::ProgressReader::compress(&mut r), &mut encoder).map_err(|e| format!("brotli: {e}"))?;
+    io::copy(&mut archive_common::ProgressReader::compress(BufReader::with_capacity(IO_BUF, r)), &mut encoder).map_err(|e| format!("brotli: {e}"))?;
+    encoder.flush().map_err(|e| format!("brotli: {e}"))?;
     drop(encoder);
     Ok(0)
 }

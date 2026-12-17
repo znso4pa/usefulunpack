@@ -197,6 +197,7 @@ internal data class McpCommand(
             "disasm" -> setOf("--arch", "--max")
             "draft" -> setOf("--rev", "--source", "--target", "--first", "--count", "--row", "--profile")
             "task" -> setOf("--state", "--limit")
+            "script" -> setOf("--profile", "--format", "--translations", "-o")
             else -> emptySet()
         }
 
@@ -217,7 +218,7 @@ internal data class McpCommand(
             "hex" -> setOf("-j")
             "disasm" -> setOf("--text")
             "draft" -> setOf("--unconfirm")
-            "task", "workspace", "workflow", "plugin" -> setOf("-j")
+            "task", "workspace", "workflow", "plugin", "script" -> setOf("-j")
             else -> emptySet()
         }
 
@@ -225,7 +226,7 @@ internal data class McpCommand(
             "fmt", "help", "docs", "tree", "fd" -> 0
             "grep", "cp", "mv", "rn", "audio", "rmd", "add", "diff", "dd", "cmp", "tr", "img", "dircmp", "check" -> 2
             "set", "enc", "sed" -> 3
-            "task", "workspace", "workflow", "plugin" -> 1
+            "task", "workspace", "workflow", "plugin", "script" -> 1
             else -> 1
         }
 
@@ -242,7 +243,11 @@ internal data class McpCommand(
                     tok in valueFlags -> {
                         val v = subArgs.getOrNull(i + 1)
                             ?: throw McpInputException("Missing value for flag $tok (usage: ${UuCommands.usageFor(cmdName)})")
-                        if (tok == "-o") flagPaths.add(v)
+                        if (tok == "-o" || (cmdName == "script" && tok == "--translations")) flagPaths.add(v)
+                        if (cmdName == "script" && tok == "--profile" &&
+                            (v.endsWith(".json", ignoreCase = true) || v.contains('/') || v.contains('\\'))) {
+                            flagPaths.add(v)
+                        }
                         i += 2
                     }
                     tok in boolFlags -> i++
@@ -302,6 +307,10 @@ internal data class McpCommand(
                 "workflow" -> when (pos.firstOrNull()?.lowercase()) {
                     "install" -> listOfNotNull(pos.getOrNull(1))
                     "export" -> listOfNotNull(pos.getOrNull(2))
+                    else -> emptyList()
+                }
+                "script" -> when (pos.firstOrNull()?.lowercase()) {
+                    "export", "compile" -> listOfNotNull(pos.getOrNull(1)).filter { !it.startsWith("{") }
                     else -> emptyList()
                 }
                 "enc" -> listOfNotNull(pos.getOrNull(0), pos.getOrNull(3))

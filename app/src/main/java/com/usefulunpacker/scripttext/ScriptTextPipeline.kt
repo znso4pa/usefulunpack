@@ -1,0 +1,499 @@
+package com.usefulunpacker.scripttext
+
+import com.usefulunpacker.McpInputException
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.StandardCopyOption
+import java.util.Locale
+import java.util.concurrent.CancellationException
+
+internal data class ScriptTranslationItem(val name: String?, val message: String)
+
+internal sealed class ScriptTranslations {
+    data class Dictionary(val map: Map<String, String>) : ScriptTranslations()
+    data class Items(val items: List<ScriptTranslationItem>) : ScriptTranslations()
+
+    companion object {
+        const val MAX_BYTES = 4 * 1024 * 1024
+
+        fun parse(text: String): ScriptTranslations {
+            if (text.toByteArray(Charsets.UTF_8).size > MAX_BYTES) throw McpInputException("Translations exceed 4 MiB")
+            val trimmed = text.removePrefix("\uFEFF").trimStart()
+            if (trimmed.startsWith("{")) {
+                val obj = try { JSONObject(trimmed) } catch (_: Exception) { throw McpInputException("Translations are not valid JSON") }
+                val map = LinkedHashMap<String, String>()
+                for (key in obj.keys()) {
+                    val value = obj.opt(key)
+                    if (value is String) map[key] = value
+                    else throw McpInputException("Translation dictionary values must be strings")
+                }
+                return Dictionary(map)
+            }
+            if (trimmed.startsWith("[")) {
+                val array = try { JSONArray(trimmed) } catch (_: Exception) { throw McpInputException("Translations are not valid JSON") }
+                val items = ArrayList<ScriptTranslationItem>()
+                for (i in 0 until array.length()) {
+                    val obj = array.optJSONObject(i) ?: throw McpInputException("Translation item ${i + 1} must be an object")
+                    val nameRaw = obj.opt("name")
+                    val name = when (nameRaw) {
+                        null, JSONObject.NULL -> null
+                        is String -> nameRaw
+                        else -> throw McpInputException("Translation item ${i + 1} name must be a string")
+                    }
+                    val messageRaw = obj.opt("message")
+                    if (messageRaw !is String) throw McpInputException("Translation item ${i + 1} needs a string message")
+                    items += ScriptTranslationItem(name, messageRaw)
+                }
+                return Items(items)
+            }
+            throw McpInputException("Translations must be a JSON dictionary or an array of {name,message} items")
+        }
+    }
+}
+
+internal data class ScriptCompileReport(
+    val profileId: String,
+    val filesScanned: Int,
+    val filesWritten: Int,
+    val changedPieces: Int,
+    val unchangedPieces: Int,
+    val emptyTranslationPieces: Int,
+    val outputs: List<String>,
+    val errors: List<String>,
+    val notes: List<String>,
+    val truncated: Boolean,
+)
+
+internal enum class ScriptTemplateFormat(val wire: String) {
+    DICT("dict"), ITEMS("items");
+
+    companion object {
+        fun of(raw: String?): ScriptTemplateFormat? = entries.firstOrNull { it.wire == raw?.trim()?.lowercase(Locale.ROOT) }
+    }
+}
+
+internal object ScriptTextPipeline {
+    private val skipDirectories = setOf(
+        ".git", "node_modules", "__pycache__", "save", "saves", "cache", "temp", "tmp",
+    )
+
+    fun extract(
+        root: File,
+        profile: ScriptProfile,
+        limits: ScriptExtractLimits = ScriptExtractLimits(),
+        isCancelled: () -> Boolean = { false },
+    ): ScriptExtraction = extractInternal(root, profile, limits, isCancelled, null)
+
+    private fun extractInternal(
+        root: File,
+        profile: ScriptProfile,
+        limits: ScriptExtractLimits,
+        isCancelled: () -> Boolean,
+        excludeDir: File?,
+    ): ScriptExtraction {
+        if (!root.isDirectory) throw McpInputException("Choose an existing game directory")
+        val rootCanonical = try { root.canonicalFile } catch (_: Exception) { throw McpInputException("Choose a readable game directory") }
+        val excludeCanonical = excludeDir?.let { dir ->
+            try { dir.canonicalFile } catch (_: Exception) { null }
+        }
+        val adapter = ScriptTextAdapters.get(profile.adapter)
+        val scan = scanFiles(rootCanonical, profile, limits, excludeCanonical, isCancelled)
+        val notes = LinkedHashSet<String>()
+        fun note(value: String) {
+            if (notes.size < limits.maxNotes) notes += value
+        }
+        scan.notes.forEach(::note)
+        val documents = ArrayList<ScriptDocument>()
+        val errors = ArrayList<String>()
+        var skipped = scan.skipped
+        var truncated = scan.truncated
+        var totalPieces = 0
+        for (file in scan.files) {
+            if (isCancelled()) throw CancellationException("cancelled")
+            if (totalPieces >= limits.maxPieces) { truncated = true; note("PIECE_LIMIT"); break }
+            val relative = rootCanonical.toPath().relativize(file.toPath()).toString().replace(File.separatorChar, '/')
+            val bytes = try { Files.readAllBytes(file.toPath()) } catch (_: Exception) {
+                skipped++
+                note("READ_FAILED:$relative")
+                continue
+            }
+            if (bytes.size.toLong() > limits.maxFileBytes) {
+                skipped++
+                note("LARGE_FILE:$relative")
+                continue
+            }
+            val context = ScriptAdapterExtractContext(
+                profile = profile,
+                relativePath = relative,
+                bytes = bytes,
+                limits = limits,
+                maxPieces = limits.maxPieces - totalPieces,
+                isCancelled = isCancelled,
+                note = ::note,
+            )
+            val document = try {
+                adapter.extract(context)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ScriptFormatException) {
+                skipped++
+                note("FILE_FAILED:$relative:${e.message ?: "FORMAT"}")
+                errors += "$relative: ${e.message ?: "FORMAT"}"
+                continue
+            } catch (e: Exception) {
+                skipped++
+                note("FILE_FAILED:$relative:${e.javaClass.simpleName}")
+                errors += "$relative: ${e.message ?: e.javaClass.simpleName}"
+                continue
+            }
+            documents += document
+            document.notes.forEach(::note)
+            totalPieces += document.pieces.size
+            if (document.truncated) { truncated = true; note("PIECE_LIMIT"); break }
+        }
+        if (scan.files.size >= limits.maxFiles) truncated = true
+
+        val pieces = ArrayList<ScriptPieceRef>()
+        val items = ArrayList<ScriptItemRef>()
+        val publicItems = ArrayList<ScriptParagraphItem>()
+        var base = 0
+        for ((docIndex, doc) in documents.withIndex()) {
+            val speakers = arrayOfNulls<String>(doc.pieces.size)
+            for (item in doc.items) {
+                if (item.name != null) {
+                    for (pieceIndex in item.messagePieceIndices) if (pieceIndex in speakers.indices) speakers[pieceIndex] = item.name
+                }
+            }
+            for (piece in doc.pieces) {
+                val unit = doc.units.getOrNull(piece.unitIndex)
+                val kind = when {
+                    piece.isName -> ScriptTextKind.NAME
+                    piece.type?.lowercase(Locale.ROOT) in setOf("select", "choice", "option") -> ScriptTextKind.CHOICE
+                    piece.isUnfinish -> ScriptTextKind.UNFINISH
+                    else -> ScriptTextKind.DIALOGUE
+                }
+                val publicPiece = ScriptTextPiece(
+                    path = doc.relativePath,
+                    line = unit?.line ?: 0,
+                    locator = unit?.locator,
+                    text = piece.text,
+                    kind = kind,
+                    flags = piece.flags,
+                    speaker = speakers.getOrNull(piece.localIndex),
+                    start = piece.start,
+                    end = piece.end,
+                )
+                pieces += ScriptPieceRef(docIndex, piece.localIndex, publicPiece)
+            }
+            for (item in doc.items) {
+                val globalMessagePieces = item.messagePieceIndices.map { base + it }
+                items += ScriptItemRef(
+                    docIndex = docIndex,
+                    name = item.name,
+                    namePieceIndex = item.namePieceIndex?.let { base + it },
+                    message = item.message,
+                    messagePieceIndices = globalMessagePieces,
+                    type = item.type,
+                    path = doc.relativePath,
+                )
+                publicItems += ScriptParagraphItem(doc.relativePath, item.name, item.message, item.type)
+            }
+            base += doc.pieces.size
+        }
+        val report = ScriptExtractReport(
+            profileId = profile.id,
+            profileName = profile.name,
+            adapter = profile.adapter,
+            driver = profile.driver,
+            filesScanned = documents.size,
+            skipped = skipped,
+            truncated = truncated,
+            pieces = pieces.map { it.publicPiece },
+            items = publicItems,
+            notes = notes.toList(),
+        )
+        return ScriptExtraction(rootCanonical, profile, documents, pieces, items, report)
+    }
+
+    private data class ScanResult(
+        val files: List<File>,
+        val skipped: Int,
+        val truncated: Boolean,
+        val notes: List<String>,
+    )
+
+    private fun scanFiles(
+        root: File,
+        profile: ScriptProfile,
+        limits: ScriptExtractLimits,
+        excludeDir: File?,
+        isCancelled: () -> Boolean,
+    ): ScanResult {
+        val notes = ArrayList<String>()
+        var skipped = 0
+        var truncated = false
+        val queue = ArrayDeque<Pair<File, Int>>()
+        queue.add(root to 0)
+        val seen = HashSet<String>()
+        val files = ArrayList<File>()
+        var directories = 0
+        while (queue.isNotEmpty() && files.size < limits.maxFiles) {
+            if (isCancelled()) throw CancellationException("cancelled")
+            val (dir, depth) = queue.removeFirst()
+            val key = try { dir.canonicalPath } catch (_: Exception) { continue }
+            if (!seen.add(key)) continue
+            if (++directories > limits.maxDirectories) { truncated = true; notes += "DIRECTORY_LIMIT"; break }
+            val children = try {
+                dir.listFiles()?.sortedBy { it.name.lowercase(Locale.ROOT) }.orEmpty()
+            } catch (_: Exception) {
+                skipped++
+                continue
+            }
+            if (children.size > limits.maxDirectoryEntries) {
+                skipped++
+                notes += "DIRECTORY_ENTRY_LIMIT"
+                continue
+            }
+            for (child in children) {
+                if (isCancelled()) throw CancellationException("cancelled")
+                if (files.size >= limits.maxFiles) { truncated = true; break }
+                val name = child.name
+                if (name.startsWith(".") || name.startsWith(".uu-mcp-")) continue
+                if (Files.isSymbolicLink(child.toPath())) { skipped++; continue }
+                if (child.isDirectory) {
+                    val childCanonical = try { child.canonicalFile } catch (_: Exception) { null } ?: continue
+                    if (excludeDir != null && (childCanonical == excludeDir || childCanonical.toPath().startsWith(excludeDir.toPath()))) continue
+                    if (depth < limits.maxDepth && name.lowercase(Locale.ROOT) !in skipDirectories) {
+                        queue.add(childCanonical to depth + 1)
+                    } else if (depth >= limits.maxDepth) truncated = true
+                    continue
+                }
+                if (!child.isFile || !profile.matches(name)) continue
+                val canonical = try { child.canonicalFile } catch (_: Exception) { null } ?: continue
+                if (!canonical.toPath().startsWith(root.toPath())) continue
+                if (excludeDir != null && canonical.toPath().startsWith(excludeDir.toPath())) continue
+                files += canonical
+            }
+        }
+        if (queue.isNotEmpty()) truncated = true
+        files.sortBy { root.toPath().relativize(it.toPath()).toString().replace(File.separatorChar, '/').lowercase(Locale.ROOT) }
+        return ScanResult(files, skipped, truncated, notes)
+    }
+
+    fun compile(
+        root: File,
+        profile: ScriptProfile,
+        translations: ScriptTranslations,
+        outputDir: File,
+        limits: ScriptExtractLimits = ScriptExtractLimits(),
+        isCancelled: () -> Boolean = { false },
+    ): ScriptCompileReport {
+        val rootCanonical = try { root.canonicalFile } catch (_: Exception) { throw McpInputException("Choose an existing game directory") }
+        val outputCanonical = try {
+            outputDir.let { if (it.exists()) it.canonicalFile else File(it.absoluteFile.parentFile?.canonicalFile, it.name) }
+        } catch (_: Exception) { throw McpInputException("Output directory is invalid") }
+        if (outputCanonical == rootCanonical || rootCanonical.toPath().startsWith(outputCanonical.toPath())) {
+            throw McpInputException("Output directory must not be or contain the source directory")
+        }
+        if (outputCanonical.exists() && !outputCanonical.isDirectory) throw McpInputException("Output path must be a directory")
+        if (Files.isSymbolicLink(outputCanonical.toPath())) throw McpInputException("Output directory cannot be a symbolic link")
+        val extraction = extractInternal(rootCanonical, profile, limits, isCancelled, outputCanonical)
+        return compile(extraction, translations, outputCanonical, isCancelled)
+    }
+
+    fun compile(
+        extraction: ScriptExtraction,
+        translations: ScriptTranslations,
+        outputDir: File,
+        isCancelled: () -> Boolean = { false },
+    ): ScriptCompileReport {
+        val profile = extraction.profile
+        val outputCanonical = try {
+            if (outputDir.exists()) outputDir.canonicalFile else File(outputDir.absoluteFile.parentFile?.canonicalFile, outputDir.name)
+        } catch (_: Exception) { throw McpInputException("Output directory is invalid") }
+        if (!outputCanonical.isDirectory && !outputCanonical.mkdirs()) throw McpInputException("Cannot create output directory")
+        if (Files.isSymbolicLink(outputCanonical.toPath())) throw McpInputException("Output directory cannot be a symbolic link")
+        val translatedByGlobal = HashMap<Int, String>()
+        var emptyPieces = 0
+        fun put(pieceIndex: Int, value: String?) {
+            if (value == null) return
+            val original = extraction.pieces.getOrNull(pieceIndex)?.publicPiece?.text ?: return
+            if (value.isEmpty() && !profile.allowEmptyTranslation) {
+                emptyPieces++
+                return
+            }
+            if (value == original) return
+            translatedByGlobal[pieceIndex] = value
+        }
+        when (translations) {
+            is ScriptTranslations.Dictionary -> {
+                for ((index, ref) in extraction.pieces.withIndex()) {
+                    translations.map[ref.publicPiece.text]?.let { put(index, it) }
+                }
+            }
+            is ScriptTranslations.Items -> {
+                if (translations.items.size != extraction.items.size) {
+                    throw McpInputException("Translation items (${translations.items.size}) do not match extracted items (${extraction.items.size})")
+                }
+                for (index in extraction.items.indices) {
+                    val original = extraction.items[index]
+                    val translated = translations.items[index]
+                    original.namePieceIndex?.let { pieceIndex ->
+                        if (translated.name != null) put(pieceIndex, translated.name)
+                    }
+                    val messagePieces = original.messagePieceIndices
+                    if (messagePieces.isEmpty()) continue
+                    if (messagePieces.size == 1) {
+                        put(messagePieces[0], translated.message)
+                    } else {
+                        val separator = extraction.profile.paragraphSeparator
+                        val split = if (separator.isEmpty()) listOf(translated.message) else translated.message.split(separator)
+                        if (split.size == messagePieces.size) {
+                            for (i in messagePieces.indices) put(messagePieces[i], split[i])
+                        } else if (translated.message != original.message) {
+                            throw McpInputException("Translation item ${index + 1} line count does not match the original paragraph")
+                        }
+                    }
+                }
+            }
+        }
+        val errors = ArrayList<String>()
+        val outputs = ArrayList<String>()
+        val notes = LinkedHashSet<String>()
+        var changed = 0
+        var unchanged = 0
+        val adapter = ScriptTextAdapters.get(profile.adapter)
+        var base = 0
+        for (doc in extraction.documents) {
+            if (isCancelled()) throw CancellationException("cancelled")
+            val localTranslations = LinkedHashMap<Int, String>()
+            for (piece in doc.pieces) {
+                translatedByGlobal[base + piece.localIndex]?.let { localTranslations[piece.localIndex] = it }
+            }
+            val context = ScriptAdapterCompileContext(profile, doc.relativePath, doc, localTranslations)
+            val result = try {
+                adapter.compile(context)
+            } catch (e: ScriptFormatException) {
+                errors += "${doc.relativePath}: ${e.message ?: "COMPILE_FAILED"}"
+                base += doc.pieces.size
+                continue
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                errors += "${doc.relativePath}: ${e.message ?: e.javaClass.simpleName}"
+                base += doc.pieces.size
+                continue
+            }
+            val target = try {
+                writeOutputFile(outputCanonical, doc.relativePath, result.bytes)
+                outputCanonical.toPath().relativize(
+                    File(outputCanonical, doc.relativePath).toPath()
+                ).toString().replace(File.separatorChar, '/')
+            } catch (e: Exception) {
+                errors += "${doc.relativePath}: ${e.message ?: e.javaClass.simpleName}"
+                base += doc.pieces.size
+                continue
+            }
+            outputs += target
+            changed += result.changedPieces
+            unchanged += result.unchangedPieces
+            result.notes.forEach { if (notes.size < 32) notes += it }
+            base += doc.pieces.size
+        }
+        return ScriptCompileReport(
+            profileId = profile.id,
+            filesScanned = extraction.report.filesScanned,
+            filesWritten = outputs.size,
+            changedPieces = changed,
+            unchangedPieces = unchanged,
+            emptyTranslationPieces = emptyPieces,
+            outputs = outputs,
+            errors = errors,
+            notes = notes.toList(),
+            truncated = extraction.report.truncated,
+        )
+    }
+
+    private fun writeOutputFile(root: File, relative: String, bytes: ByteArray): File {
+        val normalized = relative.replace('\\', '/')
+        if (normalized.isEmpty() || normalized.startsWith("/") || normalized.split('/').any { it == ".." || it.isEmpty() }) {
+            throw ScriptFormatException("UNSAFE_OUTPUT_PATH")
+        }
+        var dir = root
+        val parts = normalized.split('/')
+        for (part in parts.dropLast(1)) {
+            dir = File(dir, part)
+            if (Files.isSymbolicLink(dir.toPath())) throw ScriptFormatException("UNSAFE_OUTPUT_PATH")
+            if (!dir.exists() && !dir.mkdirs()) throw ScriptFormatException("OUTPUT_DIRECTORY_FAILED")
+            if (!dir.isDirectory) throw ScriptFormatException("OUTPUT_DIRECTORY_FAILED")
+        }
+        val target = File(dir, parts.last())
+        if (Files.isSymbolicLink(target.toPath())) throw ScriptFormatException("UNSAFE_OUTPUT_PATH")
+        if (target.exists() && !target.isFile) throw ScriptFormatException("OUTPUT_PATH_NOT_FILE")
+        val temp = Files.createTempFile(dir.toPath(), ".uu-script-", ".tmp")
+        try {
+            temp.toFile().writeBytes(bytes)
+            try {
+                Files.move(temp, target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                Files.move(temp, target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        } finally {
+            Files.deleteIfExists(temp)
+        }
+        return target
+    }
+
+    fun exportDictionary(extraction: ScriptExtraction): JSONObject {
+        val obj = JSONObject()
+        val seen = HashSet<String>()
+        for (piece in extraction.pieces) {
+            val text = piece.publicPiece.text
+            if (seen.add(text)) obj.put(text, "")
+        }
+        return obj
+    }
+
+    fun exportItems(extraction: ScriptExtraction): JSONArray {
+        val array = JSONArray()
+        for (item in extraction.items) {
+            val obj = JSONObject()
+            if (item.name != null) obj.put("name", item.name)
+            obj.put("message", item.message)
+            array.put(obj)
+        }
+        return array
+    }
+
+    fun templateText(extraction: ScriptExtraction, format: ScriptTemplateFormat): String = when (format) {
+        ScriptTemplateFormat.DICT -> exportDictionary(extraction).toString(2)
+        ScriptTemplateFormat.ITEMS -> exportItems(extraction).toString(2)
+    }
+
+    fun summaryJson(extraction: ScriptExtraction): JSONObject = JSONObject()
+        .put("profile", extraction.report.profileId)
+        .put("profileName", extraction.report.profileName)
+        .put("adapter", extraction.report.adapter)
+        .put("driver", extraction.report.driver.wire)
+        .put("filesScanned", extraction.report.filesScanned)
+        .put("skipped", extraction.report.skipped)
+        .put("truncated", extraction.report.truncated)
+        .put("pieces", extraction.report.pieces.size)
+        .put("items", extraction.report.items.size)
+        .put("notes", JSONArray(extraction.report.notes))
+
+    fun compileReportJson(report: ScriptCompileReport): JSONObject = JSONObject()
+        .put("profile", report.profileId)
+        .put("filesScanned", report.filesScanned)
+        .put("filesWritten", report.filesWritten)
+        .put("changedPieces", report.changedPieces)
+        .put("unchangedPieces", report.unchangedPieces)
+        .put("emptyTranslationPieces", report.emptyTranslationPieces)
+        .put("truncated", report.truncated)
+        .put("outputs", JSONArray(report.outputs))
+        .put("errors", JSONArray(report.errors))
+        .put("notes", JSONArray(report.notes))
+}

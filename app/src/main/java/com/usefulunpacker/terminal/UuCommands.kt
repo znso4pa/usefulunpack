@@ -105,7 +105,7 @@ internal object UuCommands {
         TREE, DU, STAT, EXTRACT, PACK, SET, SCAN, CSO, AUDIO, VIDEO,
         ENC, MVDEC, RMD, ADD, FIND, DIFF, HEX, DD, CMP, STRINGS, SED, TR, GUESS, IMG, FD, B64, DIRCMP, CHECK,
         ENTROPY, STRUCT, INSPECT_BINARY, JSON, DISASM, DRAFT, ENGINE,
-        TASK, WORKSPACE, WORKFLOW, PLUGIN
+        TASK, WORKSPACE, WORKFLOW, PLUGIN, SCRIPT
     }
 
     internal class Cmd(val name: String, val kind: Kind, val summary: String, val usage: String)
@@ -170,6 +170,7 @@ internal object UuCommands {
         Cmd("disasm",  Kind.DISASM,      "Disassemble PE .exe/.dll or x86/x64 bytes (JSON / --text)", "uu disasm <file> [offset] [len] [--arch x86|x64] [--max N] [--text]"),
         Cmd("draft",   Kind.DRAFT,       "Manage a private plain-text translation draft (JSON)", "uu draft <open|list|status|read|edit|propose|confirm|undo|reset|profile|preview|check|export|delete> [args]"),
         Cmd("engine",  Kind.ENGINE,      "Scan game scripts for translatable text (JSON with -j)", "uu engine <folder> [-j] [--limit N]"),
+        Cmd("script",  Kind.SCRIPT,      "Generic profile-driven script extraction and compile framework", "uu script <profiles|export|compile> [args] [-j]"),
         Cmd("task",    Kind.TASK,        "List or recover unified task chains (retry/skip/resolve)", "uu task <list|status|retry|skip|resolve> [args] [-j]"),
         Cmd("workspace", Kind.WORKSPACE, "Initialize or inspect a workspace project layout", "uu workspace <status|init|set|migrate|export|import> [args] [-j]"),
         Cmd("workflow", Kind.WORKFLOW,   "Install, export, run or recover shareable .uuwf workflows", "uu workflow <list|show|install|export|run|remove|retry|skip|resolve> [args] [-j]"),
@@ -259,6 +260,7 @@ internal object UuCommands {
                 Kind.DISASM -> disasm(args, ctx)
                 Kind.DRAFT -> draft(args, ctx)
                 Kind.ENGINE -> engine(args, ctx)
+                Kind.SCRIPT -> script(args, ctx)
                 Kind.TASK -> task(args, ctx)
                 Kind.WORKSPACE -> workspace(args, ctx)
                 Kind.WORKFLOW -> workflow(args, ctx)

@@ -131,3 +131,5 @@ MCP 端完整支持 **全部已注册的 `uu` 命令**（`fmt / help / docs / in
 - Workspace `.uu-policy.json` can tighten Agent policy: extra forbidden tools,
   higher approval tiers and smaller quotas. Only tightening is accepted;
   built-in forbidden tools cannot be relaxed.
+
+- Generic script framework command: `uu script profiles|export|compile` (also exposed as `UU_SCRIPT` skill) works through a JSON profile (`text`/`bin`/`json` drivers, ordered rules, paragraph/name semantics, dictionary or `{name,message}` translations, binary length-prefix/address-fix/keepBytes policies). Profiles live in workspace `.uu-script-profiles/<id>.json` or a supplied JSON path; extraction prints or writes a translation template and compilation writes a full mirrored output directory. See `docs/script-framework.md`. Engine-specific adapters can be registered through `ScriptTextAdapter` without changing this pipeline.

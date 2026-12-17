@@ -28,6 +28,50 @@ internal data class LocalPlugin(
     val canProgress get() = capabilities and 8 != 0
 }
 
+internal enum class PluginCapability(val key: String, val labelRes: Int) {
+    LIST("list", R.string.plugins_cap_list),
+    EXTRACT("extract", R.string.plugins_cap_extract),
+    PACK("pack", R.string.plugins_cap_pack),
+    PROGRESS("progress", R.string.plugins_cap_progress),
+    MEDIA_PREVIEW("media-preview", R.string.plugins_cap_media_preview),
+    TRANSCODE("transcode", R.string.plugins_cap_transcode);
+
+    companion object {
+        fun fromKey(key: String): PluginCapability? = entries.firstOrNull { it.key == key }
+    }
+}
+
+internal fun LocalPlugin.supportedCapabilities(): Set<PluginCapability> = buildSet {
+    if (canList) add(PluginCapability.LIST)
+    if (canExtract) add(PluginCapability.EXTRACT)
+    if (canPack) add(PluginCapability.PACK)
+    if (canProgress) add(PluginCapability.PROGRESS)
+    add(PluginCapability.MEDIA_PREVIEW)
+    add(PluginCapability.TRANSCODE)
+}
+
+/** Pure migration helper for legacy all-or-nothing plugin automation grants. */
+internal fun migratePluginCapabilityMap(
+    legacyAllowed: Set<String>,
+    enabled: Set<String>,
+    supportedByPlugin: Map<String, Set<PluginCapability>>,
+    stored: Map<String, Set<PluginCapability>>,
+): Map<String, Set<PluginCapability>> {
+    val result = LinkedHashMap<String, Set<PluginCapability>>()
+    for ((id, caps) in stored) {
+        val supported = supportedByPlugin[id] ?: continue
+        val valid = caps.filterTo(linkedSetOf()) { it in supported }
+        if (valid.isNotEmpty()) result[id] = valid
+    }
+    for (id in legacyAllowed) {
+        if (id !in enabled || id in result) continue
+        val supported = supportedByPlugin[id] ?: continue
+        val migrated = supported.filter { it in setOf(PluginCapability.LIST, PluginCapability.EXTRACT, PluginCapability.PACK, PluginCapability.PROGRESS) }.toSet()
+        if (migrated.isNotEmpty()) result[id] = migrated
+    }
+    return result
+}
+
 internal object PluginStore {
     private const val MAX_ZIP = 64L * 1024 * 1024
     private const val MAX_TOTAL = 128L * 1024 * 1024
@@ -40,14 +84,75 @@ internal object PluginStore {
     fun directory(context: Context) = File(context.noBackupFilesDir, "local-plugins")
     private fun enabledKey() = "local_plugins_enabled"
     private fun toolsKey() = "local_plugins_tools"
+    private fun capsKey() = "local_plugins_caps_v2"
 
     fun enabledIds(context: Context): Set<String> =
         context.getSharedPreferences("bm", Context.MODE_PRIVATE)
             .getStringSet(enabledKey(), emptySet())?.toSet().orEmpty()
 
     fun toolAllowedIds(context: Context): Set<String> =
-        context.getSharedPreferences("bm", Context.MODE_PRIVATE)
-            .getStringSet(toolsKey(), emptySet())?.toSet().orEmpty()
+        allowedCapabilitiesMap(context).keys
+
+    fun allowedCapabilitiesMap(context: Context): Map<String, Set<PluginCapability>> {
+        val prefs = context.getSharedPreferences("bm", Context.MODE_PRIVATE)
+        synchronized(mutationLock) {
+            val stored = prefs.getString(capsKey(), null)
+            if (stored != null) {
+                return parseCapabilityMap(stored)
+            }
+            val legacy = prefs.getStringSet(toolsKey(), emptySet())?.toSet().orEmpty()
+            val enabled = prefs.getStringSet(enabledKey(), emptySet())?.toSet().orEmpty()
+            val installed = installed(context)
+            val supported = installed.associate { it.id to it.supportedCapabilities() }
+            val migrated = migratePluginCapabilityMap(legacy, enabled, supported, emptyMap())
+            if (migrated.isNotEmpty() || legacy.isNotEmpty()) {
+                prefs.edit().putString(capsKey(), encodeCapabilityMap(migrated)).apply()
+            }
+            return migrated
+        }
+    }
+
+    private fun parseCapabilityMap(raw: String): Map<String, Set<PluginCapability>> = try {
+        val obj = JSONObject(raw)
+        val result = LinkedHashMap<String, Set<PluginCapability>>()
+        for (id in obj.keys()) {
+            if (!ID.matches(id)) continue
+            val array = obj.optJSONArray(id) ?: continue
+            val caps = linkedSetOf<PluginCapability>()
+            for (index in 0 until minOf(array.length(), PluginCapability.entries.size)) {
+                PluginCapability.fromKey(array.optString(index))?.let(caps::add)
+            }
+            if (caps.isNotEmpty()) result[id] = caps
+        }
+        result
+    } catch (_: Exception) {
+        emptyMap()
+    }
+
+    private fun encodeCapabilityMap(map: Map<String, Set<PluginCapability>>): String {
+        val obj = JSONObject()
+        for ((id, caps) in map) {
+            obj.put(id, JSONArray(caps.map { it.key }))
+        }
+        return obj.toString()
+    }
+
+    fun allowedCapabilities(context: Context, id: String): Set<PluginCapability> =
+        allowedCapabilitiesMap(context)[id].orEmpty()
+
+    fun setCapabilityAllowed(context: Context, id: String, capability: PluginCapability, allowed: Boolean) {
+        if (allowed && id !in enabledIds(context)) return
+        synchronized(mutationLock) {
+            val prefs = context.getSharedPreferences("bm", Context.MODE_PRIVATE)
+            val current = allowedCapabilitiesMap(context).toMutableMap()
+            val next = (current[id] ?: emptySet()).toMutableSet()
+            if (allowed) next += capability else next -= capability
+            current[id] = next
+            val cleaned = current.filterValues { it.isNotEmpty() }
+            prefs.edit().putString(capsKey(), encodeCapabilityMap(cleaned)).apply()
+        }
+        PluginRegistry.refresh(context)
+    }
 
     fun setEnabled(context: Context, id: String, enabled: Boolean) {
         setEnabledInternal(context, id, enabled)
@@ -57,7 +162,17 @@ internal object PluginStore {
 
     fun setToolsAllowed(context: Context, id: String, allowed: Boolean) {
         if (allowed && id !in enabledIds(context)) return
-        synchronized(mutationLock) { setToolsAllowedInternal(context, id, allowed) }
+        synchronized(mutationLock) {
+            val prefs = context.getSharedPreferences("bm", Context.MODE_PRIVATE)
+            val current = allowedCapabilitiesMap(context).toMutableMap()
+            if (allowed) {
+                val plugin = installed(context).firstOrNull { it.id == id }
+                current[id] = plugin?.supportedCapabilities() ?: emptySet()
+            } else {
+                current.remove(id)
+            }
+            prefs.edit().putString(capsKey(), encodeCapabilityMap(current)).apply()
+        }
         PluginRegistry.refresh(context)
     }
 
@@ -118,6 +233,16 @@ internal object PluginStore {
         val prefs = context.getSharedPreferences("bm", Context.MODE_PRIVATE)
         val next = prefs.getStringSet(toolsKey(), emptySet()).orEmpty().toMutableSet()
         if (allowed) next += id else next -= id
+        val caps = allowedCapabilitiesMap(context).toMutableMap()
+        if (!allowed) {
+            caps.remove(id)
+            prefs.edit().putString(capsKey(), encodeCapabilityMap(caps)).apply()
+        } else if (id !in caps) {
+            val plugin = installed(context).firstOrNull { it.id == id }
+            val supported = plugin?.supportedCapabilities().orEmpty()
+            if (supported.isNotEmpty()) caps[id] = supported
+            prefs.edit().putString(capsKey(), encodeCapabilityMap(caps)).apply()
+        }
         prefs.edit().putStringSet(toolsKey(), next).apply()
     }
 
@@ -126,6 +251,9 @@ internal object PluginStore {
             try { PluginCore.pluginForget(libraryOf(plugin).absolutePath) } catch (_: LinkageError) { }
             val ok = deleteOutputChecked(plugin.directory, recursive = true)
             if (ok) {
+                val caps = allowedCapabilitiesMap(context).toMutableMap().also { it.remove(plugin.id) }
+                context.getSharedPreferences("bm", Context.MODE_PRIVATE).edit()
+                    .putString(capsKey(), encodeCapabilityMap(caps)).apply()
                 setEnabledInternal(context, plugin.id, false)
                 setToolsAllowedInternal(context, plugin.id, false)
             }

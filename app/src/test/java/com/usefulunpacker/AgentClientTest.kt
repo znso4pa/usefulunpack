@@ -81,8 +81,8 @@ class AgentClientTest {
             },
             WirePair("permission", baseline.copy(permission = AgentPermission.EDIT_FILES),
                 baseline.copy(permission = AgentPermission.FULL_LOCAL)) { a, b ->
-                assertEquals(21, a.first.getJSONArray("tools").length())
-                assertEquals(23, b.first.getJSONArray("tools").length())
+                assertEquals(24, a.first.getJSONArray("tools").length())
+                assertEquals(26, b.first.getJSONArray("tools").length())
                 assertFalse(a.first.getJSONArray("tools").toString().contains("RUN_UUT"))
                 assertTrue(b.first.getJSONArray("tools").toString().contains("RUN_UUT"))
             },
@@ -701,7 +701,8 @@ class AgentClientTest {
                     "BINARY_INSPECT", "BINARY_READ", "BINARY_ENTROPY", "BINARY_STRINGS", "BINARY_STRUCT", "BINARY_DISASM",
                     "REFERENCE_SEARCH", "REFERENCE_READ", "PLUGIN_LIST", "TASK_LIST"), allowed[0])
                 assertEquals(setOf("COMPRESS", "EXTRACT"), allowed[1] - allowed[0])
-                assertEquals(setOf("WRITE_TEXT", "DELETE_FILE", "WORKSPACE_PROJECT", "WORKFLOW"), allowed[2] - allowed[1])
+                assertEquals(setOf("WRITE_TEXT", "DELETE_FILE", "WORKSPACE_PROJECT", "WORKFLOW",
+                    "TASK_RETRY", "TASK_SKIP", "TASK_RESOLVE"), allowed[2] - allowed[1])
                 assertEquals(setOf("RUN_UU", "RUN_UUT"), allowed[3] - allowed[2])
                 assertFalse(AgentPermission.FULL_LOCAL.tools(skills).getValue("SCAN")
                     .accepts(JSONObject().put("path", "sample.bin").put("carveHitIndex", 0)))

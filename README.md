@@ -1,6 +1,6 @@
 # UsefulUnpack
 
-> Development version: **7.3.0** · `versionCode 39`. This README describes `main`; downloadable builds are listed in [Releases](https://github.com/znso4pa/usefulunpack/releases). [CI coverage and local checks](docs/ci.md).
+> Development version: **7.4.0** · `versionCode 40`. This README describes `main`; downloadable builds are listed in [Releases](https://github.com/znso4pa/usefulunpack/releases). [CI coverage and local checks](docs/ci.md).
 
 [**中文**](README-zh.md) | [**English**](README.md) | [**繁體中文**](README-zh-TW.md) | [**日本語**](README-ja.md)
 

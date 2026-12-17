@@ -106,3 +106,28 @@ MCP 端完整支持 **全部已注册的 `uu` 命令**（`fmt / help / docs / in
 - New tools: `WORKSPACE_PROJECT` (`status|init|set`, managing `.uu-workspace.json` plus `sources/edits/tools/artifacts/chains` and project config/plugin whitelist), `WORKFLOW` (`list|show|install|export|run|remove|retry|skip|resolve` for shareable `.uuwf` literal `uu` workflow packages and TaskKernel recovery), and read-only `plugin_list`. New `uu` commands: `uu task`, `uu workspace`, `uu workflow`, `uu plugin`.
 - Dynamic skills: enabled+authorized plugins appear as `PLUGIN_<ID>` (actions `list|extract|pack`); installed workflows appear as `WORKFLOW_<ID>`. Both are discovered through `skill_list` and invoked via `skill_call`; plugin calls require the Settings automation toggle and the workspace project whitelist.
 - `task_status` falls back to the unified `TaskKernel` record for non-MCP chains (workflow/UI/CLI/Agent), and `task_list` includes a `chains` array in addition to the MCP task receipts. All sources share the same chain ID across UI, diagnostics, MCP tasks and workspace `chains/<id>.json` audit records.
+
+## 7.4 updates
+
+- `tools/list` is dynamic: it advertises the current full tool set, including
+  `PLUGIN_<ID>`, `WORKFLOW_<ID>`, `task_retry`, `task_skip`, `task_resolve` and
+  `scan_signatures`. `skill_list` / `skill_call` remain compatible for clients
+  that discover schemas on demand. Tools carrying per-capability plugin grants
+  only advertise actions the user allowed.
+- `task_list` accepts optional `state`, `source`, `workspace` and `limit`
+  filters and returns unified chain records. `task_retry` replays a persisted
+  retry spec (MCP tool input or headless `uu` command), `task_skip` skips the
+  failed workflow step or marks a task skipped, and `task_resolve` records a
+  manual resolution note. Secrets/passwords are never persisted in retry specs.
+- `WORKFLOW` tool and `WORKFLOW_<ID>` skills accept declared parameters;
+  `.uuwf` packages support `parameters`, conditional steps and per-step
+  retries. `uu workflow run <id> key=value...` provides the same parameters on
+  the CLI.
+- `workspace_project` adds `migrate`, `export` (returns `configText`) and
+  `import` (`text`) actions, and `uu workspace` adds `migrate`, `export <file>`
+  and `import <file>`. `.uu-workspace.json` schema 1 is auto-migrated to
+  schema 2; project `encoding`, `dictionary`, `parallel`, `pluginWhitelist`,
+  `artifacts/` defaults and `chains/` audit records are consumed by the runtime.
+- Workspace `.uu-policy.json` can tighten Agent policy: extra forbidden tools,
+  higher approval tiers and smaller quotas. Only tightening is accepted;
+  built-in forbidden tools cannot be relaxed.

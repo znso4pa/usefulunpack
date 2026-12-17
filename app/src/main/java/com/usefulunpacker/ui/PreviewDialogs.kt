@@ -55,7 +55,7 @@ private fun showTextPreviewLoaded(activity: AppCompatActivity, file: File, data:
     // then a Shift-JIS vs GBK heuristic; fall back to the global pref when
     // nothing is confident.
     var curEncoding = detectBestEncoding(data)
-        ?: prefs?.getString("text_encoding", "UTF-8") ?: "UTF-8"
+        ?: WorkspaceProject.effectiveEncodingFor(file, prefs)
 
 
     fun decode(): String = com.usefulunpacker.observedAttempt("PreviewDialogs") { decodeTextStrict(data, curEncoding) }

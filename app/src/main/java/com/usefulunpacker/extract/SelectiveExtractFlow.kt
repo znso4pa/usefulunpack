@@ -26,6 +26,7 @@ internal fun MainActivity.showOutputDirDialog(src: File, selectedPaths: List<Str
 internal fun MainActivity.extractSelected(src: File, out: File, paths: List<String>, format: String, ownerTab: TabState = activeTab) {
     val _intentScope = com.usefulunpacker.AppDiagnostics.enterIntent("extract_selected", newChain = true)
     try {
+        attachExtractUiReplay(_intentScope.trace, src, out, paths)
         val selStr = paths.joinToString("\n")
         if (selStr.isEmpty()) { toast(getString(R.string.msg_select_one)); return }
         val existedBefore = out.exists()

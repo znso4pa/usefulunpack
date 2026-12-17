@@ -22,8 +22,10 @@ internal fun UuCommands.inspect(args: List<String>, ctx: Ctx, localization: Bool
         val a = UuText.resolve(ctx.cwd, parsed.pos[0])
         val b = UuText.resolve(ctx.cwd, parsed.pos[1])
         if (localization) {
+            val projectSourceEncoding = WorkspaceProject.findFor(ctx.cwd)?.config?.encoding
+                ?.takeIf { it in LOCALIZATION_ENCODINGS } ?: "auto"
             if("--project" in parsed.bools) {
-                val report=LocalizationProject.check(a.canonicalFile,b.canonicalFile,parsed.values["--source-encoding"] ?: "auto",
+                val report=LocalizationProject.check(a.canonicalFile,b.canonicalFile,parsed.values["--source-encoding"] ?: projectSourceEncoding,
                     parsed.values["--translation-encoding"] ?: "auto",parsed.values["--target-encoding"] ?: "translation",
                     parsed.values["--profile"] ?: "encoding",::active)
                 val text=if("-j" in parsed.bools) report.json(offset,limit).toString() else buildString {
@@ -32,7 +34,7 @@ internal fun UuCommands.inspect(args: List<String>, ctx: Ctx, localization: Bool
                 }.trimEnd()
                 return Result(text,if(!report.complete) 2 else if(report.status!="NO_FINDINGS") 1 else 0)
             }
-            val report = LocalizationChecker.check(a, b, parsed.values["--source-encoding"] ?: "auto",
+            val report = LocalizationChecker.check(a, b, parsed.values["--source-encoding"] ?: projectSourceEncoding,
                 parsed.values["--translation-encoding"] ?: "auto", parsed.values["--target-encoding"] ?: "translation",
                 parsed.values["--profile"] ?: "encoding", ::active)
             val incomplete = report.profile != "encoding" && (!report.aligned || report.skippedLines > 0) || report.limited

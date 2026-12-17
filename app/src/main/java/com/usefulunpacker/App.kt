@@ -21,6 +21,7 @@ class App : Application() {
         initTokens(this)
         PluginRegistry.refresh(this)
         TaskKernel.init(java.io.File(filesDir, "tasks"))
+        McpTaskRecovery.ensureRegistered()
         WorkflowRepository.init(java.io.File(filesDir, "workflows"))
         WorkflowRunner.ensureRegistered()
         val prefs = getSharedPreferences("bm", MODE_PRIVATE)

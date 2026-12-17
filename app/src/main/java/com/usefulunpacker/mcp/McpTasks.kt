@@ -414,7 +414,11 @@ internal class McpTasks(
             fresh.centerControl = TaskCenterControls.register(trace.id, fresh::centerState) {
                 featureThread(trace = null) { cancelTask(fresh) }
             }
-            val rejected = try {
+            val rejected = if (!TaskKernel.tryReserveResources(trace.id, threads = 1, memoryBytes = 2L * 1024 * 1024)) {
+                trace.fail(FailureCode.UNSUPPORTED, "QUOTA_EXCEEDED")
+                fresh.finish("The task quota was exceeded")
+                true
+            } else try {
                 worker.execute(QueuedTask(fresh, commands))
                 false
             } catch (_: RejectedExecutionException) {

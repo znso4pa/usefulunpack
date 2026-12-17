@@ -105,40 +105,48 @@ private fun MainActivity.showPluginDetail(plugin: LocalPlugin) {
         isEnabled = plugin.canList && plugin.id in PluginStore.enabledIds(this@showPluginDetail)
         setOnClickListener { choosePluginArchive(plugin) }
     }
-    val toolsSwitch = UuSwitch(this).apply {
-        isChecked = plugin.id in PluginStore.toolAllowedIds(this@showPluginDetail)
-        isEnabled = plugin.id in PluginStore.enabledIds(this@showPluginDetail)
+    val capabilitySwitches = LinkedHashMap<PluginCapability, UuSwitch>()
+    var syncing = false
+    for (capability in PluginCapability.entries) {
+        val sw = UuSwitch(this).apply {
+            isChecked = capability in PluginStore.allowedCapabilities(this@showPluginDetail, plugin.id)
+            isEnabled = plugin.id in PluginStore.enabledIds(this@showPluginDetail)
+        }
+        sw.setOnCheckedChangeListener { _, value ->
+            if (syncing) return@setOnCheckedChangeListener
+            if (value) {
+                syncing = true
+                sw.isChecked = false
+                syncing = false
+                confirmPluginCapability(plugin, capability) {
+                    syncing = true
+                    sw.isChecked = capability in PluginStore.allowedCapabilities(this@showPluginDetail, plugin.id)
+                    syncing = false
+                }
+            } else {
+                PluginStore.setCapabilityAllowed(this@showPluginDetail, plugin.id, capability, false)
+            }
+        }
+        capabilitySwitches[capability] = sw
+    }
+    fun syncCapabilitySwitches() {
+        val caps = PluginStore.allowedCapabilities(this, plugin.id)
+        val isEnabled = plugin.id in PluginStore.enabledIds(this)
+        syncing = true
+        for ((cap, sw) in capabilitySwitches) {
+            sw.isChecked = cap in caps
+            sw.isEnabled = isEnabled
+        }
+        syncing = false
     }
     val enabled = UuSwitch(this).apply {
         isChecked = plugin.id in PluginStore.enabledIds(this@showPluginDetail)
         setOnCheckedChangeListener { _, value ->
             PluginStore.setEnabled(this@showPluginDetail, plugin.id, value)
             listButton.isEnabled = plugin.canList && value
-            toolsSwitch.isEnabled = value
-            if (!value) toolsSwitch.isChecked = false
+            syncCapabilitySwitches()
         }
     }
-    lateinit var toolsListener: android.widget.CompoundButton.OnCheckedChangeListener
-    toolsListener = android.widget.CompoundButton.OnCheckedChangeListener { _, value ->
-        if (value) {
-            toolsSwitch.setOnCheckedChangeListener(null)
-            toolsSwitch.isChecked = false
-            toolsSwitch.setOnCheckedChangeListener(toolsListener)
-            UuDialogBuilder(this@showPluginDetail).setTitle(R.string.plugins_tools_confirm)
-                .setMessage(R.string.plugins_tools_confirm_body)
-                .setNegativeButton(R.string.action_cancel, null)
-                .setPositiveButton(R.string.action_confirm) { _, _ ->
-                    PluginStore.setToolsAllowed(this@showPluginDetail, plugin.id, true)
-                    toolsSwitch.setOnCheckedChangeListener(null)
-                    toolsSwitch.isChecked = plugin.id in PluginStore.toolAllowedIds(this@showPluginDetail)
-                    toolsSwitch.setOnCheckedChangeListener(toolsListener)
-                }
-                .show().keepTabsTappable()
-        } else {
-            PluginStore.setToolsAllowed(this@showPluginDetail, plugin.id, false)
-        }
-    }
-    toolsSwitch.setOnCheckedChangeListener(toolsListener)
     val info = TextView(this).apply {
         UuMetrics.text(this)
         text = buildString {
@@ -157,7 +165,11 @@ private fun MainActivity.showPluginDetail(plugin: LocalPlugin) {
     val body = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         addView(UuToggleRow(this@showPluginDetail).apply { bind(getString(R.string.plugins_enabled), enabled) })
-        addView(UuToggleRow(this@showPluginDetail).apply { bind(getString(R.string.plugins_tools_allowed), toolsSwitch) })
+        for (capability in PluginCapability.entries) {
+            addView(UuToggleRow(this@showPluginDetail).apply {
+                bind(getString(R.string.plugins_cap_row, getString(capability.labelRes)), capabilitySwitches.getValue(capability))
+            })
+        }
         addView(info)
         addView(UuActionBar(this@showPluginDetail).apply {
             addView(listButton)
@@ -207,6 +219,17 @@ private fun MainActivity.showPluginDetail(plugin: LocalPlugin) {
         .create()
     detail.show()
     detail.keepTabsTappable()
+}
+
+private fun MainActivity.confirmPluginCapability(plugin: LocalPlugin, capability: PluginCapability, onResult: () -> Unit) {
+    UuDialogBuilder(this, keepChainOpen = false).setTitle(R.string.plugins_tools_confirm)
+        .setMessage(getString(R.string.plugins_tools_confirm_body) + "\n\n" + getString(capability.labelRes))
+        .setNegativeButton(R.string.action_cancel) { _, _ -> onResult() }
+        .setPositiveButton(R.string.action_confirm) { _, _ ->
+            PluginStore.setCapabilityAllowed(this, plugin.id, capability, true)
+            onResult()
+        }
+        .show().also { it.keepTabsTappable() }
 }
 
 private fun MainActivity.choosePluginArchive(plugin: LocalPlugin) {

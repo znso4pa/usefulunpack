@@ -1,6 +1,6 @@
 # UsefulUnpack
 
-> 当前开发版本：**7.3.0** · `versionCode 39`。本文对应 `main` 源码，已发布安装包见 [Releases](https://github.com/znso4pa/usefulunpack/releases)。[CI 范围与本地检查](docs/ci.md)。
+> 当前开发版本：**7.4.0** · `versionCode 40`。本文对应 `main` 源码，已发布安装包见 [Releases](https://github.com/znso4pa/usefulunpack/releases)。[CI 范围与本地检查](docs/ci.md)。
 
 [**中文**](README-zh.md) | [**English**](README.md) | [**繁體中文**](README-zh-TW.md) | [**日本語**](README-ja.md)
 

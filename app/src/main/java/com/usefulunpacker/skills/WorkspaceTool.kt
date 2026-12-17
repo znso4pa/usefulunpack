@@ -17,7 +17,7 @@ internal enum class WorkspaceTool(val wireName: String, val detail: String, val 
     BINARY_STRUCT("binary_struct", "Parse a binary range with a declarative JSON schema. Supports bytes, skip, u8/i8, 16/32/64-bit little/big endian integers, f32/f64 and bounded arrays; returns field offsets, values and parse errors. No code or expressions.", "path"),
     BINARY_DISASM("binary_disasm", "Disassemble bounded x86/x64 bytes from a PE .exe/.dll entry point or explicit file offset. Returns PE machine/sections, addresses, raw instruction bytes and decoded text. Small subset decoder; unknown bytes are .byte; max 4096 bytes and 128 instructions.", "path"),
     TRANSLATION_DRAFT("TRANSLATION_DRAFT", "Manage a bounded private plain-text translation draft from the workspace. Actions: open, list, status, read, edit, propose, confirm, undo, reset, profile, preview, check, export, delete. Writes never touch source files; export creates a checked name.edited.ext copy. Requires explicit expectedRevision for edit/propose/confirm; up to 8 rows/16 KiB reads and 12 KiB proposal batches.", "action"),
-    WORKSPACE_PROJECT("workspace_project", "Initialize or inspect a workspace project layout (sources/, edits/, tools/, artifacts/, chains/) and its config (encoding, dictionary, parallel, pluginWhitelist). Actions: status, init, set. Paths stay inside the current workspace root.", "action"),
+    WORKSPACE_PROJECT("workspace_project", "Initialize or inspect a workspace project layout (sources/, edits/, tools/, artifacts/, chains/) and its config (encoding, dictionary, parallel, pluginWhitelist). Actions: status, init, set, migrate, export, import. Paths stay inside the current workspace root.", "action"),
     WORKFLOW("WORKFLOW", "Manage shareable .uuwf workflow packages (literal uu commands, no shell): list, show, install from workspace path or inline text, export, run, remove; or recover a task by taskId with retry, skip or resolve. Recovery state is persisted in a workspace project's chains/ directory.", "action"),
     PLUGIN_LIST("plugin_list", "List installed local plugins with capabilities and whether the user enabled them and allowed Agent/MCP/UU automation. Does not load native code.", ""),
     DETECT_GAME_ENGINE("DETECT_GAME_ENGINE", "Identify a game directory from known engine markers. Use . for the workspace root. Reads names and file types only.", "path"),
@@ -32,7 +32,10 @@ internal enum class WorkspaceTool(val wireName: String, val detail: String, val 
     VALIDATE("validate_uut", "Validate a .uut script (by workspace path or inline script text), supporting full UUT syntax (set, if/else, for, while, pipes, redirections and all uu commands).", "path"),
     SCRIPT("run_uut", "Queue and execute a .uut script (by workspace path or inline script text) with optional positional args (\$1..\$n), idempotencyKey and waitMs. Automatically deduplicates identical in-flight scripts.", "path"),
     STATUS("task_status", "Read the task state, chain ID, stdout, exitCode, live progress and published output paths. Pass optional waitMs (0..15000) to long-poll.", "taskId"),
-    TASK_LIST("task_list", "List active and recent tasks (newest first), optionally filtered by state. Use after a client timeout to recover the taskId without resubmitting."),
+    TASK_LIST("task_list", "List active and recent tasks (newest first), optionally filtered by state, source and workspace. Use after a client timeout to recover the taskId without resubmitting."),
+    TASK_RETRY("task_retry", "Retry a failed, cancelled or interrupted unified task chain using its persisted retry spec. Returns the updated task record.", "taskId"),
+    TASK_SKIP("task_skip", "Skip the failed step of a recoverable workflow task, or mark a recoverable/interrupted task skipped. Returns the updated task record.", "taskId"),
+    TASK_RESOLVE("task_resolve", "Mark a recoverable or interrupted task manually handled with an optional note, stopping automatic retry. Returns the updated task record.", "taskId"),
     CANCEL("task_cancel", "Request cancellation of a queued or running task.", "taskId"),
     LOG("task_log", "Read the diagnostic log for a task ID or a logId returned by the current listener.", "taskId"),
     LIST("workspace_list", "List workspace files. Use . for the root and after to continue a truncated result.", "path"),
@@ -84,10 +87,11 @@ internal enum class WorkspaceTool(val wireName: String, val detail: String, val 
             properties.put("overwrite", JSONObject().put("type", "boolean"))
         }
         if (this == WORKSPACE_PROJECT) {
-            properties.getJSONObject("action").put("enum", JSONArray(listOf("status", "init", "set")))
+            properties.getJSONObject("action").put("enum", JSONArray(listOf("status", "init", "set", "migrate", "export", "import")))
             properties.put("name", JSONObject().put("type", "string"))
             properties.put("key", JSONObject().put("type", "string"))
             properties.put("value", JSONObject().put("type", "string"))
+            properties.put("text", JSONObject().put("type", "string"))
         }
         if (this == WORKFLOW) {
             properties.getJSONObject("action").put("enum", JSONArray(listOf(
@@ -96,6 +100,7 @@ internal enum class WorkspaceTool(val wireName: String, val detail: String, val 
             for (field in listOf("id", "path", "text", "taskId", "note")) {
                 properties.put(field, JSONObject().put("type", "string"))
             }
+            properties.put("parameters", JSONObject().put("type", "object"))
         }
         if (this == BINARY_READ) {
             properties.put("offset", JSONObject().put("type", "integer").put("minimum", 0))
@@ -182,7 +187,12 @@ internal enum class WorkspaceTool(val wireName: String, val detail: String, val 
         }
         if (this == TASK_LIST) {
             properties.put("state", JSONObject().put("type", "string"))
+            properties.put("source", JSONObject().put("type", "string"))
+            properties.put("workspace", JSONObject().put("type", "string"))
             properties.put("limit", JSONObject().put("type", "integer"))
+        }
+        if (this == TASK_RESOLVE) {
+            properties.put("note", JSONObject().put("type", "string"))
         }
         if (this == VALIDATE || this == SCRIPT) {
             properties.put("script", JSONObject().put("type", "string"))

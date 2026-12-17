@@ -537,7 +537,7 @@ internal fun MainActivity.walkSearch(
                                     // back to the global setting when unsure.
                                     val bytes = child.readBytes()
                                     val enc = detectBestEncoding(bytes)
-                                        ?: prefs.getString("text_encoding", "UTF-8") ?: "UTF-8"
+                                        ?: WorkspaceProject.effectiveEncodingFor(child, prefs)
                                     val text = decodeTextStrict(bytes, enc)
                                     // `lineSequence()` 而不是 `lines()`：后者先把整份文本切成
                                     // 一个 List，大文件光是切行就产生几十万个 String。

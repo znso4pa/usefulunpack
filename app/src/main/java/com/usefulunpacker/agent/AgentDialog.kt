@@ -841,6 +841,7 @@ internal fun MainActivity.showAgent(
                                         }
                                     },
                                     mode = running.taskMode,
+                                    workspace = workspace.root,
                                     translation = selectedTurn,
                                     finishOnTranslationProposal=continuous,
                                     translationReference=if(continuous && batchCommand?.plan?.contextMode==TranslationContextMode.BOUNDED_V1)

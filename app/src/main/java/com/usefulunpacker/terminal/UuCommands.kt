@@ -95,8 +95,10 @@ internal object UuCommands {
         if (cmd == "run") "uu run [-k] <file.uut> [args...]"
         else table.firstOrNull { it.name == cmd }?.usage ?: "uu $cmd"
 
-    /** x/c 不加路径时的默认输出位置（单独路径，产品要求）。 */
-    internal fun defaultOut(ctx: Ctx): File = (ctx.defaultOutDir ?: ctx.cwd).apply { mkdirs() }
+    /** x/c 不加路径时的默认输出位置（项目工作区优先 artifacts/，否则默认输出目录）。 */
+    internal fun defaultOut(ctx: Ctx): File =
+        (ctx.defaultOutDir ?: WorkspaceProject.open(ctx.cwd)?.artifactsDir
+            ?: WorkspaceProject.findFor(ctx.cwd)?.artifactsDir ?: ctx.cwd).apply { mkdirs() }
 
     internal enum class Kind {
         LIST_FORMATS, HELP, DOCS, INFO, LIST, CAT, HASH, GREP, COPY, MV, RENAME, RM, MKDIR,
@@ -169,7 +171,7 @@ internal object UuCommands {
         Cmd("draft",   Kind.DRAFT,       "Manage a private plain-text translation draft (JSON)", "uu draft <open|list|status|read|edit|propose|confirm|undo|reset|profile|preview|check|export|delete> [args]"),
         Cmd("engine",  Kind.ENGINE,      "Scan game scripts for translatable text (JSON with -j)", "uu engine <folder> [-j] [--limit N]"),
         Cmd("task",    Kind.TASK,        "List or recover unified task chains (retry/skip/resolve)", "uu task <list|status|retry|skip|resolve> [args] [-j]"),
-        Cmd("workspace", Kind.WORKSPACE, "Initialize or inspect a workspace project layout", "uu workspace <status|init|set> [args] [-j]"),
+        Cmd("workspace", Kind.WORKSPACE, "Initialize or inspect a workspace project layout", "uu workspace <status|init|set|migrate|export|import> [args] [-j]"),
         Cmd("workflow", Kind.WORKFLOW,   "Install, export, run or recover shareable .uuwf workflows", "uu workflow <list|show|install|export|run|remove|retry|skip|resolve> [args] [-j]"),
         Cmd("plugin",  Kind.PLUGIN,      "Show installed local plugins, permissions and call capabilities", "uu plugin <list|status|call> [args] [-j]"),
         Cmd("sed",    Kind.SED,          "Replace content (text, or hex bytes with --bytes)", "uu sed <from> <to> <file...> [-i] [--bytes]"),
@@ -192,6 +194,7 @@ internal object UuCommands {
             else emptyList()
         val _intentScope = AppDiagnostics.enterIntent("uu_$name", secrets)
         try {
+        WorkspaceProject.applyRuntimeSettings(ctx.cwd, ctx.prefs)
         val trace = AppDiagnostics.begin("command", secrets)
         val result = AppDiagnostics.withTrace(trace) { dispatchCommand(argv, ctx) }
         // A missing interactive argument requests a picker; comparisons use exit 1 for differences.

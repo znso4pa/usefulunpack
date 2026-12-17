@@ -391,6 +391,18 @@ private fun runCompress(
             // RPG Maker only opens `Game.<ext>`, so resolve that name here
             // rather than writing something the game silently ignores.
             val (finalFile, renamed) = resolveRgssOutName(outFile, gameNaming, ext)
+            if (dir.isDirectory && !pwEnabled && password.isEmpty() && splitSize <= 0 && xp3Enc.isEmpty() &&
+                !isMvPackKey(fmt) && !fmt.startsWith("plugin:") && fmt != "lpk") {
+                val replayRoot = dir.parentFile ?: currentDir
+                try {
+                    val root = replayRoot.canonicalFile
+                    val relDir = dir.canonicalFile.relativeTo(root).path
+                    val relOut = finalFile.canonicalFile.relativeTo(root).path
+                    if (!relDir.startsWith("..") && !relOut.startsWith("..")) {
+                        attachUiReplaySpec(_intentScope.trace, root, listOf("c", relDir, relOut, "-f", fmt))
+                    }
+                } catch (_: Exception) { }
+            }
             val ok = compressDispatch(dir, finalFile, fmt, level, if (isMvPackKey(fmt)) mvKey else password, prefs, splitSize, xp3Enc)
             if (ok && !cancelled) recordPackedTaskOutput(finalFile)
             // Which scheme an encrypted pack actually used is only known once it
@@ -545,7 +557,7 @@ fun compressDispatch(src: File, outFile: File, fmt: String, level: Int, password
             "lz4" -> Lz4Core.lz4Compress("", src.path, outFile.path, level.toString())
             "br" -> BrotliCore.brotliCompress("", src.path, outFile.path, level.toString())
             else -> if (fmt.startsWith("plugin:")) {
-                PluginAccess.requireFormat(fmt)
+                PluginAccess.requireFormat(fmt, PluginCapability.PACK)
                 val id = fmt.removePrefix("plugin:")
                 val plugin = PluginRegistry.plugin(id) ?: throw IllegalStateException("Plugin is disabled")
                 if (!plugin.canPack) throw IllegalStateException("Plugin does not support packing")

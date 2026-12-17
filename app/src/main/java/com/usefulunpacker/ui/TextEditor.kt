@@ -82,7 +82,7 @@ private fun loadAndOpenEditor(activity: AppCompatActivity, file: File, tempFile:
                 return@runFeatureOnUiThread
             }
             val encoding = detectBestEncoding(data)
-                ?: (activity as? MainActivity)?.prefs?.getString("text_encoding", "UTF-8") ?: "UTF-8"
+                ?: WorkspaceProject.effectiveEncodingFor(file, (activity as? MainActivity)?.prefs)
             val bom = hasBom(data)
             openEditorWithContent(activity, decodeTextStrict(data, encoding), file, tempFile, onSaved, data, encoding, bom)
         }

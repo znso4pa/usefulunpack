@@ -9,7 +9,7 @@ import java.util.Locale
 
 /** `uu task <list|status|retry|skip|resolve> ...` — unified TaskKernel access. */
 internal fun UuCommands.task(args: List<String>, ctx: Ctx): Result {
-    val valueFlags = listOf("--state", "--limit")
+    val valueFlags = listOf("--state", "--limit", "--source", "--workspace")
     val boolFlags = listOf("-j")
     rejectUnknownFlags(ctx, args, valueFlags + boolFlags)?.let { return it }
     val pa = splitFlags(args, valueFlags, boolFlags)
@@ -22,10 +22,13 @@ internal fun UuCommands.task(args: List<String>, ctx: Ctx): Result {
                 parseNum(raw)?.takeIf { it in 1..200 }?.toInt() ?: return Result(ctx.text(R.string.cli_bad_num, raw), 2)
             } ?: 50
             val state = pa.values["--state"].orEmpty()
-            val json = TaskKernel.listJson(limit = limit, stateFilter = state)
+            val sourceFilter = pa.values["--source"].orEmpty()
+            val workspaceFilter = pa.values["--workspace"].orEmpty()
+            val json = TaskKernel.listJson(limit = limit, stateFilter = state,
+                sourceFilter = sourceFilter, workspaceFilter = workspaceFilter)
             if ("-j" in pa.bools) return Result(json.toString())
             val tasks = json.optJSONArray("tasks") ?: JSONArray()
-            val sb = StringBuilder("tasks=${json.optInt("totalTracked")} matched=${tasks.length()}")
+            val sb = StringBuilder("tasks=${json.optInt("totalTracked")} matched=${tasks.length()} active=${json.optInt("activeCount")}")
             for (i in 0 until tasks.length()) {
                 val t = tasks.optJSONObject(i) ?: continue
                 sb.append('\n').append(t.optString("id")).append(' ')
@@ -33,6 +36,9 @@ internal fun UuCommands.task(args: List<String>, ctx: Ctx): Result {
                     .append(t.optString("source")).append(' ')
                     .append(t.optString("feature"))
                 if (t.optString("errorCode").isNotEmpty()) sb.append(" error=").append(t.optString("errorCode"))
+                if (t.has("etaMs")) sb.append(" etaMs=").append(t.optLong("etaMs"))
+                if (t.optString("retrySpec").isNotEmpty() && t.optString("retrySpec") != "null") sb.append(" retrySpec=yes")
+                if (t.optString("workspace").isNotEmpty() && t.optString("workspace") != "null") sb.append(" workspace=").append(t.optString("workspace"))
             }
             Result(sb.toString())
         }
@@ -46,6 +52,8 @@ internal fun UuCommands.task(args: List<String>, ctx: Ctx): Result {
                 if (rec.errorCode != null) append("\nerror=").append(rec.errorCode).append(' ').append(rec.errorDetail.orEmpty())
                 for (step in rec.steps) append("\nstep ").append(step.state).append(' ').append(step.name)
                 for (out in rec.outputs) append("\noutput ").append(out)
+                if (rec.recovery != null) append("\nretrySpec=").append(rec.recovery.optString("type"))
+                if (rec.manualResolution != null) append("\nmanualResolution=").append(rec.manualResolution)
             })
         }
         "retry" -> {
@@ -89,7 +97,11 @@ internal fun UuCommands.workspace(args: List<String>, ctx: Ctx): Result {
                         append("\nchains=").append(project.chainsDir.absolutePath)
                         append("\nencoding=").append(project.config.encoding)
                         append("\nparallel=").append(project.config.parallel)
+                        append("\ndictionary=").append(project.config.dictionary)
                         append("\npluginWhitelist=").append(project.config.pluginWhitelist.joinToString(","))
+                        append("\nschema=").append(project.schema)
+                        append("\nartifacts=").append(project.artifactsDir.absolutePath)
+                        append("\nchainCount=").append(project.chainRecords().size)
                     }) else Result("project=false root=${root.absolutePath} state=${json.optString("reason")}")
                 }
             }
@@ -107,6 +119,32 @@ internal fun UuCommands.workspace(args: List<String>, ctx: Ctx): Result {
                 val config = project.updateConfig(key, value)
                 if ("-j" in pa.bools) Result(JSONObject().put("project", true).put("id", project.id).put("config", config.toJson()).toString())
                 else Result("workspace config updated: ${key.lowercase()}=${value}")
+            }
+            "migrate" -> {
+                val project = WorkspaceProject.open(root) ?: return Result("Workspace is not initialized; run uu workspace init", 1)
+                val migrated = project.migrate()
+                if ("-j" in pa.bools) Result(project.statusJson().put("migrated", migrated).toString())
+                else Result(if (migrated) "workspace manifest migrated to schema ${WorkspaceProject.SCHEMA}" else "workspace manifest already uses schema ${WorkspaceProject.SCHEMA}")
+            }
+            "export" -> {
+                if (pos.size != 1) return Result(usageFor("workspace"), 2)
+                val project = WorkspaceProject.open(root) ?: return Result("Workspace is not initialized; run uu workspace init", 1)
+                val out = UuText.resolve(ctx.cwd, pos[0])
+                if (out.exists()) return Result("Output already exists: ${pos[0]}", 1)
+                val parent = out.parentFile
+                if (parent != null && !parent.isDirectory) return Result("Output directory does not exist: ${pos[0]}", 1)
+                out.writeText(project.exportConfig() + "\n", Charsets.UTF_8)
+                Result("workspace config exported: ${pos[0]}")
+            }
+            "import" -> {
+                if (pos.size != 1) return Result(usageFor("workspace"), 2)
+                val project = WorkspaceProject.open(root) ?: return Result("Workspace is not initialized; run uu workspace init", 1)
+                val input = UuText.resolve(ctx.cwd, pos[0])
+                if (!input.isFile) return Result("Config file not found: ${pos[0]}", 1)
+                if (input.length() > 8192) return Result("Workspace config is too large", 1)
+                val config = project.importConfig(input.readText(Charsets.UTF_8))
+                if ("-j" in pa.bools) Result(JSONObject().put("project", true).put("id", project.id).put("config", config.toJson()).toString())
+                else Result("workspace config imported: encoding=${config.encoding} parallel=${config.parallel}")
             }
             else -> Result(usageFor("workspace"), 2)
         }
@@ -128,7 +166,8 @@ internal fun UuCommands.workflow(args: List<String>, ctx: Ctx): Result {
                 val packages = WorkflowRepository.list()
                 if ("-j" in pa.bools) Result(JSONArray(packages.map { it.toJson() }).toString())
                 else Result(if (packages.isEmpty()) "no workflows" else packages.joinToString("\n") {
-                    "${it.id} v${it.version} (${it.steps.size} steps) — ${it.name}"
+                    val params = if (it.parameters.isEmpty()) "" else " params=${it.parameters.keys.joinToString(",")}"
+                    "${it.id} v${it.version} (${it.steps.size} steps)$params — ${it.name}"
                 })
             }
             "show" -> {
@@ -138,7 +177,13 @@ internal fun UuCommands.workflow(args: List<String>, ctx: Ctx): Result {
                 else Result(buildString {
                     append(pkg.name).append(" [").append(pkg.id).append(" v").append(pkg.version).append("]\n")
                     if (pkg.description.isNotBlank()) append(pkg.description).append('\n')
-                    pkg.steps.forEachIndexed { i, step -> append("${i + 1}. ${step.name}: ${step.command}\n") }
+                    if (pkg.parameters.isNotEmpty()) append("parameters: ").append(pkg.parameters.entries.joinToString(", ") { (k, v) -> "$k=${v.ifEmpty { "<empty>" }}" }).append('\n')
+                    pkg.steps.forEachIndexed { i, step ->
+                        append("${i + 1}. ${step.name}: ${step.command}")
+                        if (step.condition.isNotEmpty()) append(" [if ").append(step.condition).append(']')
+                        if (step.retries > 0) append(" [retries=").append(step.retries).append(']')
+                        append('\n')
+                    }
                 }.trimEnd())
             }
             "install" -> {
@@ -164,8 +209,9 @@ internal fun UuCommands.workflow(args: List<String>, ctx: Ctx): Result {
             "run" -> {
                 val id = pos.firstOrNull() ?: return Result(usageFor("workflow"), 2)
                 val pkg = WorkflowRepository.get(id) ?: return Result("Workflow not found: $id", 1)
+                val variables = WorkflowRepository.parseVariableAssignments(pos.drop(1), pkg)
                 val workspace = ctx.cwd
-                val result = WorkflowRunner.runPackage(pkg, workspace, source = TaskSource.CLI)
+                val result = WorkflowRunner.runPackage(pkg, workspace, source = TaskSource.CLI, variables = variables)
                 val json = JSONObject(result.toString())
                 if ("-j" in pa.bools) Result(json.toString(), if (json.optString("state") == "SUCCESS") 0 else 1)
                 else {
@@ -216,13 +262,27 @@ internal fun UuCommands.plugin(args: List<String>, ctx: Ctx): Result {
         val op = pos.getOrNull(1)?.lowercase(Locale.ROOT) ?: return Result(usageFor("plugin"), 2)
         val plugin = installed.firstOrNull { it.id == id } ?: return Result("Plugin not installed: $id", 1)
         if (id !in enabled) return Result("Plugin is disabled: $id", 1)
+        val capability = when (op) {
+            "list" -> PluginCapability.LIST
+            "extract" -> PluginCapability.EXTRACT
+            "pack" -> PluginCapability.PACK
+            else -> return Result(usageFor("plugin"), 2)
+        }
+        val supported = when (capability) {
+            PluginCapability.LIST -> plugin.canList
+            PluginCapability.EXTRACT -> plugin.canExtract
+            PluginCapability.PACK -> plugin.canPack
+            else -> false
+        }
+        if (!supported) return Result("Plugin does not support ${capability.key}", 1)
         return try {
-            PluginAccess.requirePlugin(id)
+            PluginAccess.requirePlugin(id, capability)
             if (project != null && !project.pluginAllowed(id)) return Result("PLUGIN_NOT_ALLOWED_IN_WORKSPACE", 1)
             val quotaTrace = AppDiagnostics.currentTrace()
             if (quotaTrace != null) {
                 val source = TaskKernel.get(quotaTrace.id)?.source ?: TaskKernel.inferSource(quotaTrace.feature)
                 if (!TaskKernel.tryAcquireQuota(quotaTrace.id, source)) return Result("QUOTA_EXCEEDED", 1)
+                if (!TaskKernel.tryReserveResources(quotaTrace.id, threads = 1, memoryBytes = 8L * 1024 * 1024)) return Result("QUOTA_EXCEEDED", 1)
             }
             val library = PluginStore.verifiedLibrary(plugin).absolutePath
             val request = JSONObject()
@@ -276,17 +336,25 @@ internal fun UuCommands.plugin(args: List<String>, ctx: Ctx): Result {
             Result("Plugin host is unavailable", 1)
         } catch (e: Exception) {
             Result("Plugin call failed: ${e.message ?: e.javaClass.simpleName}", 1)
+        } finally {
+            val quotaTrace = AppDiagnostics.currentTrace()
+            if (quotaTrace != null) TaskKernel.releaseResources(quotaTrace.id)
         }
     }
-    fun describe(p: LocalPlugin): JSONObject = JSONObject()
-        .put("id", p.id).put("name", p.name).put("version", p.version)
-        .put("extensions", JSONArray(p.extensions))
-        .put("capabilities", JSONObject()
-            .put("list", p.canList).put("extract", p.canExtract).put("pack", p.canPack).put("progress", p.canProgress))
-        .put("enabled", p.id in enabled)
-        .put("automationAllowed", p.id in allowed && p.id in enabled)
-        .put("workspaceAllowed", project?.pluginAllowed(p.id) ?: true)
-        .put("abi", p.abi).put("sha256", p.sha256)
+    val capsMap = if (app != null) PluginStore.allowedCapabilitiesMap(app) else emptyMap()
+    fun describe(p: LocalPlugin): JSONObject {
+        val caps = capsMap[p.id].orEmpty()
+        return JSONObject()
+            .put("id", p.id).put("name", p.name).put("version", p.version)
+            .put("extensions", JSONArray(p.extensions))
+            .put("capabilities", JSONObject()
+                .put("list", p.canList).put("extract", p.canExtract).put("pack", p.canPack).put("progress", p.canProgress))
+            .put("enabled", p.id in enabled)
+            .put("automationAllowed", caps.isNotEmpty() && p.id in enabled)
+            .put("allowedCapabilities", JSONArray(PluginCapability.entries.filter { it in caps }.map { it.key }))
+            .put("workspaceAllowed", project?.pluginAllowed(p.id) ?: true)
+            .put("abi", p.abi).put("sha256", p.sha256)
+    }
     if (action == "status") {
         val id = pos.firstOrNull() ?: return Result(usageFor("plugin"), 2)
         val plugin = installed.firstOrNull { it.id == id } ?: return Result("Plugin not installed: $id", 1)
@@ -296,6 +364,9 @@ internal fun UuCommands.plugin(args: List<String>, ctx: Ctx): Result {
             append("\nenabled=").append(json.optBoolean("enabled"))
             append(" automationAllowed=").append(json.optBoolean("automationAllowed"))
             append(" workspaceAllowed=").append(json.optBoolean("workspaceAllowed"))
+            append("\nallowedCapabilities=").append(json.optJSONArray("allowedCapabilities")?.let { arr ->
+                (0 until arr.length()).joinToString(",") { arr.optString(it) }
+            }.orEmpty())
             append("\nextensions=").append(plugin.extensions.joinToString(","))
             append("\ncapabilities list=").append(plugin.canList).append(" extract=").append(plugin.canExtract)
                 .append(" pack=").append(plugin.canPack).append(" progress=").append(plugin.canProgress)

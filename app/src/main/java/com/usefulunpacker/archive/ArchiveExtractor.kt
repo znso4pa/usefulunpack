@@ -361,7 +361,7 @@ fun extractByFormat(
             "tar" -> if (selected.isEmpty()) TarCore.tarExtract("", src, out)
                      else TarCore.tarExtractSelected("", src, out, selected)
             else -> if (format.startsWith("plugin:")) {
-                PluginAccess.requireFormat(format)
+                PluginAccess.requireFormat(format, PluginCapability.EXTRACT)
                 val id = format.removePrefix("plugin:")
                 val plugin = PluginRegistry.plugin(id) ?: throw IllegalStateException("Plugin is disabled")
                 if (!plugin.canExtract) throw IllegalStateException("Plugin does not support extraction")

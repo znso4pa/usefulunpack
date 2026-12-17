@@ -48,7 +48,8 @@ internal class WorkspaceSkillRuntime(
         val scope = if (agentTrace == null && (tool in setOf(Tool.ARCHIVE_LIST, Tool.SCAN, Tool.DETECT_GAME_ENGINE,
                 Tool.VN_INSPECT, Tool.LOCALIZATION_CHECK, Tool.COMPARE_DIRECTORY, Tool.INSPECT_FILE, Tool.WRITE,
                 Tool.BINARY_INSPECT, Tool.BINARY_READ, Tool.BINARY_ENTROPY, Tool.BINARY_STRINGS, Tool.BINARY_STRUCT,
-                Tool.BINARY_DISASM, Tool.TRANSLATION_DRAFT, Tool.WORKSPACE_PROJECT, Tool.WORKFLOW, Tool.PLUGIN_LIST) ||
+                Tool.BINARY_DISASM, Tool.TRANSLATION_DRAFT, Tool.WORKSPACE_PROJECT, Tool.WORKFLOW, Tool.PLUGIN_LIST,
+                Tool.TASK_RETRY, Tool.TASK_SKIP, Tool.TASK_RESOLVE) ||
                 stage.startsWith("plugin_") || stage.startsWith("workflow_") || stage.startsWith("workspace_"))) {
             val password = args.opt("password") as? String
             AppDiagnostics.enterIntent("mcp_$stage", secrets = listOfNotNull(password), newChain = true)
@@ -157,9 +158,11 @@ internal class WorkspaceSkillRuntime(
                 val limit = if (args.has("limit")) intArgument(args, "limit", 1, 50) else 20
                 val scope=if(args.has("scope")) argument("scope") else "file"
                 if(scope !in setOf("file","project")) throw mcpInputError("Invalid localization scope")
+                val projectSourceEncoding = WorkspaceProject.findFor(workspace.root)?.config?.encoding
+                    ?.takeIf { it in LOCALIZATION_ENCODINGS } ?: "auto"
                 if(scope=="project") {
                     val report=try {LocalizationProject.check(workspace.resolve(argument(),allowRoot=true),workspace.resolve(argument("translation"),allowRoot=true),
-                        if(args.has("sourceEncoding")) argument("sourceEncoding") else "auto",
+                        if(args.has("sourceEncoding")) argument("sourceEncoding") else projectSourceEncoding,
                         if(args.has("translationEncoding")) argument("translationEncoding") else "auto",
                         if(args.has("targetEncoding")) argument("targetEncoding") else "translation",
                         if(args.has("profile")) argument("profile") else "encoding",maxDurationMs=5000)} catch(e:LocalizationCheckException) {throw mcpInputError("LOCALIZATION_${e.reason}")}
@@ -168,7 +171,7 @@ internal class WorkspaceSkillRuntime(
                 }
                 val report = try {
                     LocalizationChecker.check(workspace.resolve(argument()), workspace.resolve(argument("translation")),
-                        if (args.has("sourceEncoding")) argument("sourceEncoding") else "auto",
+                        if (args.has("sourceEncoding")) argument("sourceEncoding") else projectSourceEncoding,
                         if (args.has("translationEncoding")) argument("translationEncoding") else "auto",
                         if (args.has("targetEncoding")) argument("targetEncoding") else "translation",
                         if (args.has("profile")) argument("profile") else "encoding")
@@ -359,8 +362,31 @@ internal class WorkspaceSkillRuntime(
             }
             Tool.TASK_LIST -> {
                 val state = if (args.has("state")) argument("state") else ""
+                val source = if (args.has("source")) argument("source") else ""
+                val workspaceFilter = if (args.has("workspace")) argument("workspace") else ""
                 val limit = if (args.has("limit")) intArgument(args, "limit", 1, 32) else 32
-                tasks.list(state, limit).put("chains", TaskKernel.listJson(limit = minOf(limit, 80), stateFilter = state).optJSONArray("tasks") ?: JSONArray())
+                val mcpList = tasks.list(state, limit)
+                JSONObject()
+                    .put("tasks", mcpList.optJSONArray("tasks") ?: JSONArray())
+                    .put("totalTracked", mcpList.optInt("totalTracked"))
+                    .put("chains", TaskKernel.listJson(limit = minOf(limit, 80), stateFilter = state,
+                        sourceFilter = source, workspaceFilter = workspaceFilter).optJSONArray("tasks") ?: JSONArray())
+            }
+            Tool.TASK_RETRY -> {
+                val id = argument()
+                if (!TaskKernel.retry(id)) throw mcpInputError("No retry spec or handler available for task $id")
+                TaskKernel.get(id)?.toJson() ?: throw mcpInputError("Task not found: $id")
+            }
+            Tool.TASK_SKIP -> {
+                val id = argument()
+                if (!TaskKernel.skip(id)) throw mcpInputError("Task cannot be skipped: $id")
+                TaskKernel.get(id)?.toJson() ?: throw mcpInputError("Task not found: $id")
+            }
+            Tool.TASK_RESOLVE -> {
+                val id = argument()
+                val note = if (args.has("note")) argument("note") else "manual"
+                if (!TaskKernel.resolve(id, note)) throw mcpInputError("Task not found: $id")
+                TaskKernel.get(id)?.toJson() ?: throw mcpInputError("Task not found: $id")
             }
             Tool.CANCEL -> tasks.cancel(argument())
             Tool.LOG -> {
@@ -419,9 +445,10 @@ internal class WorkspaceSkillRuntime(
         .filter { it.canList || it.canExtract || it.canPack }
         .map { plugin ->
             val actions = ArrayList<String>()
-            if (plugin.canList) actions.add("list")
-            if (plugin.canExtract) actions.add("extract")
-            if (plugin.canPack) actions.add("pack")
+            if (plugin.canList && PluginRegistry.can(plugin.id, PluginCapability.LIST)) actions.add("list")
+            if (plugin.canExtract && PluginRegistry.can(plugin.id, PluginCapability.EXTRACT)) actions.add("extract")
+            if (plugin.canPack && PluginRegistry.can(plugin.id, PluginCapability.PACK)) actions.add("pack")
+            if (actions.isEmpty()) return@map null
             val properties = JSONObject()
                 .put("action", JSONObject().put("type", "string").put("enum", JSONArray(actions)))
                 .put("archive", JSONObject().put("type", "string"))
@@ -432,10 +459,10 @@ internal class WorkspaceSkillRuntime(
                 .put("required", JSONArray().put("action")).put("additionalProperties", false)
             AppSkillDefinition(
                 pluginSkillName(plugin.id),
-                "Local plugin ${plugin.name} ${plugin.version} (.${plugin.extensions.joinToString(".")}): ${actions.joinToString("/")}. Requires explicit Agent/MCP/UU permission in Settings; workspace project whitelist is enforced.",
+                "Local plugin ${plugin.name} ${plugin.version} (.${plugin.extensions.joinToString(".")}): ${actions.joinToString("/")}. Requires explicit per-capability Agent/MCP/UU permission in Settings; workspace project whitelist is enforced.",
                 schema,
             )
-        }
+        }.filterNotNull()
 
     internal fun workflowSkills(): List<AppSkillDefinition> = WorkflowSupport.workflowSkills()
 
@@ -451,6 +478,16 @@ internal class WorkspaceSkillRuntime(
         val expected = setOf("action", "archive", "output", "source", "entries")
         if (args.keys().asSequence().any { it !in expected }) throw mcpInputError("Unexpected tool arguments")
         val action = args.optString("action")
+        val capability = when (action) {
+            "list" -> PluginCapability.LIST
+            "extract" -> PluginCapability.EXTRACT
+            "pack" -> PluginCapability.PACK
+            else -> throw mcpInputError("Unsupported plugin action: $action")
+        }
+        PluginAccess.requirePlugin(plugin.id, capability)
+        if (action == "list" && !plugin.canList) throw mcpInputError("Plugin does not support listing")
+        if (action == "extract" && !plugin.canExtract) throw mcpInputError("Plugin does not support extraction")
+        if (action == "pack" && !plugin.canPack) throw mcpInputError("Plugin does not support packing")
         val library = try { PluginStore.verifiedLibrary(plugin).absolutePath } catch (e: Exception) {
             throw mcpInputError("PLUGIN_INTEGRITY_FAILED: ${e.message ?: "verification failed"}")
         }
@@ -459,76 +496,143 @@ internal class WorkspaceSkillRuntime(
         val trace = AppDiagnostics.currentTrace()
         val chainId = trace?.id ?: "plugin-${plugin.id}-${System.nanoTime()}"
         val source = trace?.let { TaskKernel.get(it.id)?.source ?: TaskKernel.inferSource(it.feature) } ?: TaskSource.MCP
+        if (trace == null) TaskKernel.startChain(chainId, "plugin_${plugin.id}", workspace.root, priority = 30)
+        TaskKernel.setWorkspace(chainId, workspace.root)
         if (!TaskKernel.tryAcquireQuota(chainId, source)) throw mcpInputError("QUOTA_EXCEEDED")
         val syntheticAdmission = trace == null
+        if (!TaskKernel.tryReserveResources(chainId, threads = 1, memoryBytes = 8L * 1024 * 1024)) {
+            if (syntheticAdmission) TaskKernel.releaseQuota(chainId)
+            throw mcpInputError("QUOTA_EXCEEDED")
+        }
+        val stepTrace = AppDiagnostics.begin("plugin_${plugin.id}_$action")
+        val stepName = "plugin_${plugin.id}_$action"
         val request = JSONObject()
-        val response = try { when (action) {
-            "list" -> {
-                if (!plugin.canList) throw mcpInputError("Plugin does not support listing")
-                val archive = within(stringArg("archive"))
-                if (!archive.isFile) throw mcpInputError("Archive input does not exist")
-                request.put("archive", archive.absolutePath)
-                val raw = PluginCore.pluginCall(library, "list", request.toString())
-                    ?: throw mcpInputError("Plugin returned no response")
-                val json = JSONObject(raw)
-                if (json.optString("error").isNotEmpty()) throw mcpInputError("PLUGIN_ERROR: ${json.optString("error")}")
-                json
-            }
-            "extract" -> {
-                if (!plugin.canExtract) throw mcpInputError("Plugin does not support extraction")
-                val archive = within(stringArg("archive"))
-                if (!archive.isFile) throw mcpInputError("Archive input does not exist")
-                val output = within(stringArg("output"))
-                if (output.exists() && !output.isDirectory) throw mcpInputError("Output path must be a new or empty directory")
-                if (output.exists() && output.listFiles()?.isNotEmpty() == true) throw mcpInputError("Output directory is not empty")
-                request.put("archive", archive.absolutePath).put("output", output.absolutePath)
-                if (args.has("entries")) {
-                    val entries = args.optJSONArray("entries") ?: throw mcpInputError("Archive entries must be an array")
-                    if (entries.length() > 16) throw mcpInputError("At most 16 archive entries may be selected")
-                    val list = JSONArray()
-                    for (i in 0 until entries.length()) {
-                        val entry = entries.opt(i) as? String ?: throw mcpInputError("Archive entries must be strings")
-                        if (entry.any { it.isISOControl() }) throw mcpInputError("Invalid archive entry path")
-                        sanitizeEntryPath(entry) ?: throw mcpInputError("Invalid archive entry path")
-                        list.put(entry)
+        var succeeded = false
+        try {
+            val response = when (action) {
+                "list" -> {
+                    val archive = within(stringArg("archive"))
+                    if (!archive.isFile) throw mcpInputError("Archive input does not exist")
+                    request.put("archive", archive.absolutePath)
+                    val raw = nativePluginCall(plugin, library, chainId, stepName, "list", request)
+                        ?: throw mcpInputError("Plugin returned no response")
+                    val json = JSONObject(raw)
+                    if (json.optString("error").isNotEmpty()) throw mcpInputError("PLUGIN_ERROR: ${json.optString("error")}")
+                    json
+                }
+                "extract" -> {
+                    val archive = within(stringArg("archive"))
+                    if (!archive.isFile) throw mcpInputError("Archive input does not exist")
+                    val output = within(stringArg("output"))
+                    if (output.exists() && !output.isDirectory) throw mcpInputError("Output path must be a new or empty directory")
+                    if (output.exists() && output.listFiles()?.isNotEmpty() == true) throw mcpInputError("Output directory is not empty")
+                    request.put("archive", archive.absolutePath).put("output", output.absolutePath)
+                    if (args.has("entries")) {
+                        val entries = args.optJSONArray("entries") ?: throw mcpInputError("Archive entries must be an array")
+                        if (entries.length() > 16) throw mcpInputError("At most 16 archive entries may be selected")
+                        val list = JSONArray()
+                        for (i in 0 until entries.length()) {
+                            val entry = entries.opt(i) as? String ?: throw mcpInputError("Archive entries must be strings")
+                            if (entry.any { it.isISOControl() }) throw mcpInputError("Invalid archive entry path")
+                            sanitizeEntryPath(entry) ?: throw mcpInputError("Invalid archive entry path")
+                            list.put(entry)
+                        }
+                        request.put("entries", list)
                     }
-                    request.put("entries", list)
+                    val raw = nativePluginCall(plugin, library, chainId, stepName, "extract", request)
+                        ?: throw mcpInputError("Plugin returned no response")
+                    val json = JSONObject(raw)
+                    if (json.optString("error").isNotEmpty()) throw mcpInputError("PLUGIN_ERROR: ${json.optString("error")}")
+                    if (json.optInt("extracted", 0) >= 0) {
+                        AppDiagnostics.currentTrace()?.publishOutput(output)
+                        WorkspaceProject.open(workspace.root)?.let { WorkspaceProject.recordChain(workspace.root, JSONObject()
+                            .put("id", chainId)
+                            .put("feature", "plugin_${plugin.id}_extract")
+                            .put("state", if (json.optInt("errors", 0) == 0) "SUCCESS" else "PARTIAL_FAILURE")
+                            .put("outputs", JSONArray().put(output.absolutePath))) }
+                    }
+                    json
                 }
-                val raw = PluginCore.pluginCall(library, "extract", request.toString())
-                    ?: throw mcpInputError("Plugin returned no response")
-                val json = JSONObject(raw)
-                if (json.optString("error").isNotEmpty()) throw mcpInputError("PLUGIN_ERROR: ${json.optString("error")}")
-                if (json.optInt("extracted", 0) >= 0) {
-                    WorkspaceProject.open(workspace.root)?.let { WorkspaceProject.recordChain(workspace.root, JSONObject()
-                        .put("id", trace?.id ?: "plugin-${plugin.id}")
-                        .put("feature", "plugin_${plugin.id}_extract")
-                        .put("state", if (json.optInt("errors", 0) == 0) "SUCCESS" else "PARTIAL_FAILURE")
-                        .put("outputs", JSONArray().put(output.absolutePath))) }
+                "pack" -> {
+                    val sourceFile = within(stringArg("source"))
+                    if (!sourceFile.exists()) throw mcpInputError("Pack source does not exist")
+                    val output = within(stringArg("output"))
+                    if (output.exists()) throw mcpInputError("Output already exists")
+                    val parent = output.parentFile ?: throw mcpInputError("Output has no parent directory")
+                    if (!parent.isDirectory) throw mcpInputError("Create the output's parent directory first")
+                    request.put("source", sourceFile.absolutePath).put("output", output.absolutePath)
+                    val raw = nativePluginCall(plugin, library, chainId, stepName, "pack", request)
+                        ?: throw mcpInputError("Plugin returned no response")
+                    val json = JSONObject(raw)
+                    if (json.optString("error").isNotEmpty()) throw mcpInputError("PLUGIN_ERROR: ${json.optString("error")}")
+                    if (!output.isFile) throw mcpInputError("Plugin did not produce an output archive")
+                    if (output.length() > TaskQuota().maxOutputBytes) throw mcpInputError("OUTPUT_QUOTA_EXCEEDED")
+                    val outPath = output.absolutePath
+                    AppDiagnostics.currentTrace()?.publishOutput(output)
+                    json.put("output", outPath)
                 }
-                json
+                else -> throw mcpInputError("Unsupported plugin action: $action")
             }
-            "pack" -> {
-                if (!plugin.canPack) throw mcpInputError("Plugin does not support packing")
-                val sourceFile = within(stringArg("source"))
-                if (!sourceFile.exists()) throw mcpInputError("Pack source does not exist")
-                val output = within(stringArg("output"))
-                if (output.exists()) throw mcpInputError("Output already exists")
-                val parent = output.parentFile ?: throw mcpInputError("Output has no parent directory")
-                if (!parent.isDirectory) throw mcpInputError("Create the output's parent directory first")
-                request.put("source", sourceFile.absolutePath).put("output", output.absolutePath)
-                val raw = PluginCore.pluginCall(library, "pack", request.toString())
-                    ?: throw mcpInputError("Plugin returned no response")
-                val json = JSONObject(raw)
-                if (json.optString("error").isNotEmpty()) throw mcpInputError("PLUGIN_ERROR: ${json.optString("error")}")
-                if (!output.isFile) throw mcpInputError("Plugin did not produce an output archive")
-                if (output.length() > TaskQuota().maxOutputBytes) throw mcpInputError("OUTPUT_QUOTA_EXCEEDED")
-                val outPath = output.absolutePath
-                AppDiagnostics.currentTrace()?.publishOutput(output)
-                json.put("output", outPath)
+            stepTrace.success()
+            succeeded = true
+            return response.put("plugin", plugin.id).put("action", action).put("taskId", chainId)
+        } catch (e: java.util.concurrent.CancellationException) {
+            stepTrace.cancelled()
+            throw e
+        } catch (e: McpInputException) {
+            stepTrace.fail(e.errorCode, e.diagnosticDetail ?: e.message ?: "PLUGIN_CALL_FAILED", notifyUser = false)
+            throw e
+        } catch (e: Exception) {
+            stepTrace.fail(FailureCode.IO, e.message ?: e.javaClass.simpleName, notifyUser = false)
+            throw e
+        } finally {
+            TaskKernel.releaseResources(chainId)
+            if (syntheticAdmission) {
+                TaskKernel.finishChain(chainId, if (succeeded) "SUCCESS" else if (stepTrace.chain?.isCancelled() == true) "CANCELLED" else "FAILED")
+                TaskKernel.releaseQuota(chainId)
             }
-            else -> throw mcpInputError("Unsupported plugin action: $action")
-        } } finally { if (syntheticAdmission) TaskKernel.releaseQuota(chainId) }
-        return response.put("plugin", plugin.id).put("action", action)
+        }
+    }
+
+    private fun nativePluginCall(
+        plugin: LocalPlugin,
+        library: String,
+        chainId: String,
+        stepName: String,
+        operation: String,
+        request: JSONObject,
+    ): String? {
+        val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+        val done = java.util.concurrent.atomic.AtomicBoolean(false)
+        if (AppDiagnostics.isCancellationRequested()) throw java.util.concurrent.CancellationException("Cancelled before plugin call")
+        var control: AutoCloseable? = null
+        var poller: Thread? = null
+        try {
+            control = TaskCenterControls.register(chainId, { if (cancelled.get()) "CANCELLING" else "RUNNING" }) {
+                cancelled.set(true)
+                try { PluginCore.pluginCancel() } catch (_: LinkageError) { } catch (_: Exception) { }
+            }
+            if (plugin.canProgress && PluginRegistry.can(plugin.id, PluginCapability.PROGRESS)) {
+                poller = Thread({
+                    while (!done.get()) {
+                        try {
+                            val count = PluginCore.pluginProgressCount()
+                            val total = PluginCore.pluginProgressTotal()
+                            val name = PluginCore.pluginProgressName().orEmpty().take(64)
+                            TaskKernel.updateStep(chainId, stepName, "progress=$count/$total $name".trim())
+                        } catch (_: Throwable) { }
+                        try { Thread.sleep(200) } catch (_: InterruptedException) { break }
+                    }
+                }, "uu-plugin-progress").apply { isDaemon = true; start() }
+            }
+            val raw = PluginCore.pluginCall(library, operation, request.toString())
+            if (cancelled.get()) throw java.util.concurrent.CancellationException("Plugin call cancelled")
+            return raw
+        } finally {
+            done.set(true)
+            try { poller?.join(400) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+            control?.close()
+        }
     }
 
     override fun invokeSkill(name: String, input: JSONObject): AppSkillResult {
@@ -536,30 +640,44 @@ internal class WorkspaceSkillRuntime(
         val tool = Tool.entries.firstOrNull { it.skillId == normalized }
         if (tool != null) {
             val usesTasks = tool in setOf(Tool.COMPRESS, Tool.EXTRACT, Tool.RUN, Tool.SCRIPT,
-                Tool.STATUS, Tool.TASK_LIST, Tool.CANCEL)
-            return executeSkill(tool, tool.wireName, input, usesTasks) { call(tool, input) }
+                Tool.STATUS, Tool.TASK_LIST, Tool.TASK_RETRY, Tool.TASK_SKIP, Tool.TASK_RESOLVE, Tool.CANCEL)
+            val result = executeSkill(tool, tool.wireName, input, usesTasks) {
+                AgentToolPolicy.applyQuotaFor(workspace.root)
+                WorkspaceProject.applyRuntimeSettings(workspace.root, prefs)
+                call(tool, input)
+            }
+            return result.also { attachTaskRetrySpec(it, normalized, input, workspace.root) }
         }
 
         if (normalized.startsWith("PLUGIN_")) {
             val plugin = pluginFromSkill(normalized) ?: return invalidSkillCall("Unknown or unauthorized plugin skill")
-            return executeSkill(null, "plugin_${plugin.id}", input, usesTasks = true) { callPluginTool(plugin, input) }
+            val result = executeSkill(null, "plugin_${plugin.id}", input, usesTasks = true) {
+                AgentToolPolicy.applyQuotaFor(workspace.root)
+                callPluginTool(plugin, input)
+            }
+            return result.also { attachTaskRetrySpec(it, normalized, input, workspace.root) }
         }
         if (normalized.startsWith("WORKFLOW_")) {
             val pkg = WorkflowRepository.list().firstOrNull { it.skillName() == normalized }
                 ?: return invalidSkillCall("Unknown workflow skill")
-            return executeSkill(null, "workflow_${pkg.id}", input, usesTasks = true) {
-                if (input.length() != 0) throw mcpInputError("Unexpected workflow arguments")
+            val result = executeSkill(null, "workflow_${pkg.id}", input, usesTasks = true) {
+                if (input.keys().asSequence().any { it !in pkg.parameters.keys }) throw mcpInputError("Unexpected workflow arguments")
                 val source = AppDiagnostics.currentTrace()?.let {
                     TaskKernel.get(it.id)?.source ?: TaskKernel.inferSource(it.feature)
                 } ?: TaskSource.MCP
-                WorkflowRunner.runPackage(pkg, workspace.root, source = source)
+                val parameters = pkg.parameters.mapValues { (key, default) ->
+                    if (!input.has(key)) default
+                    else input.opt(key) as? String ?: throw mcpInputError("Workflow parameter $key must be a string")
+                }
+                WorkflowRunner.runPackage(pkg, workspace.root, source = source, variables = parameters)
             }
+            return result.also { attachTaskRetrySpec(it, normalized, input, workspace.root) }
         }
         val command = normalized.removePrefix("UU_").lowercase(Locale.ROOT)
         if (!normalized.startsWith("UU_") || !UuCommands.isKnownCommand(command)) {
             return invalidSkillCall("Unknown skill name")
         }
-        return executeSkill(null, normalized.lowercase(Locale.ROOT), input, usesTasks = true) {
+        val result = executeSkill(null, normalized.lowercase(Locale.ROOT), input, usesTasks = true) {
             if (input.keys().asSequence().any { it !in setOf("args", "idempotencyKey", "waitMs") }) {
                 throw mcpInputError("Unexpected skill arguments")
             }
@@ -570,7 +688,11 @@ internal class WorkspaceSkillRuntime(
             }
             submitUu(argv, input)
         }
+        return result.also { attachTaskRetrySpec(it, normalized, input, workspace.root) }
     }
+
+    private fun workflowParameters(input: JSONObject, pkg: WorkflowPackage): Map<String, String> =
+        pkg.parameters.mapValues { (key, default) -> (input.opt(key) as? String) ?: default }
 
     internal fun invalidSkillCall(detail: String, stage: String = "skill_call"): AppSkillResult =
         executeSkill(null, stage, JSONObject(), usesTasks = false) { throw mcpInputError(detail) }
@@ -670,7 +792,7 @@ internal class WorkspaceSkillRuntime(
         }
         val format = isVolumeFile(file) ?: detectFormat(file) ?: detectFormatByMagic(file)
             ?: throw mcpInputError("Unsupported archive format")
-        PluginAccess.requireFormat(format)
+        PluginAccess.requireFormat(format, PluginCapability.LIST)
         val lister = archiveLister
         val (rawJson, xp3Enc) = if (lister != null) lister(format, file, password) else {
             val handle = tryStartOperation(format)
@@ -798,7 +920,10 @@ internal class WorkspaceSkillRuntime(
         val targetEncoding = if (encodingArg.trim().equals("auto", ignoreCase = true) || encodingArg.isBlank()) {
             if (existingSample != null && existingSample.isNotEmpty()) {
                 detectBomEncoding(existingSample) ?: textEncodingOf(existingSample) ?: "UTF-8"
-            } else "UTF-8"
+            } else {
+                val projectEncoding = WorkspaceProject.open(workspace.root)?.config?.encoding
+                try { normalizeMcpEncoding(projectEncoding ?: "UTF-8") } catch (_: McpInputException) { "UTF-8" }
+            }
         } else {
             normalizeMcpEncoding(encodingArg)
         }
@@ -849,6 +974,27 @@ internal class WorkspaceSkillRuntime(
                 catch (e: IllegalArgumentException) { throw mcpInputError("WORKSPACE_CONFIG_INVALID: ${e.message}") }
                 catch (e: Exception) { throw mcpInputError("WORKSPACE_CONFIG_FAILED: ${e.message ?: e.javaClass.simpleName}") }
             }
+            "migrate" -> {
+                if (args.keys().asSequence().any { it != "action" }) throw mcpInputError("Unexpected tool arguments")
+                val project = WorkspaceProject.open(workspace.root) ?: throw mcpInputError("Workspace is not initialized")
+                val migrated = project.migrate()
+                project.statusJson().put("migrated", migrated)
+            }
+            "export" -> {
+                if (args.keys().asSequence().any { it != "action" }) throw mcpInputError("Unexpected tool arguments")
+                val project = WorkspaceProject.open(workspace.root) ?: throw mcpInputError("Workspace is not initialized")
+                JSONObject().put("project", true).put("format", "uu-workspace-config")
+                    .put("configText", project.exportConfig())
+            }
+            "import" -> {
+                if (args.keys().asSequence().any { it !in setOf("action", "text") }) throw mcpInputError("Unexpected tool arguments")
+                val text = args.opt("text") as? String ?: throw mcpInputError("Expected string argument text")
+                if (text.toByteArray(Charsets.UTF_8).size > 8192) throw mcpInputError("Workspace config is too large")
+                val project = WorkspaceProject.open(workspace.root) ?: throw mcpInputError("Workspace is not initialized")
+                try { project.importConfig(text); project.statusJson() }
+                catch (e: IllegalArgumentException) { throw mcpInputError("WORKSPACE_CONFIG_INVALID: ${e.message}") }
+                catch (e: Exception) { throw mcpInputError("WORKSPACE_CONFIG_FAILED: ${e.message ?: e.javaClass.simpleName}") }
+            }
             else -> throw mcpInputError("Unsupported workspace_project action: $action")
         }
     }
@@ -895,10 +1041,19 @@ internal class WorkspaceSkillRuntime(
                 JSONObject().put("workflowId", id).put("output", relative).put("exported", true)
             }
             "run" -> {
-                allowedFields("id")
+                allowedFields("id", "parameters")
                 val id = args.opt("id") as? String ?: throw mcpInputError("Expected string argument id")
                 val pkg = WorkflowRepository.get(id) ?: throw mcpInputError("Workflow not found: $id")
-                WorkflowRunner.runPackage(pkg, workspace.root, source = TaskSource.MCP)
+                val vars = LinkedHashMap<String, String>()
+                if (args.has("parameters")) {
+                    val params = args.optJSONObject("parameters") ?: throw mcpInputError("Workflow parameters must be an object")
+                    for (key in params.keys()) {
+                        val value = params.opt(key) as? String ?: throw mcpInputError("Workflow parameter $key must be a string")
+                        if (key !in pkg.parameters) throw mcpInputError("Unknown workflow parameter: $key")
+                        vars[key] = value
+                    }
+                }
+                WorkflowRunner.runPackage(pkg, workspace.root, source = TaskSource.MCP, variables = vars)
             }
             "remove" -> {
                 allowedFields("id")

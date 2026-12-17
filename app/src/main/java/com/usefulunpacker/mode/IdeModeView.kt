@@ -71,6 +71,11 @@ internal class IdeModeView(private val activity: MainActivity) : LinearLayout(ac
             setText(R.string.ide_workspace)
             setOnClickListener { showWorkspaceChooser() }
         })
+        addAction(UuButton(activity).apply {
+            actionStyle = ActionStyle.TEXT
+            setText(R.string.workspace_project_title)
+            setOnClickListener { activity.showWorkspaceProjectDialog(workspaceRoot) }
+        })
     }
 
     private val browserView = LinearLayout(activity).apply {
@@ -507,6 +512,7 @@ internal class IdeModeView(private val activity: MainActivity) : LinearLayout(ac
         if (!canonical.isDirectory || !canonical.canRead()) return
         workspaceRoot = canonical
         project = WorkspaceProject.open(canonical)
+        WorkspaceProject.applyRuntimeSettings(canonical, prefs)
         currentDir = canonical
         recentWorkspaces = updateRecentWorkspaces(recentWorkspaces, canonical.absolutePath)
         prefs.edit()
@@ -544,7 +550,8 @@ internal class IdeModeView(private val activity: MainActivity) : LinearLayout(ac
         loading = true
         val generation = listingGeneration
         showBrowserLoading(true)
-        val fallbackEncoding = prefs.getString("text_encoding", "UTF-8") ?: "UTF-8"
+        val fallbackEncoding = WorkspaceProject.findFor(canonical)?.config?.encoding
+            ?: prefs.getString("text_encoding", "UTF-8") ?: "UTF-8"
         thread {
             val result = try {
                 Result.success(TextDocumentSession.load(canonical, fallbackEncoding))
@@ -706,7 +713,7 @@ internal class IdeModeView(private val activity: MainActivity) : LinearLayout(ac
     private fun updateHeader() {
         val root = workspaceRoot
         val prefix = if (project != null) activity.getString(R.string.ide_project_workspace) + " · " else ""
-        pathCaption.text = if (project != null) activity.getString(R.string.ide_project_workspace)
+        pathCaption.text = if (project != null) activity.getString(R.string.ide_project_workspace_with_artifacts)
             else activity.getString(R.string.ide_workspace)
         header.titleView.text = activity.getString(R.string.ide_title)
         header.setSubtitle(root?.let { prefix + workspaceLabel(it) + " · " + it.absolutePath }
@@ -859,6 +866,7 @@ internal class IdeModeView(private val activity: MainActivity) : LinearLayout(ac
             val initialized = WorkspaceProject.initialize(root)
             step.success()
             project = initialized
+            WorkspaceProject.applyRuntimeSettings(initialized.root, prefs)
             updateHeader()
             UuNotice.makeText(activity, activity.getString(R.string.ide_project_created), android.widget.Toast.LENGTH_SHORT).show()
         } catch (failure: Exception) {

@@ -293,7 +293,11 @@ internal data class McpCommand(
                 "rmd" -> listOfNotNull(pos.firstOrNull())
                 "dircmp", "check" -> pos.take(2)
                 "draft" -> if (pos.firstOrNull()?.lowercase() == "open") listOfNotNull(pos.getOrNull(1)) else emptyList()
-                "task", "workspace" -> emptyList()
+                "task" -> emptyList()
+                "workspace" -> when (pos.firstOrNull()?.lowercase()) {
+                    "export", "import" -> listOfNotNull(pos.getOrNull(1)).filter { !it.trimStart().startsWith("{") }
+                    else -> emptyList()
+                }
                 "plugin" -> if (pos.firstOrNull()?.lowercase() == "call") listOfNotNull(pos.getOrNull(3), pos.getOrNull(4)) else emptyList()
                 "workflow" -> when (pos.firstOrNull()?.lowercase()) {
                     "install" -> listOfNotNull(pos.getOrNull(1))

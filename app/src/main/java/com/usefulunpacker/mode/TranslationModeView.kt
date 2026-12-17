@@ -53,6 +53,12 @@ internal class TranslationModeView(private val activity: MainActivity) : LinearL
         visibility = GONE
     }
     private var generation = 0
+    private val projectStatus = TextView(activity).apply {
+        setTextColor(C["secondary"]!!)
+        textSize = 11f
+        maxLines = 2
+        ellipsize = android.text.TextUtils.TruncateAt.END
+    }
 
     init {
         orientation = VERTICAL
@@ -96,6 +102,7 @@ internal class TranslationModeView(private val activity: MainActivity) : LinearL
             setLineSpacing(0f, 1.15f)
             layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = activity.dp(12) }
         })
+        hero.addView(projectStatus, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = activity.dp(8) })
         hero.addView(UuButton(activity).apply {
             actionStyle = ActionStyle.PRIMARY
             setText(R.string.translation_mode_pick_file)
@@ -161,7 +168,7 @@ internal class TranslationModeView(private val activity: MainActivity) : LinearL
             thread {
                 val encoding = try {
                     detectBestEncoding(picked.readBytes())
-                        ?: (activity.prefs.getString("text_encoding", "UTF-8") ?: "UTF-8")
+                        ?: WorkspaceProject.effectiveEncodingFor(picked, activity.prefs)
                 } catch (_: Exception) { null }
                 activity.runFeatureOnUiThread {
                     if (activity.isFinishing || activity.isDestroyed) return@runFeatureOnUiThread
@@ -194,6 +201,14 @@ internal class TranslationModeView(private val activity: MainActivity) : LinearL
 
     private fun reload() {
         val gen = ++generation
+        val workspaceDir = startDir()
+        val project = WorkspaceProject.open(workspaceDir) ?: WorkspaceProject.findFor(workspaceDir)
+        projectStatus.text = if (project != null) {
+            WorkspaceProject.applyRuntimeSettings(project.root, activity.prefs)
+            activity.getString(R.string.translation_mode_project_status, project.name, project.artifactsDir.absolutePath)
+        } else {
+            activity.getString(R.string.translation_mode_project_none)
+        }
         showLoading()
         emptyCard.visibility = GONE
         recentCount.text = ""

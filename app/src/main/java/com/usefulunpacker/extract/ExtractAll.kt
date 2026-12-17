@@ -11,6 +11,7 @@ import com.usefulunpacker.featureThread as thread
 internal fun MainActivity.extractAll(destFile: File, src: File, format: String, initialPwd: String = "", ownerTab: TabState = activeTab) {
     val _intentScope = com.usefulunpacker.AppDiagnostics.enterIntent("extract_all", newChain = true)
     try {
+        attachExtractUiReplay(_intentScope.trace, src, destFile)
         // Remember whether the output folder pre-existed so a cancelled extract
         // into a fresh folder can be cleaned up entirely.
         val existedBefore = destFile.exists()

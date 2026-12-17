@@ -44,17 +44,14 @@ internal class McpProtocol(
                 .put("input", JSONObject().put("type", "object")), JSONArray().put("skill"))),
     )
 
-    private val skillTools = runtime.protocolTools()
-    private val tools = buildList {
-        addAll(skillTools)
-        val scan = first { it.name == "SCAN" }
-        add(scan.copy(name = "scan_signatures"))
-        addAll(entryTools)
-    }.associateBy { it.name }
-    private val advertisedTools = entryTools + skillTools.filter { it.name in setOf("reference_search", "reference_read") }
-    private val skillCatalog by lazy {
-        runtime.skills().associate { it.name to it.toJson().toString() }
+    private fun availableTools(): List<AppSkillDefinition> {
+        val list = ArrayList(runtime.protocolTools())
+        list.firstOrNull { it.name == "SCAN" }?.let { list.add(it.copy(name = "scan_signatures")) }
+        list.addAll(entryTools)
+        return list.distinctBy { it.name }
     }
+    private fun skillCatalog(): Map<String, String> =
+        runtime.skills().associate { it.name to it.toJson().toString() }
 
     private fun objectSchema(properties: JSONObject, required: JSONArray = JSONArray()) =
         JSONObject().put("type", "object").put("properties", properties)
@@ -83,7 +80,8 @@ internal class McpProtocol(
                         skill.uppercase(Locale.ROOT)
                     }.toSet()
                 }
-                val definitions = if (requested == null) skillCatalog.values else requested.mapNotNull(skillCatalog::get)
+                val catalog = skillCatalog()
+                val definitions = if (requested == null) catalog.values else requested.mapNotNull(catalog::get)
                 AppSkillResult(JSONObject().put("skills", JSONArray(definitions.map(::JSONObject)))
                     .put("count", definitions.size))
             }
@@ -132,7 +130,7 @@ internal class McpProtocol(
                 params.optString("protocolVersion").takeIf { it in MCP_PROTOCOL_VERSIONS } ?: MCP_PROTOCOL_VERSION)
                 .put("serverInfo", JSONObject().put("name", "UsefulUnpack").put("version", version))
                 .put("capabilities", JSONObject().put("tools", JSONObject()).put("resources", JSONObject()))
-                .put("instructions", "Use guides when requested or when a specific problem needs a reference. Search titles with reference_search and use reference_read for one relevant guide. ${VnGuide.URI} is the optional VN overview. Use workspace-relative paths. Discover only needed skill schemas with skill_list, then use skill_call.")
+                .put("instructions", "Use guides when requested or when a specific problem needs a reference. Search titles with reference_search and use reference_read for one relevant guide. ${VnGuide.URI} is the optional VN overview. Use workspace-relative paths. tools/list includes the current tools, dynamic PLUGIN_*/WORKFLOW_* skills and task recovery actions; skill_list/skill_call remain available for clients that discover schemas on demand.")
             "ping" -> JSONObject()
             "resources/list" -> JSONObject().put("resources", JSONArray().put(JSONObject()
                 .put("uri", VnGuide.URI).put("name", "vn-guide").put("title", VnGuide.TITLE)
@@ -148,9 +146,10 @@ internal class McpProtocol(
                 }
                 JSONObject().put("contents", JSONArray().put(guide.data))
             }
-            "tools/list" -> JSONObject().put("tools", JSONArray(advertisedTools.map { it.toJson() }))
+            "tools/list" -> JSONObject().put("tools", JSONArray(availableTools().map { it.toJson() }))
             "tools/call" -> {
-                val tool = tools[params.opt("name") as? String]
+                val requestedName = params.opt("name") as? String
+                val tool = availableTools().firstOrNull { it.name == requestedName }
                     ?: return error(id, -32602, "Unknown tool")
                 val args = params.optJSONObject("arguments")
                 if (params.has("arguments") && args == null) return error(id, -32602, "Expected an arguments object")

@@ -75,7 +75,7 @@ internal fun UuCommands.extract(args: List<String>, ctx: Ctx): Result {
         val fmt = detectFormat(src0) ?: detectFormatByMagic(src0)
             ?: return Result(UuText.extractBadFormat(ctx.str, "-"), 1)
         if (fmt.startsWith("plugin:")) {
-            try { PluginAccess.requireFormat(fmt) } catch (e: McpInputException) {
+            try { PluginAccess.requireFormat(fmt, PluginCapability.EXTRACT) } catch (e: McpInputException) {
                 return Result(e.message ?: "PLUGIN_PERMISSION_REQUIRED", 1)
             }
         }

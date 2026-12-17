@@ -108,6 +108,72 @@ class InspectionSmokeInstrumentation : Instrumentation() {
             check(policyDoc.getInt("schemaVersion") == 1 &&
                 !AgentToolPolicy.allows(AgentPermission.FULL_LOCAL,AgentTaskMode.GENERAL,"RUN_SHELL") &&
                 agentApprovalTier("DELETE_FILE",JSONObject()) == AgentApprovalTier.DESTRUCTIVE); checks++
+            stage = "v7.4-platform"
+            File(platformWs, "flow-in.txt").writeText("flow payload")
+            val paramWorkflow = WorkflowRepository.install(JSONObject()
+                .put("schema", 1).put("id", "smoke-params").put("name", "Smoke params").put("version", "1.2.3")
+                .put("parameters", JSONObject().put("source", "").put("target", ""))
+                .put("steps", JSONArray()
+                    .put(JSONObject().put("name", "init").put("command", "uu workspace init"))
+                    .put(JSONObject().put("name", "copy").put("command", "uu cp ${'$'}{source} artifacts/${'$'}{target}")
+                        .put("condition", "source&&target"))
+                    .put(JSONObject().put("name", "skip").put("command", "uu mkdir never")
+                        .put("condition", "source=never")))
+                .toString())
+            val paramRun = WorkflowRunner.runPackage(paramWorkflow, platformWs,
+                variables = mapOf("source" to "flow-in.txt", "target" to "flow-out.txt"))
+            val paramRecord = TaskKernel.get(paramRun.optString("taskId"))
+            check(paramRun.optString("state") == "SUCCESS" &&
+                File(platformWs, "artifacts/flow-out.txt").readText() == "flow payload" &&
+                paramRecord?.steps?.any { it.name.startsWith("step_3_") && it.state == "SKIPPED" } == true); checks++
+            val legacyWs = File(root, "legacy-ws").apply { mkdirs() }
+            File(legacyWs, "tools").mkdirs()
+            File(legacyWs, "tools/terms.txt").writeText("hello=こんにちは\nfoo=bar\n")
+            File(legacyWs, WorkspaceProject.MANIFEST_NAME).writeText(JSONObject()
+                .put("schema", 1).put("id", "ws-smoke-legacy").put("name", "Legacy").put("createdAt", 1L)
+                .put("config", JSONObject().put("encoding", "SHIFT-JIS").put("parallel", 2)
+                    .put("dictionary", "tools/terms.txt").put("pluginWhitelist", JSONArray()))
+                .toString())
+            val migratedProject = WorkspaceProject.open(legacyWs)
+            check(migratedProject != null && migratedProject.schema == WorkspaceProject.SCHEMA &&
+                migratedProject.dictionaryTerms().size == 2 &&
+                JSONObject(File(legacyWs, WorkspaceProject.MANIFEST_NAME).readText()).getInt("schema") == WorkspaceProject.SCHEMA); checks++
+            val policyWs = File(root, "policy-ws").apply { mkdirs() }
+            File(policyWs, AgentToolPolicy.POLICY_FILE_NAME).writeText(JSONObject()
+                .put("schema", 1).put("forbid", JSONArray(listOf("SCAN")))
+                .put("approvalTiers", JSONObject().put("DESTRUCTIVE", JSONArray(listOf("WRITE_TEXT"))))
+                .put("quotas", JSONObject().put("maxActive", 2).put("maxThreads", 4))
+                .toString())
+            check(!AgentToolPolicy.allows(AgentPermission.READ_ONLY, AgentTaskMode.GENERAL, "SCAN", policyWs) &&
+                agentApprovalTier("WRITE_TEXT", JSONObject(), policyWs) == AgentApprovalTier.DESTRUCTIVE &&
+                AgentToolPolicy.effectiveQuota(policyWs).maxActive == 2 &&
+                AgentToolPolicy.document(policyWs).getBoolean("overridesApplied")); checks++
+            val migratedCaps = migratePluginCapabilityMap(setOf("plugin-x"), setOf("plugin-x"),
+                mapOf("plugin-x" to setOf(PluginCapability.LIST, PluginCapability.EXTRACT)), emptyMap())
+            check(migratedCaps["plugin-x"] == setOf(PluginCapability.LIST, PluginCapability.EXTRACT)); checks++
+            MediaPipeline.resetForTests()
+            val smokeMedia = object : MediaPreviewProvider {
+                override val id = "smoke-plugin-preview"; override val kind = "preview"
+                override val extensions: Set<String> = setOf("xyz")
+                override fun supports(file: File) = file.extension.lowercase() in extensions
+                override fun preview(activity: androidx.appcompat.app.AppCompatActivity, file: File) = Unit
+            }
+            MediaPipeline.registerPluginPreviewProvider("plugin-x", smokeMedia)
+            MediaPipeline.setCapabilityOracleForTests { id, cap -> id == "plugin-x" && cap == PluginCapability.MEDIA_PREVIEW }
+            val mediaAllowed = MediaPipeline.previewProviderFor(File("probe.xyz"))?.id
+            MediaPipeline.setCapabilityOracleForTests { _, _ -> false }
+            val mediaDenied = MediaPipeline.previewProviderFor(File("probe.xyz"))?.id
+            check(mediaAllowed == "smoke-plugin-preview" && mediaDenied == "builtin-text"); checks++
+            MediaPipeline.resetForTests()
+            McpTasks { _, _ -> error("MCP tool listing should not queue uu work") }.use { listTasks ->
+                val listRuntime = WorkspaceSkillRuntime(McpWorkspace(root), listTasks, draftDir = File(root, ".mcp-drafts"))
+                val listProtocol = McpProtocol(listRuntime, "smoke")
+                val listResponse = listProtocol.handle("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}".toByteArray())
+                val listedTools = (0 until listResponse.body!!.getJSONObject("result").getJSONArray("tools").length())
+                    .map { listResponse.body!!.getJSONObject("result").getJSONArray("tools").getJSONObject(it).getString("name") }.toSet()
+                check(listedTools.containsAll(setOf("task_retry", "task_skip", "task_resolve",
+                    "WORKFLOW_WORKSPACE_OVERVIEW", "skill_list"))); checks++
+            }
             stage = "engine-text"
             val engineGame = root.resolve("engine-game").apply { mkdirs() }
             engineGame.resolve("scenario").mkdirs()
@@ -417,6 +483,30 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                 }
                 error("Dialog did not attach")
             }
+            stage="v7.4-dialogs"
+            val uiProjectRoot = root.resolve("ui-workspace").apply { mkdirs() }
+            val uiProject = WorkspaceProject.initialize(uiProjectRoot, "UI Project")
+            dialog = openDialog { checkNotNull(activity).showWorkspaceProjectDialog(uiProjectRoot) }
+            waitForIdleSync()
+            onMain {
+                val panel = checkNotNull(dialog?.window?.decorView)
+                check(contains(panel, uiProject.id) && contains(panel, targetContext.getString(R.string.workspace_project_edit)))
+                dialog?.dismiss()
+            }; checks++
+            dialog = openDialog { checkNotNull(activity).showWorkflowManager(uiProjectRoot) }
+            waitForIdleSync()
+            onMain {
+                val panel = checkNotNull(dialog?.window?.decorView)
+                check(contains(panel, targetContext.getString(R.string.workflow_install)) && contains(panel, "workspace-overview"))
+                dialog?.dismiss()
+            }; checks++
+            dialog = openDialog { checkNotNull(activity).showAgentToolPolicyDialog() }
+            waitForIdleSync()
+            onMain {
+                val panel = checkNotNull(dialog?.window?.decorView)
+                check(contains(panel, "schemaVersion") && contains(panel, targetContext.getString(R.string.agent_policy_edit)))
+                dialog?.dismiss()
+            }; checks++
             stage="streaming-settings"
             var savedStream=false
             dialog = openDialog {
@@ -1283,6 +1373,16 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                     PluginStore.setToolsAllowed(pluginCtx, plugin.id, true)
                     PluginRegistry.refresh(pluginCtx)
                     check(PluginRegistry.canAutomate(plugin.id)); checks++
+                    PluginStore.setCapabilityAllowed(pluginCtx, plugin.id, PluginCapability.EXTRACT, false)
+                    val capDenied = try {
+                        WorkspaceContext.with(root) { PluginAccess.automated { PluginAccess.requirePlugin(plugin.id, PluginCapability.EXTRACT) } }
+                        false
+                    } catch (_: McpInputException) { true }
+                    check(capDenied && PluginRegistry.can(plugin.id, PluginCapability.LIST) &&
+                        !PluginRegistry.can(plugin.id, PluginCapability.EXTRACT)); checks++
+                    PluginStore.setCapabilityAllowed(pluginCtx, plugin.id, PluginCapability.EXTRACT, true)
+                    WorkspaceContext.with(root) { PluginAccess.automated { PluginAccess.requirePlugin(plugin.id, PluginCapability.EXTRACT) } }
+                    checks++
                     McpTasks { _, _ -> error("Plugin skill smoke should not queue uu work") }.use { pluginTasks ->
                         val pluginRuntime = WorkspaceSkillRuntime(McpWorkspace(root), pluginTasks, draftDir=File(root,".mcp-drafts"))
                         check(pluginRuntime.skills().any { it.name == "PLUGIN_SAMPLE_UUPK" }); checks++

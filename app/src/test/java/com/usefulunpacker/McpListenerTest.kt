@@ -73,7 +73,8 @@ class McpListenerTest {
             assertTrue(init.getJSONObject("capabilities").has("resources"))
             val tools = request(endpoint, listener.token, "tools/list").rpcResult().getJSONArray("tools")
             val toolNames = (0 until tools.length()).map { tools.getJSONObject(it).getString("name") }.toSet()
-            assertEquals(setOf("vn_guide", "skill_list", "skill_call", "reference_search", "reference_read"), toolNames)
+            assertTrue(toolNames.containsAll(setOf("vn_guide", "skill_list", "skill_call", "reference_search",
+                "reference_read", "scan_signatures", "write_text", "run_uut", "task_list", "task_retry", "task_skip", "task_resolve")))
             val resource = request(endpoint, listener.token, "resources/list").rpcResult()
                 .getJSONArray("resources").getJSONObject(0)
             assertEquals(VnGuide.URI, resource.getString("uri"))

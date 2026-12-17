@@ -144,7 +144,7 @@ internal class McpArchiveWorker(
         if (!source.isFile) throw mcpInputError("Archive input does not exist")
         val format = isVolumeFile(source) ?: detectFormat(source) ?: detectFormatByMagic(source)
             ?: throw mcpInputError("Unsupported archive format")
-        if (format.startsWith("plugin:")) PluginAccess.requireFormat(format)
+        if (format.startsWith("plugin:")) PluginAccess.requireFormat(format, PluginCapability.EXTRACT)
         else if (format !in FORMAT_LABELS.keys) throw McpInputException("Unsupported archive format: $format")
         // Multi-volume sets and sidecar-keyed formats (XP3 cxdec, INT exe, LPK SCRIPT.LPK) read adjacent files.
         verifyNoSymlinksIn(source.parentFile!!, task)
@@ -166,7 +166,7 @@ internal class McpArchiveWorker(
             throw mcpInputError("Encryption scheme (-e) is only supported for XP3")
         }
         if (format.startsWith("plugin:")) {
-            PluginAccess.requireFormat(format)
+            PluginAccess.requireFormat(format, PluginCapability.PACK)
             if (!source.exists()) throw mcpInputError("Pack source does not exist")
         } else if (format in SINGLE_FILE_COMPRESS) {
             if (!source.isFile) throw McpInputException("Format $format requires a single source file")
@@ -712,7 +712,7 @@ internal class McpArchiveWorker(
             str = str,
             fds = sessionFds,
             cacheDir = cacheDir,
-            defaultOutDir = cwd,
+            defaultOutDir = WorkspaceProject.open(workspace.root)?.artifactsDir ?: cwd,
             draftDir = draftDir,
             draftRoot = workspace.root,
             registerCancel = { cancelFn -> task.bindNativeCancel(cancelFn) },

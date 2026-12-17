@@ -1,6 +1,6 @@
 # UsefulUnpack
 
-> 開発バージョン：**7.3.0** · `versionCode 39`。この README は `main` のソースに対応します。配布 APK は [Releases](https://github.com/znso4pa/usefulunpack/releases)、[CI とローカル検証](docs/ci.md)も参照してください。
+> 開発バージョン：**7.4.0** · `versionCode 40`。この README は `main` のソースに対応します。配布 APK は [Releases](https://github.com/znso4pa/usefulunpack/releases)、[CI とローカル検証](docs/ci.md)も参照してください。
 
 [**中文**](README-zh.md) | [**English**](README.md) | [**繁體中文**](README-zh-TW.md) | [**日本語**](README-ja.md)
 

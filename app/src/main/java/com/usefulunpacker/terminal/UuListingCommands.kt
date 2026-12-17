@@ -113,7 +113,7 @@ private fun UuCommands.listEntries(
     val fmt = detectFormat(f) ?: detectFormatByMagic(f)
         ?: return Result(UuText.extractBadFormat(ctx.str, "-"), 1)
     if (fmt.startsWith("plugin:")) {
-        try { PluginAccess.requireFormat(fmt) } catch (e: McpInputException) {
+        try { PluginAccess.requireFormat(fmt, PluginCapability.LIST) } catch (e: McpInputException) {
             return Result(e.message ?: "PLUGIN_PERMISSION_REQUIRED", 1)
         }
     }

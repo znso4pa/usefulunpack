@@ -80,7 +80,8 @@ internal class TranslationDraft(snapshot: TranslationSnapshot) {
     private val bytes = snapshot.bytes.copyOf()
     val sourceEncoding = snapshot.sourceEncoding
     val outputEncoding = snapshot.outputEncoding
-    private val encoding = LineEditEncoding.forSnapshot(outputEncoding, bytes)
+    private val encoding = LineEditEncoding.forSnapshot(
+        outputEncoding, bytes, detectBomEncoding(bytes) == outputEncoding)
     val document: LineEditDocument
     private val edits = snapshot.edits.toMutableMap()
     private val history = snapshot.undo.toMutableList()

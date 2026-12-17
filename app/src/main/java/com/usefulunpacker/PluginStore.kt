@@ -19,6 +19,7 @@ internal data class LocalPlugin(
     val capabilities: Int,
     val abi: String,
     val library: String,
+    val sha256: String,
     val directory: File,
 ) {
     val canList get() = capabilities and 1 != 0
@@ -76,6 +77,7 @@ internal object PluginStore {
             capabilities = installed.optInt("capabilities", 0),
             abi = installed.optString("abi", ""),
             library = library,
+            sha256 = installed.optString("sha256", ""),
             directory = dir,
         )
     }
@@ -139,7 +141,11 @@ internal object PluginStore {
             require(relative.endsWith(".so", ignoreCase = true)) { "library must be a .so" }
             val source = File(stage, relative)
             require(source.isFile && source.canonicalFile.toPath().startsWith(stage.canonicalFile.toPath())) { "invalid plugin library path" }
-            val declaredHash = manifest.optString("sha256").trim().lowercase()
+            val declaredHash = when (val declared = manifest.opt("sha256")) {
+                is String -> declared.trim().lowercase()
+                is JSONObject -> declared.optString(abi).trim().lowercase()
+                else -> ""
+            }
             if (declaredHash.isNotEmpty()) {
                 require(Regex("[0-9a-f]{64}").matches(declaredHash)) { "invalid plugin sha256" }
                 require(sha256(source) == declaredHash) { "plugin library sha256 mismatch" }

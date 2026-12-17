@@ -6,7 +6,7 @@
 
 | 命令 | 输出 | 边界 |
 |---|---|---|
-| `uu inspect <file\|fN>` | JSON：头尾十六进制、尾部反转文件头候选、PE 深度结构（数据目录、导入/导出、资源、节熵、overlay）或 ELF 摘要（节、程序头、`DT_NEEDED`、动态符号） | 每侧最多 64 字节；结构字段均有数量和大小上限 |
+| `uu inspect <file\|fN>` | JSON：头尾十六进制、尾部反转文件头候选、PE 深度结构（数据目录、导入/导出、资源、节熵、overlay）或 ELF 摘要（节、程序头、`DT_NEEDED`、动态符号、notes/build-id、符号版本） | 每侧最多 64 字节；结构字段均有数量和大小上限 |
 | `uu entropy <file\|fN> [offset] [len]` | JSON：分块 Shannon 熵、最高/最低/均值、高熵区间、`nextOffset` | 每次最多 16 MiB / 256 块；高熵不等于加密 |
 | `uu strings <file\|fN> [min] [-e ENC] [-n max] [-a]` | 带偏移的可读串 | `ascii/utf8/utf16le/utf16be/shift_jis/gbk`；默认最多 8 MiB |
 | `uu struct <file\|fN> <schema.json> [offset]` | JSON：字段偏移、值、截断/溢出/未解析错误 | 声明式 Schema；不执行表达式或代码 |
@@ -14,11 +14,11 @@
 | `uu disasm <file\|fN> [offset] [len] [--arch x86\|x64] [--max N] [--text]` | JSON：PE 机器/节/入口、指令地址/原始字节/文本/分支目标；`--text` 输出可读表格 | PE `.exe/.dll` 自动识别 x86/x64；最多 4 KiB / 128 条；子集解码器，未知字节为 `.byte` |
 | `uu json <file.json> <path>` 或 `... \| json <path>` | 取字段/数组下标；支持 `summary.max`、`fields[0].offset` | 不做 jq 表达式或过滤器 |
 
-PE 的入口地址按 `imageBase + entryRva` 展示，PE32+ 的 64 位 imageBase 按十六进制字符串展示。PE 结构解析包含导入表、导出表、资源目录、数据目录、overlay 和节区熵摘要；ELF 解析包含 32/64 位头、节、程序头、依赖库和动态符号摘要。两者均为有界只读解析。反汇编结果中的分支/调用目标会额外带 `targetAddress` 与可映射时的 `targetOffset`；`--text` 在终端显示地址/字节/指令表格。反汇编结果是定位辅助，不是控制流、安全或兼容性结论。
+PE 的入口地址按 `imageBase + entryRva` 展示，PE32+ 的 64 位 imageBase 按十六进制字符串展示。PE 结构解析包含导入表、导出表、资源目录、数据目录、overlay 和节区熵摘要；ELF 解析包含 32/64 位头、节、程序头、依赖库、动态符号、notes/build-id 及版本定义/需求摘要（`buildId`、`notes`、`versionDefinitions`、`versionRequirements`、`versionedSymbols`，动态符号可带 `version`/`versionHidden`）。两者均为有界只读解析。反汇编结果中的分支/调用目标会额外带 `targetAddress` 与可映射时的 `targetOffset`；`--text` 在终端显示地址/字节/指令表格。反汇编结果是定位辅助，不是控制流、安全或兼容性结论。
 
 ## 文件界面
 
-长按文件、预览文件的选择菜单或文件信息弹窗中的「二进制分析」会打开只读分析面板，包含概览（格式/架构/入口/overlay/熵热图/节区）、反汇编（入口或偏移分页、分支目标提示、复制）、字符串（多编码、搜索、点击复制）和结构（PE/ELF 详情）四个标签。面板不写文件、不执行代码；它复用与 `uu`/MCP/Agent 相同的解析核心。
+长按文件、预览文件的选择菜单或文件信息弹窗中的「二进制分析」会打开只读分析面板，包含概览（格式/架构/入口/overlay/熵热图/节区；点击节区可跳转到对应文件偏移的反汇编）、反汇编（入口或偏移分页、十六进制跳转偏移输入、分支目标提示、复制）、字符串（多编码、搜索、点击复制）和结构（PE/ELF 详情；可复制 PE/ELF JSON 报告，PE 导入表按 DLL 折叠展开，ELF 展示 notes/build-id 与符号版本摘要）四个标签。面板不写文件、不执行代码；它复用与 `uu`/MCP/Agent 相同的解析核心。
 
 ## Schema 形状
 

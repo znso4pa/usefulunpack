@@ -19,6 +19,9 @@ internal object BinaryElf {
     private const val MAX_PROGRAM_HEADERS = 64
     private const val MAX_NEEDED = 48
     private const val MAX_SYMBOLS = 64
+    private const val MAX_NOTES = 32
+    private const val MAX_VERSIONS = 64
+    private const val MAX_NOTE_BYTES = 64 * 1024
     private const val MAX_STRING_TABLE = 256 * 1024
 
     private data class SectionInfo(
@@ -142,8 +145,64 @@ internal object BinaryElf {
     private fun sectionTypeName(type: Long): String = when (type) {
         0L -> "NULL"; 1L -> "PROGBITS"; 2L -> "SYMTAB"; 3L -> "STRTAB"; 4L -> "RELA"; 5L -> "HASH"
         6L -> "DYNAMIC"; 7L -> "NOTE"; 8L -> "NOBITS"; 9L -> "REL"; 11L -> "DYNSYM"; 14L -> "INIT_ARRAY"
-        15L -> "FINI_ARRAY"; 16L -> "PREINIT_ARRAY"; 0x6ffffff6L -> "GNU_HASH"; 0x6ffffffeL -> "VERNEED"
+        15L -> "FINI_ARRAY"; 16L -> "PREINIT_ARRAY"; 0x6ffffff6L -> "GNU_HASH"; 0x6ffffffdL -> "VERDEF"
+        0x6ffffffeL -> "VERNEED"; 0x6fffffffL -> "VERSYM"
         else -> "0x" + java.lang.Long.toUnsignedString(type, 16)
+    }
+
+    private fun noteTypeName(type: Long): String = when (type) {
+        1L -> "GNU_ABI_TAG"; 2L -> "GNU_HWCAP"; 3L -> "GNU_BUILD_ID"; 4L -> "GNU_GOLD_VERSION"
+        5L -> "GNU_PROPERTY_TYPE_0"; else -> "0x" + java.lang.Long.toUnsignedString(type, 16)
+    }
+
+    private fun hexBytes(bytes: ByteArray, start: Int, length: Int, limit: Int = 32): String {
+        val sb = StringBuilder()
+        val count = min(length, limit)
+        for (i in 0 until count) {
+            if (i > 0) sb.append(' ')
+            sb.append("%02x".format(bytes[start + i].toInt() and 0xFF))
+        }
+        if (length > limit) sb.append(" …")
+        return sb.toString()
+    }
+
+    private fun parseNotes(file: File, offset: Long, size: Long, fileSize: Long): JSONArray {
+        val out = JSONArray()
+        if (offset < 0 || size <= 0) return out
+        val length = min(size, MAX_NOTE_BYTES.toLong()).toInt()
+        val data = readRange(file, offset, length) ?: return out
+        var at = 0
+        while (at + 12 <= data.size && out.length() < MAX_NOTES) {
+            val namesz = u32(data, at, false).toInt()
+            val descsz = u32(data, at + 4, false).toInt()
+            val type = u32(data, at + 8, false)
+            if (namesz < 0 || descsz < 0 || namesz > 1024 || descsz > 4096) break
+            val nameStart = at + 12
+            val namePadded = ((namesz.toLong() + 3L) / 4L * 4L).toInt()
+            val descStart = nameStart + namePadded
+            val descPadded = ((descsz.toLong() + 3L) / 4L * 4L).toInt()
+            val next = descStart + descPadded
+            if (nameStart < 0 || descStart < nameStart || next <= at || next > data.size) break
+            val nameEnd = (0 until namesz).firstOrNull { data[nameStart + it].toInt() == 0 } ?: namesz
+            val name = String(data, nameStart, nameEnd, StandardCharsets.UTF_8)
+                .map { if (it.code in 0x20..0x7E) it else '?' }.joinToString("")
+            val desc = if (descsz in 1..data.size - descStart) hexBytes(data, descStart, descsz) else ""
+            out.put(JSONObject()
+                .put("name", name.take(64))
+                .put("type", type)
+                .put("typeName", noteTypeName(type))
+                .put("desc", desc)
+                .put("size", descsz))
+            at = next
+        }
+        return out
+    }
+
+    private fun readStringTable(file: File, section: SectionInfo, fileSize: Long): ByteArray? {
+        if (section.offset !in 0..fileSize || section.size <= 0) return null
+        val length = min(section.size, MAX_STRING_TABLE.toLong()).toInt()
+        if (length <= 0) return null
+        return readRange(file, section.offset, length)
     }
 
     private fun programTypeName(type: Long): String = when (type) {
@@ -265,6 +324,129 @@ internal object BinaryElf {
             return null
         }
 
+        val versionNames = HashMap<Int, String>()
+        val versionDefinitions = JSONArray()
+        val versionRequirements = JSONArray()
+        var versionedSymbols = 0
+
+        fun readSectionBytes(sec: SectionInfo, limit: Int): ByteArray? {
+            if (sec.offset !in 0..fileSize || sec.size <= 0) return null
+            val length = min(sec.size, limit.toLong()).toInt()
+            if (length <= 0) return null
+            return readRange(file, sec.offset, length)
+        }
+
+        fun linkedStrings(sec: SectionInfo): ByteArray? {
+            val linked = namedSections.getOrNull(sec.link) ?: return null
+            return readStringTable(file, linked, fileSize)
+        }
+
+        namedSections.firstOrNull { it.type == 0x6ffffffdL }?.let { verdef ->
+            val data = readSectionBytes(verdef, MAX_STRING_TABLE)
+            val strings = linkedStrings(verdef)
+            if (data != null && strings != null) {
+                var at = 0
+                var count = 0
+                while (at + 20 <= data.size && count < MAX_VERSIONS) {
+                    val ndx = u16(data, at + 4, big)
+                    val auxCount = u16(data, at + 6, big)
+                    val aux = u32(data, at + 12, big).toInt()
+                    val next = u32(data, at + 16, big).toInt()
+                    if (auxCount > 0 && aux >= 0 && aux <= data.size - at - 8) {
+                        val name = cString(strings, u32(data, at + aux, big).toInt(), 256)
+                        if (!name.isNullOrEmpty()) {
+                            versionNames[ndx] = name
+                            if (versionDefinitions.length() < MAX_VERSIONS &&
+                                (0 until versionDefinitions.length()).none { versionDefinitions.optString(it) == name }) {
+                                versionDefinitions.put(name)
+                            }
+                        }
+                    }
+                    count++
+                    if (next <= 0) break
+                    val nextAt = at + next
+                    if (nextAt <= at) break
+                    at = nextAt
+                }
+            }
+        }
+        namedSections.firstOrNull { it.type == 0x6ffffffeL }?.let { verneed ->
+            val data = readSectionBytes(verneed, MAX_STRING_TABLE)
+            val strings = linkedStrings(verneed)
+            if (data != null && strings != null) {
+                var at = 0
+                var count = 0
+                while (at + 16 <= data.size && count < MAX_VERSIONS) {
+                    val auxCount = u16(data, at + 2, big)
+                    val fileOff = u32(data, at + 4, big).toInt()
+                    val aux = u32(data, at + 8, big).toInt()
+                    val next = u32(data, at + 12, big).toInt()
+                    val fileName = cString(strings, fileOff, 256).orEmpty()
+                    val versions = JSONArray()
+                    var auxAt = if (aux >= 0 && at + aux + 16 <= data.size) at + aux else -1
+                    var auxSeen = 0
+                    while (auxAt >= 0 && auxSeen < auxCount && auxSeen < MAX_VERSIONS && auxAt + 16 <= data.size) {
+                        val other = u16(data, auxAt + 6, big) and 0x7FFF
+                        val versionName = cString(strings, u32(data, auxAt + 8, big).toInt(), 256)
+                        val auxNext = u32(data, auxAt + 12, big).toInt()
+                        if (!versionName.isNullOrEmpty()) {
+                            versionNames[other] = versionName
+                            if (versions.length() < MAX_VERSIONS &&
+                                (0 until versions.length()).none { versions.optString(it) == versionName }) {
+                                versions.put(versionName)
+                            }
+                        }
+                        auxSeen++
+                        if (auxNext <= 0) break
+                        val nextAux = auxAt + auxNext
+                        if (nextAux <= auxAt) break
+                        auxAt = nextAux
+                    }
+                    if (fileName.isNotEmpty() || versions.length() > 0) {
+                        versionRequirements.put(JSONObject().put("file", fileName).put("versions", versions))
+                    }
+                    count++
+                    if (next <= 0) break
+                    val nextAt = at + next
+                    if (nextAt <= at) break
+                    at = nextAt
+                }
+            }
+        }
+        val versymSection = namedSections.firstOrNull { it.type == 0x6fffffffL }
+        val versymBytes = versymSection?.let { readSectionBytes(it, MAX_SYMBOLS * 2 + 64) }
+
+        val notes = JSONArray()
+        fun appendNotes(parsed: JSONArray) {
+            for (i in 0 until parsed.length()) {
+                if (notes.length() >= MAX_NOTES) return
+                notes.put(parsed.get(i))
+            }
+        }
+        for (s in namedSections) {
+            if (s.type == 7L && s.size > 0 && notes.length() < MAX_NOTES) {
+                appendNotes(parseNotes(file, s.offset, s.size, fileSize))
+            }
+        }
+        if (notes.length() == 0) {
+            for (p in programHeaders) {
+                if (p.type == 4L && p.filesz > 0 && notes.length() < MAX_NOTES) {
+                    appendNotes(parseNotes(file, p.offset, p.filesz, fileSize))
+                }
+            }
+        }
+        var buildId: String? = null
+        for (i in 0 until notes.length()) {
+            val note = notes.getJSONObject(i)
+            if (note.optString("name") == "GNU" && note.optLong("type") == 3L) {
+                val desc = note.optString("desc")
+                if (desc.isNotEmpty() && !desc.contains('…')) {
+                    val raw = desc.replace(" ", "")
+                    if (raw.isNotEmpty() && raw.length % 2 == 0) buildId = raw
+                }
+            }
+        }
+
         val entryLong = if (entry.bitLength() <= 63) entry.toLong() else null
         val entryOffset = entryLong?.let { if (it == 0L) null else vaddrToOffset(it) }
 
@@ -328,14 +510,25 @@ internal object BinaryElf {
                     } else {
                         Triple(BigInteger.valueOf(u32(raw, at + 4, big)), BigInteger.valueOf(u32(raw, at + 8, big)), u16(raw, at + 14, big))
                     }
-                    symbols.put(JSONObject()
+                    val symbol = JSONObject()
                         .put("name", name.take(160))
                         .put("value", hex(value))
                         .put("size", size)
                         .put("type", symbolTypeName(info and 0xF))
                         .put("bind", symbolBindName(info ushr 4))
                         .put("defined", shndx != 0)
-                        .put("index", shndx))
+                        .put("index", shndx)
+                    if (versymBytes != null && i * 2 + 1 < versymBytes.size) {
+                        val rawVersion = u16(versymBytes, i * 2, big)
+                        val versionIndex = rawVersion and 0x7FFF
+                        if (versionIndex > 0) {
+                            symbol.put("versionIndex", versionIndex)
+                            if (versionIndex > 1) versionedSymbols++
+                            versionNames[versionIndex]?.let { symbol.put("version", it) }
+                            if (rawVersion and 0x8000 != 0) symbol.put("versionHidden", true)
+                        }
+                    }
+                    symbols.put(symbol)
                 }
             }
         }
@@ -389,6 +582,11 @@ internal object BinaryElf {
             .put("programHeaders", programsJson)
             .put("symbolsTruncated", dynsymSection != null && dynsymSection.size > MAX_SYMBOLS * (if (is64) 24 else 16))
             .put("symbols", symbols)
+            .put("buildId", buildId ?: JSONObject.NULL)
+            .put("notes", notes)
+            .put("versionDefinitions", versionDefinitions)
+            .put("versionRequirements", versionRequirements)
+            .put("versionedSymbols", versionedSymbols)
         return out
     }
 }

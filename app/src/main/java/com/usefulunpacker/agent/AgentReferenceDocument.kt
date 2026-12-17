@@ -71,6 +71,9 @@ internal enum class AgentReferenceDocument(
 
     BYTE_OFFSETS(R.string.agent_document_byte_offsets, R.string.agent_document_byte_offsets_summary,
         "byte offset hex dd skip count seek absolute relative 字节偏移 字节区间", "byte-offsets.md"),
+    TRANSLATION_DRAFT(R.string.agent_document_translation_draft, R.string.agent_document_translation_draft_summary,
+        "translation draft TRANSLATION_DRAFT uu draft propose export revision encode placeholder 翻译草稿 翻訳下書き",
+        "translation-draft.md"),
     BINARY_ANALYSIS(R.string.agent_document_binary_analysis, R.string.agent_document_binary_analysis_summary,
         "binary PE MZ EXE DLL x86 x64 disasm entropy strings struct schema hex inspect BINARY_INSPECT BINARY_DISASM 二进制 バイナリ",
         "binary-analysis.md"),

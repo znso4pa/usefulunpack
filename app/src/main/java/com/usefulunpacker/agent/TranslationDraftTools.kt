@@ -298,7 +298,16 @@ internal class TranslationDraftTools(
                 val id = stringArg(args, "id") ?: throw IllegalArgumentException("MISSING_ID")
                 val draft = load(id)
                 val text = try { draft.preview() } catch (e: TranslationProblem) { throw IllegalArgumentException(e.reason) }
-                JSONObject().put("id", id).put("revision", draft.revision).put("text", text)
+                val offset = intArg(args, "offset", 0, 0, maxOf(0, text.length))
+                val maxLength = intArg(args, "maxLength", 256 * 1024, 1, 1024 * 1024)
+                val end = minOf(text.length, offset + maxLength)
+                JSONObject()
+                    .put("id", id)
+                    .put("revision", draft.revision)
+                    .put("offset", offset)
+                    .put("text", text.substring(offset, end))
+                    .put("nextOffset", if (end < text.length) end else JSONObject.NULL)
+                    .put("eof", end >= text.length)
             }
             "check" -> {
                 val id = stringArg(args, "id") ?: throw IllegalArgumentException("MISSING_ID")

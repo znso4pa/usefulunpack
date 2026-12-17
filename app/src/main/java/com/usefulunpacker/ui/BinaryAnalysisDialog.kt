@@ -425,6 +425,9 @@ private class BinaryAnalysisPanel(
             if (interpreter != null) facts += activity.getString(R.string.binary_analysis_overview_interpreter) to interpreter
             val symbols = elf.optJSONArray("symbols")?.length() ?: 0
             if (symbols > 0) facts += activity.getString(R.string.binary_analysis_overview_symbols) to symbols.toString()
+            elf.optString("buildId").takeIf { it.isNotEmpty() && it != "null" }?.let {
+                facts += activity.getString(R.string.binary_analysis_overview_build_id) to it
+            }
         }
         if (facts.isNotEmpty()) {
             val card = card()
@@ -454,6 +457,8 @@ private class BinaryAnalysisPanel(
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                     setPadding(0, dp(7), 0, dp(7))
+                    isClickable = true
+                    setOnClickListener { jumpDisasmTo(offset.coerceAtLeast(0L)) }
                 }
                 val left = LinearLayout(activity).apply {
                     orientation = LinearLayout.VERTICAL
@@ -509,7 +514,13 @@ private class BinaryAnalysisPanel(
             })
             return root
         }
-        val instructions = report?.optJSONArray("instructions") ?: JSONArray()
+        if (report == null) {
+            root.addView(text(activity.getString(R.string.binary_analysis_loading), 12f, C["secondary"]!!).apply {
+                setPadding(dp(8), dp(24), dp(8), dp(24))
+            })
+            return root
+        }
+        val instructions = report.optJSONArray("instructions") ?: JSONArray()
         val errors = report?.optJSONArray("errors") ?: JSONArray()
         val startOffset = binaryJsonLong(report?.opt("offset")) ?: disasmOffset ?: 0L
         val pageLength = report?.optInt("length")?.coerceAtLeast(1) ?: 256
@@ -518,13 +529,13 @@ private class BinaryAnalysisPanel(
             actionStyle = ActionStyle.SECONDARY
             setText(R.string.binary_analysis_disasm_prev)
             isEnabled = startOffset > 0L
-            setOnClickListener { loadDisasmPage((startOffset - 256L).coerceAtLeast(0L)) }
+            setOnClickListener { jumpDisasmTo((startOffset - 256L).coerceAtLeast(0L)) }
         }
         val next = UuButton(activity).apply {
             actionStyle = ActionStyle.SECONDARY
             setText(R.string.binary_analysis_disasm_next)
             isEnabled = startOffset + pageLength < file.length() && errors.length() == 0
-            setOnClickListener { loadDisasmPage(startOffset + pageLength) }
+            setOnClickListener { jumpDisasmTo(startOffset + pageLength) }
         }
         val copyAll = UuButton(activity).apply {
             actionStyle = ActionStyle.TEXT
@@ -539,7 +550,36 @@ private class BinaryAnalysisPanel(
         top.addView(prev)
         top.addView(next)
         top.addView(copyAll)
-        root.addView(top, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(8) })
+        root.addView(top, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(6) })
+
+        val jumpInput = UuTextField(activity).apply {
+            setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_GO
+            setHint(R.string.binary_analysis_disasm_jump_hint)
+        }
+        fun submitJump() {
+            val raw = jumpInput.text?.toString()?.trim()?.removePrefix("0x")?.removePrefix("0X").orEmpty()
+            val parsed = raw.toLongOrNull(16)
+            if (parsed == null || parsed < 0 || parsed >= file.length()) {
+                UuNotice.makeText(activity, R.string.binary_analysis_disasm_jump_invalid, android.widget.Toast.LENGTH_SHORT).show()
+            } else {
+                jumpDisasmTo(parsed)
+            }
+        }
+        jumpInput.setOnEditorActionListener { _, _, _ -> submitJump(); true }
+        val jumpButton = UuButton(activity).apply {
+            actionStyle = ActionStyle.SECONDARY
+            setText(R.string.binary_analysis_disasm_jump)
+            setOnClickListener { submitJump() }
+        }
+        val jumpRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(jumpInput, LinearLayout.LayoutParams(0, WRAP, 1f))
+            addView(jumpButton, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(6) })
+        }
+        root.addView(jumpRow, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(8) })
 
         if (errors.length() > 0 || instructions.length() == 0) {
             val message = if (errors.length() > 0) {
@@ -616,6 +656,14 @@ private class BinaryAnalysisPanel(
         return sb.toString().trimEnd('\n')
     }
 
+    private fun jumpDisasmTo(offset: Long) {
+        val clamped = offset.coerceIn(0L, maxOf(0L, file.length() - 1))
+        disasmReport = null
+        disasmOffset = clamped
+        renderTab(1)
+        loadDisasmPage(clamped)
+    }
+
     private fun loadDisasmPage(offset: Long) {
         val arch = disasmArch ?: return
         val generation = ++disasmGeneration
@@ -629,8 +677,20 @@ private class BinaryAnalysisPanel(
                     disasmOffset = binaryJsonLong(report.opt("offset")) ?: offset
                     if (currentTab == 1) renderTab(1)
                 }
-            } catch (_: Exception) {
-                // Keep the previous page; a bounds error is already shown as an empty report by the core.
+            } catch (e: Exception) {
+                activity.runFeatureOnUiThread {
+                    if (activity.isFinishing || activity.isDestroyed) return@runFeatureOnUiThread
+                    if (dialog?.isShowing != true || cancelled.get() || generation != disasmGeneration) return@runFeatureOnUiThread
+                    disasmReport = JSONObject()
+                        .put("offset", offset)
+                        .put("length", 0)
+                        .put("instructions", JSONArray())
+                        .put("errors", JSONArray().put(JSONObject()
+                            .put("code", "DISASM_FAILED")
+                            .put("detail", e.javaClass.simpleName)))
+                    disasmOffset = offset
+                    if (currentTab == 1) renderTab(1)
+                }
             }
         }
     }
@@ -753,6 +813,31 @@ private class BinaryAnalysisPanel(
                 background = roundedBg(dp(12), C["bg_surface_dark"]!!, dp(1), C["hairline"]!!)
             })
         }
+        val copyRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) }
+        }
+        if (s.pe != null) {
+            copyRow.addView(UuButton(activity).apply {
+                actionStyle = ActionStyle.SECONDARY
+                setText(R.string.binary_analysis_copy_pe_json)
+                setOnClickListener {
+                    copyToClipboard(activity, s.pe.toString(2))
+                    UuNotice.makeText(activity, R.string.binary_analysis_copied, android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }, LinearLayout.LayoutParams(0, WRAP, 1f))
+        }
+        if (s.elf != null) {
+            copyRow.addView(UuButton(activity).apply {
+                actionStyle = ActionStyle.SECONDARY
+                setText(R.string.binary_analysis_copy_elf_json)
+                setOnClickListener {
+                    copyToClipboard(activity, s.elf.toString(2))
+                    UuNotice.makeText(activity, R.string.binary_analysis_copied, android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }, LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (s.pe != null) marginStart = dp(6) })
+        }
+        if (copyRow.childCount > 0) col.addView(copyRow)
         s.pe?.let { pe ->
             addBlock(activity.getString(R.string.binary_analysis_structure_pe), buildString {
                 appendLine("format   ${pe.optString("format")}  ${pe.optString("arch")}  machine ${pe.optString("machine")}")
@@ -766,21 +851,6 @@ private class BinaryAnalysisPanel(
                     for (i in 0 until dirs.length()) {
                         val d = dirs.getJSONObject(i)
                         appendLine("  ${d.optInt("index")}  ${d.optString("name").padEnd(24)} ${d.optString("rva").padEnd(12)} ${d.optLong("size")}")
-                    }
-                }
-                val imports = pe.optJSONArray("imports") ?: JSONArray()
-                if (imports.length() > 0) {
-                    appendLine()
-                    appendLine("IMPORTS")
-                    for (i in 0 until imports.length()) {
-                        val imp = imports.getJSONObject(i)
-                        appendLine("  ${imp.optString("dll")}")
-                        val funcs = imp.optJSONArray("functions") ?: JSONArray()
-                        val labels = (0 until funcs.length()).map { index ->
-                            val f = funcs.getJSONObject(index)
-                            if (f.has("ordinal")) "#${f.optInt("ordinal")}" else f.optString("name").ifEmpty { f.optString("rva") }
-                        }
-                        if (labels.isNotEmpty()) appendLine("    " + labels.joinToString(", "))
                     }
                 }
                 pe.optJSONObject("exports")?.let { exp ->
@@ -802,6 +872,46 @@ private class BinaryAnalysisPanel(
                     })
                 }
             })
+            val imports = pe.optJSONArray("imports") ?: JSONArray()
+            if (imports.length() > 0) {
+                col.addView(sectionTitle("IMPORTS"))
+                for (i in 0 until imports.length()) {
+                    val imp = imports.getJSONObject(i)
+                    val funcs = imp.optJSONArray("functions") ?: JSONArray()
+                    val labels = (0 until funcs.length()).map { index ->
+                        val f = funcs.getJSONObject(index)
+                        if (f.has("ordinal")) "#${f.optInt("ordinal")}" else f.optString("name").ifEmpty { f.optString("rva") }
+                    }
+                    val arrow = text("▸", 12f, C["accent"]!!, mono = true, bold = true)
+                    val group = LinearLayout(activity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(12), dp(9), dp(12), dp(9))
+                        background = roundedBg(dp(12), C["bg_surface_dark"]!!, dp(1), C["hairline"]!!)
+                        layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(6) }
+                    }
+                    val header = LinearLayout(activity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        isClickable = true
+                        addView(arrow, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(8) })
+                        addView(text("${imp.optString("dll")}  (${funcs.length()})", 11f, C["primary"]!!, mono = true, bold = true),
+                            LinearLayout.LayoutParams(0, WRAP, 1f))
+                    }
+                    val body = text(labels.joinToString(", "), 10f, C["secondary"]!!, mono = true).apply {
+                        visibility = View.GONE
+                        setPadding(0, dp(7), 0, 0)
+                        setTextIsSelectable(true)
+                    }
+                    header.setOnClickListener {
+                        val expand = body.visibility != View.VISIBLE
+                        body.visibility = if (expand) View.VISIBLE else View.GONE
+                        arrow.text = if (expand) "▾" else "▸"
+                    }
+                    group.addView(header)
+                    group.addView(body)
+                    col.addView(group)
+                }
+            }
         }
         s.elf?.let { elf ->
             addBlock(activity.getString(R.string.binary_analysis_structure_elf), buildString {
@@ -811,6 +921,33 @@ private class BinaryAnalysisPanel(
                 elf.optString("soname").takeIf { it.isNotEmpty() && it != "null" }?.let { appendLine("soname   $it") }
                 elf.optString("rpath").takeIf { it.isNotEmpty() && it != "null" }?.let { appendLine("rpath    $it") }
                 elf.optString("runpath").takeIf { it.isNotEmpty() && it != "null" }?.let { appendLine("runpath  $it") }
+                elf.optString("buildId").takeIf { it.isNotEmpty() && it != "null" }?.let { appendLine("buildid  $it") }
+                val notes = elf.optJSONArray("notes") ?: JSONArray()
+                if (notes.length() > 0) {
+                    appendLine()
+                    appendLine("NOTES")
+                    for (i in 0 until notes.length()) {
+                        val note = notes.getJSONObject(i)
+                        appendLine("  ${note.optString("name").padEnd(8)} ${note.optString("typeName").padEnd(18)} ${note.optString("desc").take(80)}")
+                    }
+                }
+                val versionDefs = elf.optJSONArray("versionDefinitions") ?: JSONArray()
+                if (versionDefs.length() > 0) {
+                    appendLine()
+                    appendLine("VERSION DEFINITIONS")
+                    appendLine("  " + (0 until versionDefs.length()).joinToString(", ") { versionDefs.optString(it) })
+                }
+                val versionReqs = elf.optJSONArray("versionRequirements") ?: JSONArray()
+                if (versionReqs.length() > 0) {
+                    appendLine()
+                    appendLine("VERSION REQUIREMENTS")
+                    for (i in 0 until versionReqs.length()) {
+                        val req = versionReqs.getJSONObject(i)
+                        val versions = req.optJSONArray("versions") ?: JSONArray()
+                        val labels = (0 until versions.length()).joinToString(", ") { versions.optString(it) }
+                        appendLine("  ${req.optString("file")}: $labels")
+                    }
+                }
                 val needed = elf.optJSONArray("needed") ?: JSONArray()
                 if (needed.length() > 0) {
                     appendLine()

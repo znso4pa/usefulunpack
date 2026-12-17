@@ -81,6 +81,20 @@ else
 end
 ```
 
+### 翻译草稿示例
+
+`TRANSLATION_DRAFT` 与 `uu draft` 使用同一个有界草稿实现。MCP 调用顺序示例：
+
+```json
+{"action":"open","path":"scenario/start.ks","sourceEncoding":"UTF-8","outputEncoding":"UTF-8"}
+{"action":"read","id":"DRAFT_ID","first":0,"count":2}
+{"action":"propose","id":"DRAFT_ID","first":0,"count":1,"expectedRevision":0,"translations":["Bonjour {name}"]}
+{"action":"check","id":"DRAFT_ID"}
+{"action":"export","id":"DRAFT_ID"}
+```
+
+`edit`、`propose`、`confirm` 必须带当前 `expectedRevision`；`preview` 支持 `offset`/`maxLength` 分页；`export` 只在源文件字节未变且路径位于工作区时生成 `name.edited.ext`。草稿保存在应用私有目录，不进入模型会话历史。
+
 MCP 端完整支持 **全部已注册的 `uu` 命令**（`fmt / help / docs / info / l / cat / hash / grep / cp / mv / rn / rm / mkdir / tree / du / stat / x / c / set / scan / cso / audio / video / enc / mvdec / rmd / add / find / diff / dircmp / check / hex / dd / cmp / strings / inspect / entropy / struct / json / disasm / draft / sed / tr / guess / img / fd / b64`）与 **`uu run`**，以及完整的 **UUT 脚本语言**（`set` 变量、`$(...)` 命令捕获、整数算术、`if / elif / else / end`、`if [not] exist`、`for ... in <通配 | 1..N | $(...)> ... end`、`while ... end`、`break / continue / return`、`$1..$n / $argc / $args / $?`、`&& / || / ;` 串联、`| grep/head/tail/wc/sort` 管道、`> / >>` 重定向，以及 `uu / ls / cd / pwd / help / echo` 内建命令）。所有路径均在工作区沙箱内解析，禁止符号链接越界和任意系统 shell 命令。
 
 ### 项目汉化检查

@@ -16,13 +16,19 @@ for pair in "aarch64-linux-android:arm64-v8a" "armv7-linux-androideabi:armeabi-v
   cargo ndk --target "$target" --platform 26 build --release -p archive_plugin-sample
   cp -f "target/$target/release/libarchive_plugin_sample.so" "$OUT/lib/$abi/"
 done
-cat > "$OUT/plugin.json" <<'JSON'
+ARM64_SHA=$(shasum -a 256 "$OUT/lib/arm64-v8a/libarchive_plugin_sample.so" | awk '{print $1}')
+ARMV7_SHA=$(shasum -a 256 "$OUT/lib/armeabi-v7a/libarchive_plugin_sample.so" | awk '{print $1}')
+cat > "$OUT/plugin.json" <<JSON
 {
   "id": "sample-uupk",
   "name": "Sample UUPK",
   "version": "1.0",
   "abi": 2,
   "extensions": ["uupk"],
+  "sha256": {
+    "arm64-v8a": "$ARM64_SHA",
+    "armeabi-v7a": "$ARMV7_SHA"
+  },
   "library": {
     "arm64-v8a": "lib/arm64-v8a/libarchive_plugin_sample.so",
     "armeabi-v7a": "lib/armeabi-v7a/libarchive_plugin_sample.so"

@@ -38,7 +38,10 @@ lib/armeabi-v7a/libmy_plugin.so
   "name": "Sample UUPK",
   "version": "1.0",
   "abi": 2,
-  "sha256": "<64-hex SHA-256 of the selected .so>",
+  "sha256": {
+    "arm64-v8a": "<64-hex SHA-256 of the arm64 .so>",
+    "armeabi-v7a": "<64-hex SHA-256 of the armv7 .so>"
+  },
   "extensions": ["uupk"],
   "library": {
     "arm64-v8a": "lib/arm64-v8a/libarchive_plugin_sample.so",
@@ -50,8 +53,9 @@ lib/armeabi-v7a/libmy_plugin.so
 The app reads `plugin.json`, chooses the first `Build.SUPPORTED_ABIS` entry
 present in `library`, probes the `.so` through the ABI, and only then moves the
 package under `noBackupFilesDir/local-plugins/<id>/`. If `plugin.json` carries
-`sha256` (recommended), it must be a 64-character lowercase hex SHA-256 of the
-chosen `.so` or installation is refused. The installed record pins the `.so`
+`sha256` (recommended), it must be either a 64-character lowercase hex SHA-256
+of the chosen `.so` (single-ABI package) or an object keyed by ABI with the hash
+for each shipped library; a mismatch refuses installation. The installed record pins the `.so`
 SHA-256 and verifies it before every later native call. Limits: 64 MiB zip,
 128 MiB extracted, 64 entries (directories included), 32 MiB per file, 64 KiB
 manifest, safe relative paths only. Installation requires an explicit

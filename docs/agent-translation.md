@@ -141,6 +141,19 @@ Keep this line unchanged.
 
 底层草稿、快照与结构化批次接口可复用。本地 MCP 提供 `TRANSLATION_DRAFT` 技能（动作 open/list/status/read/edit/propose/confirm/undo/reset/profile/preview/check/export/delete），UU/UUT 同样提供 `uu draft <action>`；草稿保存在应用私有目录，源文件只读，仅显式 export 才在源文件旁生成并校验 `name.edited.ext` 副本。写入类动作必须带 `expectedRevision` 防过期覆盖；读取最多 8 行/16 KiB，提案批最多 8 行/12 KiB，预览/检查/导出沿用应用内同一校验与撤销历史。
 
+UUT 示例（只在本机执行，不调用模型）：
+
+```uut
+set draft = $(uu draft open scenario/start.ks --source UTF-8 --target UTF-8 | json id)
+set rev = $(uu draft status $draft | json revision)
+uu draft read $draft 0 2
+set rev = $(uu draft propose $draft 0 1 "Bonjour {name}" --rev $rev | json revision)
+uu draft check $draft
+uu draft export $draft
+```
+
+`edit`/`propose`/`confirm` 的 `--rev` 必须是最近一次读到的修订；源文件在打开后被外部修改时，`export` 会以 `STALE_SOURCE` 拒绝，草稿本身仍保留。`preview` 可用 MCP 的 `offset`/`maxLength` 分页；`check` 只返回行号与规则代码，不返回正文。
+
 此前基线：408 项主机单测、22 项真机离线检查通过；真实模型在独立会话完成小批次翻译及最终反馈复测，用量和修复前失败记录见[公开 Token 矩阵](agent-token-matrix.md#翻译工作台真实模型反馈复查)。这不代表长文件翻译质量验收。
 
 本次加入本地检查与逐行审阅并整理 UI 后，425 项主机单测通过，Lint 0 错误；四语言资源、教程与共用组件门禁通过。签名 Release 在单台 Android 平板通过 31 项离线验收，另抽查横竖屏、嵌套菜单的背景拦截、行菜单跨 Tab 隐藏恢复和重开草稿。合成文本的手改副本逐字节匹配独立替换参考，原件、命名标记、空行、CRLF 及末尾换行保持。发现的紧凑布局焦点问题已先由真机用例复现失败，修复后通过。新增检查不调用模型，没有新增计费用量样本；其他机型与大字体组合仍需验证。

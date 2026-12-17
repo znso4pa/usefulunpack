@@ -120,6 +120,40 @@ class TranslationDraftToolsTest {
         assertEquals("Hello {name}\nKeep\nMore\n", File(root, "script.txt").readText())
     }
 
+    @Test fun encodingPreviewPagingStaleSourceAndExportCollision() {
+        val root = tmp.newFolder("ws-encoding")
+        val drafts = File(tmp.root, "drafts-encoding")
+        val source = File(root, "jp.txt")
+        source.writeBytes(byteArrayOf(0xFF.toByte(), 0xFE.toByte()) +
+            "こんにちは {name}\nKeep\n".toByteArray(Charsets.UTF_16LE))
+        val tools = TranslationDraftTools(drafts, root)
+        val opened = tools.execute(JSONObject().put("action", "open").put("path", "jp.txt")
+            .put("sourceEncoding", "UTF-16").put("outputEncoding", "UTF-8"))
+        val id = opened.getString("id")
+        assertEquals("UTF-16", opened.getString("sourceEncoding"))
+        assertEquals("UTF-8", opened.getString("outputEncoding"))
+        val page1 = tools.execute(JSONObject().put("action", "preview").put("id", id).put("offset", 0).put("maxLength", 2))
+        assertFalse(page1.getBoolean("eof"))
+        assertEquals(2, page1.getInt("nextOffset"))
+        val page2 = tools.execute(JSONObject().put("action", "preview").put("id", id)
+            .put("offset", page1.getInt("nextOffset")).put("maxLength", 1024))
+        assertTrue(page2.getBoolean("eof"))
+        assertEquals(page1.getString("text") + page2.getString("text"), "こんにちは {name}\nKeep\n")
+        val rev = opened.getLong("revision")
+        assertThrows(IllegalArgumentException::class.java) {
+            tools.execute(JSONObject().put("action", "propose").put("id", id).put("first", 0).put("count", 1)
+                .put("expectedRevision", rev).put("translations", JSONArray().put("Bonjour")))
+        }
+        val first = tools.execute(JSONObject().put("action", "export").put("id", id))
+        val second = tools.execute(JSONObject().put("action", "export").put("id", id))
+        assertNotEquals(first.getString("name"), second.getString("name"))
+        assertEquals("こんにちは {name}\nKeep\n", File(root, first.getString("name")).readText())
+        source.writeText("changed\n")
+        assertThrows(IllegalArgumentException::class.java) {
+            tools.execute(JSONObject().put("action", "export").put("id", id))
+        }
+    }
+
     @Test fun checkReturnsBoundedMetadataNotDocumentText() {
         val (root, drafts) = workspace()
         val tools = TranslationDraftTools(drafts, root)

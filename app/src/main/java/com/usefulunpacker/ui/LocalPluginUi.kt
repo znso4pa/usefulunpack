@@ -116,6 +116,7 @@ private fun MainActivity.showPluginDetail(plugin: LocalPlugin) {
         UuMetrics.text(this)
         text = buildString {
             append(getString(R.string.plugins_abi, plugin.abi)).append('\n')
+            if (plugin.sha256.length == 64) append("SHA-256  ").append(plugin.sha256.take(16)).append("…\n")
             append(getString(R.string.plugins_extensions, plugin.extensions.joinToString(", "))).append('\n')
             append(getString(R.string.plugins_capabilities,
                 if (plugin.canList) getString(R.string.plugins_yes) else getString(R.string.plugins_no),

@@ -103,6 +103,124 @@ class BinaryElfTest {
         }
     }
 
+    @Test fun notesBuildIdAndSymbolVersionsAreSummarized() {
+        val out = ByteArray(0x800)
+        val bb = ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN)
+        out[0] = 0x7F
+        out[1] = 'E'.code.toByte(); out[2] = 'L'.code.toByte(); out[3] = 'F'.code.toByte()
+        out[4] = 2; out[5] = 1; out[6] = 1
+        bb.putShort(16, 2)
+        bb.putShort(18, 62)
+        bb.putInt(20, 1)
+        bb.putLong(24, 0x401000L)
+        bb.putLong(32, 0x40L)
+        bb.putLong(40, 0x500L)
+        bb.putShort(52, 64)
+        bb.putShort(54, 56)
+        bb.putShort(56, 1)
+        bb.putShort(58, 64)
+        bb.putShort(60, 9)
+        bb.putShort(62, 8)
+        bb.putInt(0x40, 1)
+        bb.putInt(0x44, 5)
+        bb.putLong(0x48, 0x300L)
+        bb.putLong(0x50, 0x401000L)
+        bb.putLong(0x58, 0x401000L)
+        bb.putLong(0x60, 4L)
+        bb.putLong(0x68, 4L)
+        bb.putLong(0x70, 0x1000L)
+
+        val dynstr = "\u0000libc.so.6\u0000puts\u0000read\u0000GLIBC_2.2.5\u0000LIBDEF_2.0\u0000LIBFOO_1.0\u0000"
+            .toByteArray(Charsets.US_ASCII)
+        System.arraycopy(dynstr, 0, out, 0x200, dynstr.size)
+        val dynStrText = dynstr.toString(Charsets.US_ASCII)
+
+        // .dynsym: null + two undefined FUNC symbols
+        bb.putInt(0x280 + 24, dynStrText.indexOf("puts"))
+        out[0x280 + 24 + 4] = 0x12
+        bb.putInt(0x280 + 48, dynStrText.indexOf("read"))
+        out[0x280 + 48 + 4] = 0x12
+        // .gnu.version: 0 / 2 / 3
+        bb.putShort(0x2D0 + 2, 2)
+        bb.putShort(0x2D0 + 4, 3)
+        // .gnu.version_r: file libc.so.6 with GLIBC_2.2.5 + LIBFOO_1.0
+        bb.putShort(0x2E0, 1)
+        bb.putShort(0x2E0 + 2, 2)
+        bb.putInt(0x2E0 + 4, dynStrText.indexOf("libc.so.6"))
+        bb.putInt(0x2E0 + 8, 16)
+        bb.putInt(0x2E0 + 12, 0)
+        bb.putShort(0x2F0 + 6, 2)
+        bb.putInt(0x2F0 + 8, dynStrText.indexOf("GLIBC_2.2.5"))
+        bb.putInt(0x2F0 + 12, 16)
+        bb.putShort(0x300 + 6, 3)
+        bb.putInt(0x300 + 8, dynStrText.indexOf("LIBFOO_1.0"))
+        bb.putInt(0x300 + 12, 0)
+        // .gnu.version_d: base definition LIBDEF_2.0
+        bb.putShort(0x340, 1)
+        bb.putShort(0x340 + 4, 4)
+        bb.putShort(0x340 + 6, 1)
+        bb.putInt(0x340 + 12, 20)
+        bb.putInt(0x340 + 16, 0)
+        bb.putInt(0x354, dynStrText.indexOf("LIBDEF_2.0"))
+        bb.putInt(0x354 + 4, 0)
+        // .note.gnu.build-id
+        bb.putInt(0x380, 4)
+        bb.putInt(0x384, 4)
+        bb.putInt(0x388, 3)
+        out[0x38C] = 'G'.code.toByte(); out[0x38D] = 'N'.code.toByte(); out[0x38E] = 'U'.code.toByte(); out[0x38F] = 0
+        out[0x390] = 1; out[0x391] = 2; out[0x392] = 3; out[0x393] = 4
+
+        val names = "\u0000.text\u0000.dynstr\u0000.dynsym\u0000.gnu.version\u0000.gnu.version_r\u0000.gnu.version_d\u0000.note.gnu.build-id\u0000.shstrtab\u0000"
+            .toByteArray(Charsets.US_ASCII)
+        System.arraycopy(names, 0, out, 0x400, names.size)
+        val sh = 0x500
+        fun section(index: Int, name: String, type: Int, flags: Long, addr: Long, offset: Long, size: Long, link: Int, entsize: Long) {
+            val at = sh + index * 64
+            bb.putInt(at, names.toString(Charsets.US_ASCII).indexOf("\u0000$name\u0000") + 1)
+            bb.putInt(at + 4, type)
+            bb.putLong(at + 8, flags)
+            bb.putLong(at + 16, addr)
+            bb.putLong(at + 24, offset)
+            bb.putLong(at + 32, size)
+            bb.putInt(at + 40, link)
+            bb.putLong(at + 48, 8)
+            bb.putLong(at + 56, entsize)
+        }
+        section(0, "", 0, 0, 0, 0, 0, 0, 0)
+        section(1, ".text", 1, 0x6, 0x401000, 0x300, 4, 0, 0)
+        section(2, ".dynstr", 3, 0x2, 0x402000, 0x200, dynstr.size.toLong(), 0, 0)
+        section(3, ".dynsym", 11, 0x2, 0x402200, 0x280, 72, 2, 24)
+        section(4, ".gnu.version", 0x6fffffff, 0x2, 0x402300, 0x2D0, 6, 3, 2)
+        section(5, ".gnu.version_r", 0x6ffffffe, 0x2, 0x402320, 0x2E0, 48, 2, 0)
+        section(6, ".gnu.version_d", 0x6ffffffd, 0x2, 0x402360, 0x340, 28, 2, 0)
+        section(7, ".note.gnu.build-id", 7, 0x2, 0x402380, 0x380, 20, 0, 0)
+        section(8, ".shstrtab", 3, 0, 0, 0x400, names.size.toLong(), 0, 0)
+
+        val file = File.createTempFile("uu-elf-notes-", ".so")
+        try {
+            file.writeBytes(out)
+            val elf = BinaryElf.inspect(file)!!
+            assertEquals("01020304", elf.getString("buildId"))
+            val notes = elf.getJSONArray("notes")
+            assertEquals(1, notes.length())
+            assertEquals("GNU", notes.getJSONObject(0).getString("name"))
+            assertEquals("GNU_BUILD_ID", notes.getJSONObject(0).getString("typeName"))
+            assertEquals("LIBDEF_2.0", elf.getJSONArray("versionDefinitions").getString(0))
+            val req = elf.getJSONArray("versionRequirements").getJSONObject(0)
+            assertEquals("libc.so.6", req.getString("file"))
+            assertEquals("GLIBC_2.2.5", req.getJSONArray("versions").getString(0))
+            assertEquals("LIBFOO_1.0", req.getJSONArray("versions").getString(1))
+            assertEquals(2, elf.getInt("versionedSymbols"))
+            val symbols = elf.getJSONArray("symbols")
+            assertEquals("puts", symbols.getJSONObject(0).getString("name"))
+            assertEquals("GLIBC_2.2.5", symbols.getJSONObject(0).getString("version"))
+            assertEquals("read", symbols.getJSONObject(1).getString("name"))
+            assertEquals("LIBFOO_1.0", symbols.getJSONObject(1).getString("version"))
+        } finally {
+            file.delete()
+        }
+    }
+
     @Test fun nonElfAndTruncatedHeadersReturnNull() {
         val file = File.createTempFile("uu-not-elf-", ".bin")
         try {

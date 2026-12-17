@@ -98,14 +98,19 @@ internal enum class WorkspaceTool(val wireName: String, val detail: String, val 
             properties.getJSONObject("encoding").put("enum", JSONArray(listOf("ascii", "utf8", "utf16le", "utf16be", "shift_jis", "gbk")))
         }
         if (this == TRANSLATION_DRAFT) {
+            properties.put("action", JSONObject().put("type", "string"))
             properties.put("id", JSONObject().put("type", "string"))
             properties.put("path", JSONObject().put("type", "string"))
             for (field in listOf("text", "sourceEncoding", "outputEncoding", "profile")) {
                 properties.put(field, JSONObject().put("type", "string"))
             }
-            for (field in listOf("first", "count", "row", "after", "limit")) {
+            for (field in listOf("first", "count", "row", "after", "limit", "offset", "maxLength")) {
                 properties.put(field, JSONObject().put("type", "integer").put("minimum", 0))
             }
+            properties.getJSONObject("action").put("enum", JSONArray(listOf(
+                "open", "list", "status", "read", "edit", "propose", "confirm",
+                "undo", "reset", "profile", "preview", "check", "export", "delete",
+            )))
             properties.put("expectedRevision", JSONObject().put("type", "integer").put("minimum", 0))
             properties.put("confirmed", JSONObject().put("type", "boolean"))
             properties.put("translations", JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")))

@@ -51,6 +51,10 @@ internal object UuCommands {
         val scheduleHeadless: Boolean = false,
         val checkCancelled: (() -> Unit)? = null,
         val onOutput: ((File) -> Unit)? = null,
+        /** App-private directory for headless translation drafts (`uu draft`). */
+        val draftDir: File? = null,
+        /** Optional workspace jail for translation source/export paths; null uses [cwd]. */
+        val draftRoot: File? = null,
     ) {
         internal fun reserveArchive(format: String): com.usefulunpacker.archive.OpScheduler.OpHandle? {
             if (activity == null && !scheduleHeadless) return null
@@ -98,7 +102,7 @@ internal object UuCommands {
         LIST_FORMATS, HELP, DOCS, INFO, LIST, CAT, HASH, GREP, COPY, MV, RENAME, RM, MKDIR,
         TREE, DU, STAT, EXTRACT, PACK, SET, SCAN, CSO, AUDIO, VIDEO,
         ENC, MVDEC, RMD, ADD, FIND, DIFF, HEX, DD, CMP, STRINGS, SED, TR, GUESS, IMG, FD, B64, DIRCMP, CHECK,
-        ENTROPY, STRUCT, INSPECT_BINARY, JSON, DISASM
+        ENTROPY, STRUCT, INSPECT_BINARY, JSON, DISASM, DRAFT
     }
 
     internal class Cmd(val name: String, val kind: Kind, val summary: String, val usage: String)
@@ -161,6 +165,7 @@ internal object UuCommands {
         Cmd("struct",  Kind.STRUCT,      "Parse a binary file or fN with a JSON schema",   "uu struct <file> <schema.json> [offset]"),
         Cmd("json",    Kind.JSON,        "Extract a JSON key/index chain (or pipe: ... | json PATH)", "uu json <file.json> <path>"),
         Cmd("disasm",  Kind.DISASM,      "Disassemble PE .exe/.dll or x86/x64 bytes (JSON / --text)", "uu disasm <file> [offset] [len] [--arch x86|x64] [--max N] [--text]"),
+        Cmd("draft",   Kind.DRAFT,       "Manage a private plain-text translation draft (JSON)", "uu draft <open|list|status|read|edit|propose|confirm|undo|reset|profile|preview|check|export|delete> [args]"),
         Cmd("sed",    Kind.SED,          "Replace content (text, or hex bytes with --bytes)", "uu sed <from> <to> <file...> [-i] [--bytes]"),
         Cmd("tr",     Kind.TR,           "Transform bytes through a pipeline (xor/add/rot/skip)", "uu tr <file> \"skip 16 | xor 0xAA\" [-o out] [-f]"),
         Cmd("guess",  Kind.GUESS,        "Guess which transform turns a file back into a known format", "uu guess <file>"),
@@ -243,6 +248,7 @@ internal object UuCommands {
                 Kind.INSPECT_BINARY -> inspectBinary(args, ctx)
                 Kind.JSON -> json(args, ctx)
                 Kind.DISASM -> disasm(args, ctx)
+                Kind.DRAFT -> draft(args, ctx)
                 Kind.SED -> sed(args, ctx)
                 Kind.TR -> tr(args, ctx)
                 Kind.GUESS -> guess(args, ctx)
@@ -356,6 +362,9 @@ internal object UuCommands {
             "--arch <x86|x64> " to "force disassembly architecture for raw x86/x64 bytes; PE .exe/.dll auto-detects (uu disasm)",
             "--max <N>     " to "maximum disassembled instructions 1-128 (uu disasm)",
             "--text        " to "render disassembly as a readable address/bytes/instruction table instead of JSON (uu disasm)",
+            "--rev <N>     " to "expected draft revision for edit/propose/confirm (uu draft)",
+            "--source <ENC> / --target <ENC>" to "source/output encoding for draft open (uu draft)",
+            "--unconfirm   " to "mark a draft row as unconfirmed in draft confirm (uu draft)",
         )
         for ((k, v) in params) sb.append("  ").append(k).append(v).append('\n')
         sb.append('\n')

@@ -29,7 +29,8 @@ internal class McpProtocol(
         prefs: SharedPreferences? = null,
         archiveLister: ((format: String, file: File, password: String) -> Pair<String, String>)? = null,
         signatureScanner: ((file: File) -> List<ScanHit>)? = null,
-    ) : this(WorkspaceSkillRuntime(workspace, tasks, prefs, archiveLister, signatureScanner), version)
+        draftDir: File? = null,
+    ) : this(WorkspaceSkillRuntime(workspace, tasks, prefs, archiveLister, signatureScanner, draftDir), version)
 
     private val entryTools = listOf(
         AppSkillDefinition("vn_guide", "Read the VN overview when a task calls for it. Reuse its recap for later calls.",

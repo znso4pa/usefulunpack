@@ -19,6 +19,7 @@ internal class McpArchiveWorker(
     private val workspace: McpWorkspace,
     private val prefs: SharedPreferences? = null,
     private val str: StrFn = { id, args -> "!str:$id" + args.joinToString("") { "[$it]" } },
+    private val draftDir: File? = null,
 ) {
     private val tokenizer = CliTokenizer()
     private val sessionFds = FdTable()
@@ -685,6 +686,8 @@ internal class McpArchiveWorker(
             fds = sessionFds,
             cacheDir = cacheDir,
             defaultOutDir = cwd,
+            draftDir = draftDir,
+            draftRoot = workspace.root,
             registerCancel = { cancelFn -> task.bindNativeCancel(cancelFn) },
             scheduleHeadless = true,
             checkCancelled = task::checkCancelled,

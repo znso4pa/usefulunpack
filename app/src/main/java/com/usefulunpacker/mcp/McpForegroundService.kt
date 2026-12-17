@@ -124,7 +124,8 @@ internal class McpForegroundService : Service() {
                 try {
                     val targetDir = explicitDir ?: savedMcpWorkspace(prefs)
                     val workspace = openMcpWorkspace(Environment.getExternalStorageDirectory(), targetDir)
-                    val worker = McpArchiveWorker(workspace, prefs, strFnOf(this))
+                    val draftDir = File(noBackupFilesDir, "translation-drafts")
+                    val worker = McpArchiveWorker(workspace, prefs, strFnOf(this), draftDir)
                     val journalFile = privateMcpJournal(noBackupFilesDir, workspace.root)
                     val token = getOrCreateMcpToken(this, prefs)
                     val tasks = McpTasks(
@@ -138,7 +139,7 @@ internal class McpForegroundService : Service() {
                         synchronized(startupLock) {
                             if (generation != startupGeneration) null
                             else McpListener(
-                                McpProtocol(WorkspaceSkillRuntime(workspace, tasks, prefs), version),
+                                McpProtocol(WorkspaceSkillRuntime(workspace, tasks, prefs, draftDir = draftDir), version),
                                 tasks,
                                 workspace.root,
                                 preferredPort = savedMcpPort(prefs),

@@ -16,6 +16,7 @@ internal enum class WorkspaceTool(val wireName: String, val detail: String, val 
     BINARY_STRINGS("binary_strings", "Extract bounded printable strings from a binary with byte offsets. Choose ascii, utf8, utf16le, utf16be, shift_jis or gbk; returns strings with nextOffset for paging.", "path"),
     BINARY_STRUCT("binary_struct", "Parse a binary range with a declarative JSON schema. Supports bytes, skip, u8/i8, 16/32/64-bit little/big endian integers, f32/f64 and bounded arrays; returns field offsets, values and parse errors. No code or expressions.", "path"),
     BINARY_DISASM("binary_disasm", "Disassemble bounded x86/x64 bytes from a PE .exe/.dll entry point or explicit file offset. Returns PE machine/sections, addresses, raw instruction bytes and decoded text. Small subset decoder; unknown bytes are .byte; max 4096 bytes and 128 instructions.", "path"),
+    TRANSLATION_DRAFT("TRANSLATION_DRAFT", "Manage a bounded private plain-text translation draft from the workspace. Actions: open, list, status, read, edit, propose, confirm, undo, reset, profile, preview, check, export, delete. Writes never touch source files; export creates a checked name.edited.ext copy. Requires explicit expectedRevision for edit/propose/confirm; up to 8 rows/16 KiB reads and 12 KiB proposal batches.", "action"),
     DETECT_GAME_ENGINE("DETECT_GAME_ENGINE", "Identify a game directory from known engine markers. Use . for the workspace root. Reads names and file types only.", "path"),
     VN_INSPECT("VN_INSPECT", "Inspect a visual novel folder for engine markers, possible text sources, compiled files and archive candidates. Returns a bounded report using file names, not contents.", "path"),
     LOCALIZATION_CHECK("LOCALIZATION_CHECK", "Read-only local text safety check. Default profile encoding checks strict decoding and representability in targetEncoding (default translation). Opt-in named (Python format dependencies) or printf (POSIX argument types) require confirmed physical-line correspondence. Unknown grammar or unequal line counts skip checks; includes bounded skip examples and coverage. No engine or translation-quality verdict. Paged metadata only. Limit 2 MiB/20000 lines per file. scope=project pairs relative text paths in directories with bounded coverage and hashes.", "source"),
@@ -95,6 +96,19 @@ internal enum class WorkspaceTool(val wireName: String, val detail: String, val 
             properties.put("minLength", JSONObject().put("type", "integer").put("minimum", 1).put("maximum", 256))
             properties.put("limit", JSONObject().put("type", "integer").put("minimum", 1).put("maximum", BinaryAnalysis.MAX_STRINGS))
             properties.getJSONObject("encoding").put("enum", JSONArray(listOf("ascii", "utf8", "utf16le", "utf16be", "shift_jis", "gbk")))
+        }
+        if (this == TRANSLATION_DRAFT) {
+            properties.put("id", JSONObject().put("type", "string"))
+            properties.put("path", JSONObject().put("type", "string"))
+            for (field in listOf("text", "sourceEncoding", "outputEncoding", "profile")) {
+                properties.put(field, JSONObject().put("type", "string"))
+            }
+            for (field in listOf("first", "count", "row", "after", "limit")) {
+                properties.put(field, JSONObject().put("type", "integer").put("minimum", 0))
+            }
+            properties.put("expectedRevision", JSONObject().put("type", "integer").put("minimum", 0))
+            properties.put("confirmed", JSONObject().put("type", "boolean"))
+            properties.put("translations", JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")))
         }
         if (this == BINARY_STRUCT) {
             properties.put("offset", JSONObject().put("type", "integer").put("minimum", 0))

@@ -30,6 +30,7 @@
 | `validate_uut` | `path` 或 `script` | 校验工作区 `.uut` 脚本文件或内联 `.uut` 脚本语法与路径边界 |
 | `run_uut` | `path` 或 `script`，可选 `args`、`keepGoing` | 提交并执行完整 `.uut` 脚本，支持传入位置参数 `$1..$n` 与 `-k`（`keepGoing`） |
 | `task_status` / `task_cancel` / `task_log` | `taskId` | 查询状态（含 `stdout`、`exitCode`、`outputs`）、取消任务或取得本地诊断日志 |
+| `TRANSLATION_DRAFT`（或 `uu draft`） | `action` 及动作参数 | 有界私有纯文本翻译草稿：open/list/status/read/edit/propose/confirm/undo/reset/profile/preview/check/export/delete；写入需 `expectedRevision`，源文件只在显式 export 时生成校验副本；草稿位于应用私有目录 |
 
 `skill_list` 返回规范技能名、说明和输入 Schema。现有 MCP 工具各有对应技能名；全部 `uu` 子命令另以 `UU_<命令名>` 暴露，例如 `UU_HASH`、`UU_SCAN`、`UU_C`。新客户端可用 `skill_call` 统一调用，旧 MCP 工具名与 `run_uu` 保留兼容。
 
@@ -80,7 +81,7 @@ else
 end
 ```
 
-MCP 端完整支持 **全部已注册的 `uu` 命令**（`fmt / help / docs / info / l / cat / hash / grep / cp / mv / rn / rm / mkdir / tree / du / stat / x / c / set / scan / cso / audio / video / enc / mvdec / rmd / add / find / diff / dircmp / check / hex / dd / cmp / strings / inspect / entropy / struct / json / disasm / sed / tr / guess / img / fd / b64`）与 **`uu run`**，以及完整的 **UUT 脚本语言**（`set` 变量、`$(...)` 命令捕获、整数算术、`if / elif / else / end`、`if [not] exist`、`for ... in <通配 | 1..N | $(...)> ... end`、`while ... end`、`break / continue / return`、`$1..$n / $argc / $args / $?`、`&& / || / ;` 串联、`| grep/head/tail/wc/sort` 管道、`> / >>` 重定向，以及 `uu / ls / cd / pwd / help / echo` 内建命令）。所有路径均在工作区沙箱内解析，禁止符号链接越界和任意系统 shell 命令。
+MCP 端完整支持 **全部已注册的 `uu` 命令**（`fmt / help / docs / info / l / cat / hash / grep / cp / mv / rn / rm / mkdir / tree / du / stat / x / c / set / scan / cso / audio / video / enc / mvdec / rmd / add / find / diff / dircmp / check / hex / dd / cmp / strings / inspect / entropy / struct / json / disasm / draft / sed / tr / guess / img / fd / b64`）与 **`uu run`**，以及完整的 **UUT 脚本语言**（`set` 变量、`$(...)` 命令捕获、整数算术、`if / elif / else / end`、`if [not] exist`、`for ... in <通配 | 1..N | $(...)> ... end`、`while ... end`、`break / continue / return`、`$1..$n / $argc / $args / $?`、`&& / || / ;` 串联、`| grep/head/tail/wc/sort` 管道、`> / >>` 重定向，以及 `uu / ls / cd / pwd / help / echo` 内建命令）。所有路径均在工作区沙箱内解析，禁止符号链接越界和任意系统 shell 命令。
 
 ### 项目汉化检查
 

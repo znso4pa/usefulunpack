@@ -1096,6 +1096,37 @@ class AgentClientTest {
         }
     }
 
+    @Test fun translationDraftSkillOpensReadsProposesAndExportsWithinWorkspace() {
+        val root = java.nio.file.Files.createTempDirectory("uu-draft-mcp-").toFile()
+        val drafts = java.nio.file.Files.createTempDirectory("uu-draft-store-").toFile()
+        try {
+            root.resolve("script.txt").writeText("Hello {name}\nKeep\n")
+            McpTasks { _, _ -> error("No asynchronous jobs expected") }.use { tasks ->
+                val runtime = WorkspaceSkillRuntime(McpWorkspace(root), tasks, draftDir = drafts)
+                val opened = runtime.invokeSkill("TRANSLATION_DRAFT", JSONObject().put("action", "open").put("path", "script.txt"))
+                assertFalse(opened.isError)
+                val id = opened.data.getString("id")
+                var rev = opened.data.getLong("revision")
+                val read = runtime.invokeSkill("TRANSLATION_DRAFT", JSONObject().put("action", "read").put("id", id).put("first", 0).put("count", 2))
+                assertEquals(2, read.data.getJSONArray("rows").length())
+                val proposed = runtime.invokeSkill("TRANSLATION_DRAFT", JSONObject().put("action", "propose").put("id", id)
+                    .put("first", 0).put("count", 1).put("expectedRevision", rev)
+                    .put("translations", JSONArray().put("Bonjour {name}")))
+                assertFalse(proposed.isError)
+                rev = proposed.data.getLong("revision")
+                val exported = runtime.invokeSkill("TRANSLATION_DRAFT", JSONObject().put("action", "export").put("id", id))
+                assertFalse(exported.isError)
+                assertEquals("script.edited.txt", exported.data.getString("name"))
+                assertEquals("Bonjour {name}\nKeep\n", root.resolve("script.edited.txt").readText())
+                assertEquals("Hello {name}\nKeep\n", root.resolve("script.txt").readText())
+                val escape = runtime.invokeSkill("TRANSLATION_DRAFT", JSONObject().put("action", "open").put("path", "../outside.txt"))
+                assertTrue(escape.isError)
+            }
+        } finally {
+            root.deleteRecursively(); drafts.deleteRecursively()
+        }
+    }
+
     @Test fun binaryDisasmRuntimeDecodesRawCodeAndRejectsInvalidArchitecture() {
         val root = java.nio.file.Files.createTempDirectory("uu-disasm-runtime-").toFile()
         try {

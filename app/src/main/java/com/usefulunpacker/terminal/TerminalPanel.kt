@@ -740,6 +740,7 @@ internal class TerminalPanel(private val act: MainActivity) {
         },
         // x/c 不加路径时的默认输出位置（单独路径，产品要求）
         defaultOutDir = File(android.os.Environment.getExternalStorageDirectory(), "uu_cli"),
+        draftDir = File(act.noBackupFilesDir, "translation-drafts"),
         onOutput = ::recordTaskOutput,
         // 命令侧拿到 opH/accessors 后注册取消（进度行可点）
         registerCancel = { thunk ->

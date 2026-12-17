@@ -103,11 +103,21 @@ class InspectionSmokeInstrumentation : Instrumentation() {
             val disText = UuCommands.dispatch(listOf("disasm", "code.bin", "0", "4", "--arch", "x64", "--text"), binaryCtx)
             check(disText.exitCode == 0 && disText.text.contains("ADDRESS") && disText.text.contains("mov rbp, rsp")); checks++
             check(UuCommands.dispatch(listOf("disasm", "code.bin", "--arch", "arm"), binaryCtx).exitCode == 2); checks++
+            File(root, "draft-src.txt").writeText("Hello {name}\nKeep\n")
+            val draftCtx = UuCommands.Ctx(null, root, draftDir = File(root, ".uu-drafts"), draftRoot = root,
+                str = { id, args -> targetContext.getString(id, *args) })
+            val draftOpen = UuCommands.dispatch(listOf("draft", "open", "draft-src.txt"), draftCtx)
+            val draftId = JSONObject(draftOpen.text).getString("id")
+            val draftRev = JSONObject(draftOpen.text).getLong("revision")
+            val draftPropose = UuCommands.dispatch(listOf("draft", "propose", draftId, "0", "1", "Bonjour {name}", "--rev", "$draftRev"), draftCtx)
+            check(draftOpen.exitCode == 0 && draftPropose.exitCode == 0 && JSONObject(draftPropose.text).getInt("updatedRows") == 1); checks++
+            val draftExport = UuCommands.dispatch(listOf("draft", "export", draftId), draftCtx)
+            check(draftExport.exitCode == 0 && File(root, "draft-src.edited.txt").readText() == "Bonjour {name}\nKeep\n"); checks++
             stage = "uut"
             val workspace=McpWorkspace(root)
             val worker=McpArchiveWorker(workspace)
             McpTasks(execute=worker::execute).use { tasks ->
-                val runtime=WorkspaceSkillRuntime(workspace,tasks)
+                val runtime=WorkspaceSkillRuntime(workspace,tasks,draftDir=File(root,".mcp-drafts"))
                 val binaryParse = runtime.invokeSkill("BINARY_STRUCT", JSONObject().put("path", "binary.bin")
                     .put("schema", JSONObject(File(root, "binary-schema.json").readText())))
                 check(!binaryParse.isError && binaryParse.data.getBoolean("ok") &&
@@ -119,6 +129,8 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                 check(badDisasm.isError && badDisasm.data.optString("error").contains("Unsupported disassembly architecture")); checks++
                 val binaryInspect = runtime.invokeSkill("BINARY_INSPECT", JSONObject().put("path", "code.bin"))
                 check(!binaryInspect.isError && binaryInspect.data.getLong("fileSize") == 4L); checks++
+                val draftMcp = runtime.invokeSkill("TRANSLATION_DRAFT", JSONObject().put("action", "open").put("path", "draft-src.txt"))
+                check(!draftMcp.isError && draftMcp.data.getInt("rows") == 2); checks++
                 val run=runtime.invokeSkill("RUN_UUT",JSONObject().put("script",
                     "uu dircmp a a -j\nuu check a/script.txt b/script.txt --profile named -j").put("waitMs",15000))
                 check(!run.isError && run.data.getString("state")=="SUCCESS"); checks++

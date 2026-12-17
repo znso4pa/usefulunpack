@@ -152,7 +152,9 @@ plugin source is for the ABI demonstration only; it is not a real game format.
   for them); use plugin-specific options when available.
 - Implemented ABI v2 host callbacks: cooperative progress, current entry name
   and cancellation; legacy ABI v1 remains accepted and stays indeterminate.
-- Not implemented yet: signature scan and per-plugin trust signatures (the host
-  does enforce the installed library SHA-256 on every call and optional manifest
-  `sha256` at install time). The File Agent, local MCP and UU/UUT explicitly
-  reject plugin formats.
+- Trust boundary: no publisher-signature chain is implemented in ABI v1/v2.
+  The host pins the installed library SHA-256 (record) and optional manifest
+  `sha256` at install time; this is integrity pinning, not authenticity, and
+  the explicit same-process/no-sandbox confirmation remains required. Signature
+  scan intentionally does not auto-load or recognize plugin archives; the File
+  Agent, local MCP and UU/UUT explicitly reject plugin formats.

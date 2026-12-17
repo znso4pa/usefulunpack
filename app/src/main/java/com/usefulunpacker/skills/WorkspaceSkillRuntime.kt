@@ -32,6 +32,7 @@ internal class WorkspaceSkillRuntime(
     private val prefs: SharedPreferences? = null,
     private val archiveLister: ((format: String, file: File, password: String) -> Pair<String, String>)? = null,
     private val signatureScanner: ((file: File) -> List<ScanHit>)? = null,
+    private val draftDir: File? = null,
 ) : AppSkillRuntime {
     private val requestLogIds = LinkedHashSet<String>()
     private val memorySettings = java.util.concurrent.ConcurrentHashMap<String, Any>()
@@ -47,7 +48,7 @@ internal class WorkspaceSkillRuntime(
         val scope = if (agentTrace == null && tool in setOf(Tool.ARCHIVE_LIST, Tool.SCAN, Tool.DETECT_GAME_ENGINE,
                 Tool.VN_INSPECT, Tool.LOCALIZATION_CHECK, Tool.COMPARE_DIRECTORY, Tool.INSPECT_FILE, Tool.WRITE,
                 Tool.BINARY_INSPECT, Tool.BINARY_READ, Tool.BINARY_ENTROPY, Tool.BINARY_STRINGS, Tool.BINARY_STRUCT,
-                Tool.BINARY_DISASM)) {
+                Tool.BINARY_DISASM, Tool.TRANSLATION_DRAFT)) {
             val password = args.opt("password") as? String
             AppDiagnostics.enterIntent("mcp_$stage", secrets = listOfNotNull(password), newChain = true)
         } else null
@@ -258,6 +259,16 @@ internal class WorkspaceSkillRuntime(
                     schema,
                     if (args.has("maxBytes")) intArgument(args, "maxBytes", 1, BinaryAnalysis.MAX_STRUCT_BYTES) else BinaryAnalysis.DEFAULT_STRUCT_BYTES,
                 )
+            }
+            Tool.TRANSLATION_DRAFT -> {
+                val tools = TranslationDraftTools(draftDir ?: File(workspace.root, ".uu-translation-drafts"), workspace.root)
+                try {
+                    tools.execute(args)
+                } catch (e: McpInputException) {
+                    throw e
+                } catch (e: IllegalArgumentException) {
+                    throw mcpInputError("TRANSLATION_DRAFT_${e.message ?: "INVALID"}")
+                }
             }
             Tool.BINARY_DISASM -> {
                 val archRaw = if (args.has("arch")) argument("arch") else null

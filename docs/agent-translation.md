@@ -139,7 +139,7 @@ Keep this line unchanged.
 `TranslationReviewTest` 覆盖相同译文的处理记录、确认与撤销、旧侧车迁移、单调自动保存、编码与语法规则复用、未覆盖语法、行号、结果上限与取消，以及行菜单展开后的版本冲突。离线设备用例覆盖确认失效、检查跳转及状态落盘、真实触摸唤出输入法、短视口焦点及可见列表、表格取消入口和翻译要求入口。
 离线设备验收沿用[检查命令验收 APK](directory-comparison.md#验证)，另覆盖异步逐行输入框的输入法标记、真实触摸唤出键盘及嵌套窗口输入隔离，不请求模型服务。
 
-底层草稿、快照与结构化批次接口可复用；本版的翻译工具仅挂到已选择文件的应用内会话，尚未向本地 MCP 或 UU/UUT 开放草稿管理接口。
+底层草稿、快照与结构化批次接口可复用。本地 MCP 提供 `TRANSLATION_DRAFT` 技能（动作 open/list/status/read/edit/propose/confirm/undo/reset/profile/preview/check/export/delete），UU/UUT 同样提供 `uu draft <action>`；草稿保存在应用私有目录，源文件只读，仅显式 export 才在源文件旁生成并校验 `name.edited.ext` 副本。写入类动作必须带 `expectedRevision` 防过期覆盖；读取最多 8 行/16 KiB，提案批最多 8 行/12 KiB，预览/检查/导出沿用应用内同一校验与撤销历史。
 
 此前基线：408 项主机单测、22 项真机离线检查通过；真实模型在独立会话完成小批次翻译及最终反馈复测，用量和修复前失败记录见[公开 Token 矩阵](agent-token-matrix.md#翻译工作台真实模型反馈复查)。这不代表长文件翻译质量验收。
 

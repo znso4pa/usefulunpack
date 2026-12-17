@@ -65,11 +65,11 @@ fun tryStartOperation(activity: AppCompatActivity, fmtKey: String): OpScheduler.
     tryStartOperation(fmtKey)
 
 internal fun tryStartOperation(fmtKey: String): OpScheduler.OpHandle =
-    OpScheduler.obtain(schedulerKeyOf(fmtKey))
+    OpScheduler.obtain(schedulerKeyOf(fmtKey), priority = TaskKernel.currentPriority())
 
 /** Atomically reserves every native library used by a composite flow, using one global slot. */
 fun tryStartCompositeOperation(vararg formats: String): OpScheduler.OpHandle =
-    OpScheduler.obtain("merge", formats.map(::schedulerKeyOf).toSet() + "merge")
+    OpScheduler.obtain("merge", formats.map(::schedulerKeyOf).toSet() + "merge", priority = TaskKernel.currentPriority())
 
 /** Maps the raw JNI error message to a user-facing string. */
 fun friendlyExtractError(activity: AppCompatActivity, error: String?): String {
@@ -361,6 +361,7 @@ fun extractByFormat(
             "tar" -> if (selected.isEmpty()) TarCore.tarExtract("", src, out)
                      else TarCore.tarExtractSelected("", src, out, selected)
             else -> if (format.startsWith("plugin:")) {
+                PluginAccess.requireFormat(format)
                 val id = format.removePrefix("plugin:")
                 val plugin = PluginRegistry.plugin(id) ?: throw IllegalStateException("Plugin is disabled")
                 if (!plugin.canExtract) throw IllegalStateException("Plugin does not support extraction")

@@ -9,10 +9,20 @@ import android.app.Application
  * 主题 inflate）。此前本工程没有 Application 子类；见 `util/Constants.kt` 的 `initTokens`。
  */
 class App : Application() {
+    companion object {
+        internal lateinit var instance: App
+            private set
+        internal fun instanceOrNull(): App? = if (::instance.isInitialized) instance else null
+    }
+
     override fun onCreate() {
         super.onCreate()
+        instance = this
         initTokens(this)
         PluginRegistry.refresh(this)
+        TaskKernel.init(java.io.File(filesDir, "tasks"))
+        WorkflowRepository.init(java.io.File(filesDir, "workflows"))
+        WorkflowRunner.ensureRegistered()
         val prefs = getSharedPreferences("bm", MODE_PRIVATE)
         AppDiagnostics.store = DiagnosticStore(java.io.File(filesDir, "logs"), onNewFailure = { id, feature ->
             if (feature.startsWith("mcp_")) prefs.edit().putString(PREF_MCP_FAILURE, id).apply()

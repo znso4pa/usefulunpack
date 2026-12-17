@@ -25,6 +25,7 @@ internal class McpArchiveWorker(
     private val sessionFds = FdTable()
 
     fun execute(task: McpTask, command: McpCommand) {
+        PluginAccess.automated { WorkspaceContext.with(workspace.root) {
         UuText.withWorkspace(workspace) {
             val state = (task.uutState as? McpUutState)
                 ?: McpUutState(workspace.root).also { task.uutState = it }
@@ -72,6 +73,7 @@ internal class McpArchiveWorker(
                 }
             }
         }
+        } }
     }
 
     private fun executeStaged(task: McpTask, command: McpCommand, cwd: File) {
@@ -142,7 +144,8 @@ internal class McpArchiveWorker(
         if (!source.isFile) throw mcpInputError("Archive input does not exist")
         val format = isVolumeFile(source) ?: detectFormat(source) ?: detectFormatByMagic(source)
             ?: throw mcpInputError("Unsupported archive format")
-        if (format !in FORMAT_LABELS.keys) throw McpInputException("Unsupported archive format: $format")
+        if (format.startsWith("plugin:")) PluginAccess.requireFormat(format)
+        else if (format !in FORMAT_LABELS.keys) throw McpInputException("Unsupported archive format: $format")
         // Multi-volume sets and sidecar-keyed formats (XP3 cxdec, INT exe, LPK SCRIPT.LPK) read adjacent files.
         verifyNoSymlinksIn(source.parentFile!!, task)
         val selected = command.entries.joinToString("\n")
@@ -162,7 +165,10 @@ internal class McpArchiveWorker(
         if (command.enc.isNotEmpty() && format != "xp3") {
             throw mcpInputError("Encryption scheme (-e) is only supported for XP3")
         }
-        if (format in SINGLE_FILE_COMPRESS) {
+        if (format.startsWith("plugin:")) {
+            PluginAccess.requireFormat(format)
+            if (!source.exists()) throw mcpInputError("Pack source does not exist")
+        } else if (format in SINGLE_FILE_COMPRESS) {
             if (!source.isFile) throw McpInputException("Format $format requires a single source file")
             if (format == "ksd" && !source.name.endsWith(".txt", ignoreCase = true)) {
                 throw mcpInputError("KSD packing requires a .txt source file")

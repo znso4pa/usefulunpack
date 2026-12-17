@@ -399,6 +399,7 @@ internal class McpTasks(
             if (byActiveFingerprint != null) return@synchronized byActiveFingerprint to true
 
             val trace = AppDiagnostics.startChain(agentFeature ?: if (script) "mcp_uut" else "mcp_uu", secrets)
+            if (workspaceRoot != null) TaskKernel.setWorkspace(trace.id, workspaceRoot)
             trace.retain()
             val fresh = McpTask(
                 trace = trace,

@@ -196,6 +196,7 @@ internal data class McpCommand(
             "engine" -> setOf("--limit")
             "disasm" -> setOf("--arch", "--max")
             "draft" -> setOf("--rev", "--source", "--target", "--first", "--count", "--row", "--profile")
+            "task" -> setOf("--state", "--limit")
             else -> emptySet()
         }
 
@@ -216,6 +217,7 @@ internal data class McpCommand(
             "hex" -> setOf("-j")
             "disasm" -> setOf("--text")
             "draft" -> setOf("--unconfirm")
+            "task", "workspace", "workflow", "plugin" -> setOf("-j")
             else -> emptySet()
         }
 
@@ -223,6 +225,7 @@ internal data class McpCommand(
             "fmt", "help", "docs", "tree", "fd" -> 0
             "grep", "cp", "mv", "rn", "audio", "rmd", "add", "diff", "dd", "cmp", "tr", "img", "dircmp", "check" -> 2
             "set", "enc", "sed" -> 3
+            "task", "workspace", "workflow", "plugin" -> 1
             else -> 1
         }
 
@@ -290,6 +293,13 @@ internal data class McpCommand(
                 "rmd" -> listOfNotNull(pos.firstOrNull())
                 "dircmp", "check" -> pos.take(2)
                 "draft" -> if (pos.firstOrNull()?.lowercase() == "open") listOfNotNull(pos.getOrNull(1)) else emptyList()
+                "task", "workspace" -> emptyList()
+                "plugin" -> if (pos.firstOrNull()?.lowercase() == "call") listOfNotNull(pos.getOrNull(3), pos.getOrNull(4)) else emptyList()
+                "workflow" -> when (pos.firstOrNull()?.lowercase()) {
+                    "install" -> listOfNotNull(pos.getOrNull(1))
+                    "export" -> listOfNotNull(pos.getOrNull(2))
+                    else -> emptyList()
+                }
                 "enc" -> listOfNotNull(pos.getOrNull(0), pos.getOrNull(3))
                 "sed" -> pos.drop(2)
                 "dd" -> pos.mapNotNull {

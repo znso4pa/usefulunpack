@@ -81,8 +81,8 @@ class AgentClientTest {
             },
             WirePair("permission", baseline.copy(permission = AgentPermission.EDIT_FILES),
                 baseline.copy(permission = AgentPermission.FULL_LOCAL)) { a, b ->
-                assertEquals(17, a.first.getJSONArray("tools").length())
-                assertEquals(19, b.first.getJSONArray("tools").length())
+                assertEquals(21, a.first.getJSONArray("tools").length())
+                assertEquals(23, b.first.getJSONArray("tools").length())
                 assertFalse(a.first.getJSONArray("tools").toString().contains("RUN_UUT"))
                 assertTrue(b.first.getJSONArray("tools").toString().contains("RUN_UUT"))
             },
@@ -325,7 +325,7 @@ class AgentClientTest {
                     assertEquals(stable.getJSONObject(index).toString(), attached.getJSONObject(index).toString())
                 }
                 assertFalse(attached.toString().contains("exclude-old-"))
-                assertEquals(13, plain.getJSONArray("tools").length())
+                assertEquals(15, plain.getJSONArray("tools").length())
                 assertEquals(plain.getJSONArray("tools").toString(), guide.getJSONArray("tools").toString())
                 assertEquals(4096, guide.getInt("max_tokens"))
                 assertTrue(guide.toString().toByteArray().size > plain.toString().toByteArray().size)
@@ -699,9 +699,9 @@ class AgentClientTest {
                 val allowed = AgentPermission.entries.map { it.tools(skills).keys }
                 assertEquals(setOf("WORKSPACE_LIST", "ARCHIVE_LIST", "DETECT_GAME_ENGINE", "VN_INSPECT", "SCAN",
                     "BINARY_INSPECT", "BINARY_READ", "BINARY_ENTROPY", "BINARY_STRINGS", "BINARY_STRUCT", "BINARY_DISASM",
-                    "REFERENCE_SEARCH", "REFERENCE_READ"), allowed[0])
+                    "REFERENCE_SEARCH", "REFERENCE_READ", "PLUGIN_LIST", "TASK_LIST"), allowed[0])
                 assertEquals(setOf("COMPRESS", "EXTRACT"), allowed[1] - allowed[0])
-                assertEquals(setOf("WRITE_TEXT", "DELETE_FILE"), allowed[2] - allowed[1])
+                assertEquals(setOf("WRITE_TEXT", "DELETE_FILE", "WORKSPACE_PROJECT", "WORKFLOW"), allowed[2] - allowed[1])
                 assertEquals(setOf("RUN_UU", "RUN_UUT"), allowed[3] - allowed[2])
                 assertFalse(AgentPermission.FULL_LOCAL.tools(skills).getValue("SCAN")
                     .accepts(JSONObject().put("path", "sample.bin").put("carveHitIndex", 0)))

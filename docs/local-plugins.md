@@ -162,3 +162,7 @@ plugin source is for the ABI demonstration only; it is not a real game format.
   the explicit same-process/no-sandbox confirmation remains required. Signature
   scan intentionally does not auto-load or recognize plugin archives; the File
   Agent, local MCP and UU/UUT explicitly reject plugin formats.
+
+## 7.3 automation permission gate
+
+Installing or enabling a plugin in Settings is not enough for automated callers. The plugin detail has a separate **Allow Agent / MCP / UU calls** switch (default off; enabling shows a same-process risk confirmation). Only enabled plugins with this permission appear as dynamic `PLUGIN_<ID>` skills in MCP `skill_list` and in the in-app Agent (ARCHIVES permission or higher; each Agent call still requires user approval). The bundled `uu plugin list|status|call` command exposes the same state and capabilities; `uu l/x` and plugin-format packing in automated contexts also check the permission. If the workspace root is initialized as a workspace project, the plugin id must additionally be listed in that project's `pluginWhitelist` (an empty whitelist allows any authorized plugin). Disabling or removing the plugin always clears its automation permission.

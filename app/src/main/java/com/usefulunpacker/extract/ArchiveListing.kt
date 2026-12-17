@@ -71,6 +71,7 @@ internal fun listEntriesJson(
         "tar" -> if (nestedOnly) { notApplicable = true; null } else TarCore.tarListEntries(src.absolutePath)
         "ksd" -> if (nestedOnly) { notApplicable = true; null } else KsdCore.ksdListEntries(src.absolutePath)
         else -> if (format.startsWith("plugin:")) {
+            PluginAccess.requireFormat(format)
             val id = format.removePrefix("plugin:")
             val plugin = PluginRegistry.plugin(id) ?: throw IllegalStateException("Plugin is disabled")
             val raw = PluginCore.pluginCall(PluginStore.verifiedLibrary(plugin).absolutePath, "list",

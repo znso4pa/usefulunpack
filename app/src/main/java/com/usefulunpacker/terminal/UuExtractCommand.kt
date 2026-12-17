@@ -74,7 +74,11 @@ internal fun UuCommands.extract(args: List<String>, ctx: Ctx): Result {
     try {
         val fmt = detectFormat(src0) ?: detectFormatByMagic(src0)
             ?: return Result(UuText.extractBadFormat(ctx.str, "-"), 1)
-        if (fmt.startsWith("plugin:")) return Result(ctx.text(R.string.cli_plugin_unsupported), 1)
+        if (fmt.startsWith("plugin:")) {
+            try { PluginAccess.requireFormat(fmt) } catch (e: McpInputException) {
+                return Result(e.message ?: "PLUGIN_PERMISSION_REQUIRED", 1)
+            }
+        }
 
         // 密码在拿槽之前解决（项目不变量 #2）。
         var pwd = pw ?: ""

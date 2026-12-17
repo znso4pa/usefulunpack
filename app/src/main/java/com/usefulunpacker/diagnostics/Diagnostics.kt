@@ -203,6 +203,7 @@ internal class IntentChain(val id: String, val feature: String) {
     @Synchronized fun retain() { refs.incrementAndGet() }
     @Synchronized fun failure(code: FailureCode, stage: String) {
         if (firstFailure == null) firstFailure = code to stage
+        if (code != FailureCode.CLEANUP) TaskKernel.recordFailure(id, code.name, stage)
         errorCodes.add(code)
         if (failedSteps.size < 16) failedSteps.add(stage)
         when (code) {
@@ -221,6 +222,7 @@ internal class IntentChain(val id: String, val feature: String) {
             partial || cleanupFailed -> ChainStatus.PARTIAL_FAILURE
             else -> ChainStatus.SUCCESS
         }
+        TaskKernel.finishChain(id, state.name)
         AppDiagnostics.store?.append(id, feature,
             "CHAIN_END chain=$id state=$state elapsed_ms=${(System.nanoTime() - started) / 1_000_000} cleanup_failed=$cleanupFailed error_codes=${errorCodes.joinToString(",").ifEmpty { "NONE" }} failed_steps=${failedSteps.joinToString(",").ifEmpty { "NONE" }}",
             failed || partial || cleanupFailed)
@@ -245,10 +247,18 @@ class OperationTrace internal constructor(
     fun note(message: String) { event(safe(message)) }
     internal fun publishOutput(file: File) {
         if (chain == null || chain.isEnded() || !file.isAbsolute) return
+        TaskKernel.addOutput(id, file.absolutePath)
         AppDiagnostics.store?.append(id, feature, line("OUTPUT_PUBLISHED"), output = file.absolutePath)
     }
     /** Typed metadata is trusted: secret redaction must never mutate chain IDs, states or codes. */
-    internal fun event(message: String, failed: Boolean = false) { AppDiagnostics.store?.append(id, feature, line(message), failed) }
+    internal fun event(message: String, failed: Boolean = false) {
+        if (message.startsWith("STEP_START")) TaskKernel.noteStep(id, stage, "RUNNING")
+        else if (message.startsWith("STEP_END")) {
+            val state = Regex("\\bstate=([A-Z_]+)").find(message)?.groupValues?.get(1) ?: if (failed) "FAILED" else "SUCCESS"
+            TaskKernel.noteStep(id, stage, state, message.take(200))
+        }
+        AppDiagnostics.store?.append(id, feature, line(message), failed)
+    }
     fun fail(
         code: FailureCode, detail: String, cause: Throwable? = null,
         notifyUser: Boolean = true,
@@ -322,6 +332,7 @@ object AppDiagnostics {
         registerSecrets(secrets)
         val id = "${System.currentTimeMillis().toString(36)}-${ids.incrementAndGet().toString(36)}"
         val chain = IntentChain(id, feature)
+        TaskKernel.startChain(id, feature)
         return OperationTrace(id, feature, feature, secrets, chain = chain).also {
             it.event("CHAIN_START state=RUNNING")
         }

@@ -102,7 +102,8 @@ internal object UuCommands {
         LIST_FORMATS, HELP, DOCS, INFO, LIST, CAT, HASH, GREP, COPY, MV, RENAME, RM, MKDIR,
         TREE, DU, STAT, EXTRACT, PACK, SET, SCAN, CSO, AUDIO, VIDEO,
         ENC, MVDEC, RMD, ADD, FIND, DIFF, HEX, DD, CMP, STRINGS, SED, TR, GUESS, IMG, FD, B64, DIRCMP, CHECK,
-        ENTROPY, STRUCT, INSPECT_BINARY, JSON, DISASM, DRAFT, ENGINE
+        ENTROPY, STRUCT, INSPECT_BINARY, JSON, DISASM, DRAFT, ENGINE,
+        TASK, WORKSPACE, WORKFLOW, PLUGIN
     }
 
     internal class Cmd(val name: String, val kind: Kind, val summary: String, val usage: String)
@@ -167,6 +168,10 @@ internal object UuCommands {
         Cmd("disasm",  Kind.DISASM,      "Disassemble PE .exe/.dll or x86/x64 bytes (JSON / --text)", "uu disasm <file> [offset] [len] [--arch x86|x64] [--max N] [--text]"),
         Cmd("draft",   Kind.DRAFT,       "Manage a private plain-text translation draft (JSON)", "uu draft <open|list|status|read|edit|propose|confirm|undo|reset|profile|preview|check|export|delete> [args]"),
         Cmd("engine",  Kind.ENGINE,      "Scan game scripts for translatable text (JSON with -j)", "uu engine <folder> [-j] [--limit N]"),
+        Cmd("task",    Kind.TASK,        "List or recover unified task chains (retry/skip/resolve)", "uu task <list|status|retry|skip|resolve> [args] [-j]"),
+        Cmd("workspace", Kind.WORKSPACE, "Initialize or inspect a workspace project layout", "uu workspace <status|init|set> [args] [-j]"),
+        Cmd("workflow", Kind.WORKFLOW,   "Install, export, run or recover shareable .uuwf workflows", "uu workflow <list|show|install|export|run|remove|retry|skip|resolve> [args] [-j]"),
+        Cmd("plugin",  Kind.PLUGIN,      "Show installed local plugins, permissions and call capabilities", "uu plugin <list|status|call> [args] [-j]"),
         Cmd("sed",    Kind.SED,          "Replace content (text, or hex bytes with --bytes)", "uu sed <from> <to> <file...> [-i] [--bytes]"),
         Cmd("tr",     Kind.TR,           "Transform bytes through a pipeline (xor/add/rot/skip)", "uu tr <file> \"skip 16 | xor 0xAA\" [-o out] [-f]"),
         Cmd("guess",  Kind.GUESS,        "Guess which transform turns a file back into a known format", "uu guess <file>"),
@@ -251,6 +256,10 @@ internal object UuCommands {
                 Kind.DISASM -> disasm(args, ctx)
                 Kind.DRAFT -> draft(args, ctx)
                 Kind.ENGINE -> engine(args, ctx)
+                Kind.TASK -> task(args, ctx)
+                Kind.WORKSPACE -> workspace(args, ctx)
+                Kind.WORKFLOW -> workflow(args, ctx)
+                Kind.PLUGIN -> plugin(args, ctx)
                 Kind.SED -> sed(args, ctx)
                 Kind.TR -> tr(args, ctx)
                 Kind.GUESS -> guess(args, ctx)

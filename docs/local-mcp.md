@@ -100,3 +100,9 @@ MCP 端完整支持 **全部已注册的 `uu` 命令**（`fmt / help / docs / in
 ### 项目汉化检查
 
 既有只读 `LOCALIZATION_CHECK` 增加可选 `scope`：默认 `file`，`project` 对两棵工作区内目录按精确相对文本路径检查。编码/规则/分页参数不变，直接调用最多5秒，范围和预算见[项目交付说明](agent-translation.md#项目汉化交付检查)。结果包含 `complete` / `limited` 与逐文件覆盖状态；`INCOMPLETE` 不能视为无问题。UU/UUT 对应 `check --project`。该接口不会自动读取应用私有的人物卡或译文记忆，不增加工具名；术语由翻译工作台用户确认，记忆复用完全在本地界面进行。
+
+## 7.3 platform tools and unified task chains
+
+- New tools: `WORKSPACE_PROJECT` (`status|init|set`, managing `.uu-workspace.json` plus `sources/edits/tools/artifacts/chains` and project config/plugin whitelist), `WORKFLOW` (`list|show|install|export|run|remove|retry|skip|resolve` for shareable `.uuwf` literal `uu` workflow packages and TaskKernel recovery), and read-only `plugin_list`. New `uu` commands: `uu task`, `uu workspace`, `uu workflow`, `uu plugin`.
+- Dynamic skills: enabled+authorized plugins appear as `PLUGIN_<ID>` (actions `list|extract|pack`); installed workflows appear as `WORKFLOW_<ID>`. Both are discovered through `skill_list` and invoked via `skill_call`; plugin calls require the Settings automation toggle and the workspace project whitelist.
+- `task_status` falls back to the unified `TaskKernel` record for non-MCP chains (workflow/UI/CLI/Agent), and `task_list` includes a `chains` array in addition to the MCP task receipts. All sources share the same chain ID across UI, diagnostics, MCP tasks and workspace `chains/<id>.json` audit records.

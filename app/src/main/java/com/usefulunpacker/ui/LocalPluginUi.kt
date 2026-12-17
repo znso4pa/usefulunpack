@@ -105,13 +105,40 @@ private fun MainActivity.showPluginDetail(plugin: LocalPlugin) {
         isEnabled = plugin.canList && plugin.id in PluginStore.enabledIds(this@showPluginDetail)
         setOnClickListener { choosePluginArchive(plugin) }
     }
+    val toolsSwitch = UuSwitch(this).apply {
+        isChecked = plugin.id in PluginStore.toolAllowedIds(this@showPluginDetail)
+        isEnabled = plugin.id in PluginStore.enabledIds(this@showPluginDetail)
+    }
     val enabled = UuSwitch(this).apply {
         isChecked = plugin.id in PluginStore.enabledIds(this@showPluginDetail)
         setOnCheckedChangeListener { _, value ->
             PluginStore.setEnabled(this@showPluginDetail, plugin.id, value)
             listButton.isEnabled = plugin.canList && value
+            toolsSwitch.isEnabled = value
+            if (!value) toolsSwitch.isChecked = false
         }
     }
+    lateinit var toolsListener: android.widget.CompoundButton.OnCheckedChangeListener
+    toolsListener = android.widget.CompoundButton.OnCheckedChangeListener { _, value ->
+        if (value) {
+            toolsSwitch.setOnCheckedChangeListener(null)
+            toolsSwitch.isChecked = false
+            toolsSwitch.setOnCheckedChangeListener(toolsListener)
+            UuDialogBuilder(this@showPluginDetail).setTitle(R.string.plugins_tools_confirm)
+                .setMessage(R.string.plugins_tools_confirm_body)
+                .setNegativeButton(R.string.action_cancel, null)
+                .setPositiveButton(R.string.action_confirm) { _, _ ->
+                    PluginStore.setToolsAllowed(this@showPluginDetail, plugin.id, true)
+                    toolsSwitch.setOnCheckedChangeListener(null)
+                    toolsSwitch.isChecked = plugin.id in PluginStore.toolAllowedIds(this@showPluginDetail)
+                    toolsSwitch.setOnCheckedChangeListener(toolsListener)
+                }
+                .show().keepTabsTappable()
+        } else {
+            PluginStore.setToolsAllowed(this@showPluginDetail, plugin.id, false)
+        }
+    }
+    toolsSwitch.setOnCheckedChangeListener(toolsListener)
     val info = TextView(this).apply {
         UuMetrics.text(this)
         text = buildString {
@@ -130,6 +157,7 @@ private fun MainActivity.showPluginDetail(plugin: LocalPlugin) {
     val body = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         addView(UuToggleRow(this@showPluginDetail).apply { bind(getString(R.string.plugins_enabled), enabled) })
+        addView(UuToggleRow(this@showPluginDetail).apply { bind(getString(R.string.plugins_tools_allowed), toolsSwitch) })
         addView(info)
         addView(UuActionBar(this@showPluginDetail).apply {
             addView(listButton)

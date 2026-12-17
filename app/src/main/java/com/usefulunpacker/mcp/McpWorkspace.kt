@@ -123,10 +123,22 @@ internal class McpWorkspace(directory: File, private val onResolve: ((File) -> U
 internal fun resolveMcpPackFormat(outputName: String, forceFormat: String = ""): String {
     if (forceFormat.isNotEmpty()) {
         val key = forceFormat.lowercase()
+        if (key.startsWith("plugin:")) {
+            val id = key.removePrefix("plugin:")
+            if (PluginRegistry.enabledPluginsSnapshot().none { it.id == id && it.canPack }) {
+                throw McpInputException("Unsupported pack format: $forceFormat")
+            }
+            return key
+        }
         if (key !in COMPRESS_EXT.keys) throw McpInputException("Unsupported pack format: $forceFormat")
         return key
     }
     val lower = outputName.lowercase()
+    val pluginCandidates = PluginRegistry.enabledPluginsSnapshot().filter { it.canPack }
+        .flatMap { plugin -> plugin.extensions.map { plugin to it } }
+        .filter { (_, ext) -> lower.endsWith(".$ext") }
+        .sortedByDescending { (_, ext) -> ext.length }
+    if (pluginCandidates.isNotEmpty()) return "plugin:${pluginCandidates.first().first.id}"
     val candidates = COMPRESS_EXT.entries
         .filter { lower.endsWith(".${it.value}") }
         .sortedByDescending { it.value.length }

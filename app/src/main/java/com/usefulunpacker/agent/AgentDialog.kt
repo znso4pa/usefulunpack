@@ -588,7 +588,8 @@ internal fun MainActivity.showAgent(
                 setPadding(dp(16), dp(12), dp(16), dp(12))
                 setTextIsSelectable(true)
                 text = getString(R.string.agent_approval_detail, visibleAgentText(session.workspace.orEmpty()),
-                    approval.name, visibleAgentText(approval.input.toString(2), keepNewlines = true))
+                    approval.name, visibleAgentText(approval.input.toString(2), keepNewlines = true)) +
+                    "\n\n" + getString(R.string.agent_approval_tier_line, getString(approval.tier.labelRes))
             }
             val approvalDialog = UuDialogBuilder(this).setTitle(R.string.agent_approval)
                 .setView(UuScrollView(this).apply { addView(details) })

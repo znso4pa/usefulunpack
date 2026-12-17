@@ -17,6 +17,9 @@ internal enum class WorkspaceTool(val wireName: String, val detail: String, val 
     BINARY_STRUCT("binary_struct", "Parse a binary range with a declarative JSON schema. Supports bytes, skip, u8/i8, 16/32/64-bit little/big endian integers, f32/f64 and bounded arrays; returns field offsets, values and parse errors. No code or expressions.", "path"),
     BINARY_DISASM("binary_disasm", "Disassemble bounded x86/x64 bytes from a PE .exe/.dll entry point or explicit file offset. Returns PE machine/sections, addresses, raw instruction bytes and decoded text. Small subset decoder; unknown bytes are .byte; max 4096 bytes and 128 instructions.", "path"),
     TRANSLATION_DRAFT("TRANSLATION_DRAFT", "Manage a bounded private plain-text translation draft from the workspace. Actions: open, list, status, read, edit, propose, confirm, undo, reset, profile, preview, check, export, delete. Writes never touch source files; export creates a checked name.edited.ext copy. Requires explicit expectedRevision for edit/propose/confirm; up to 8 rows/16 KiB reads and 12 KiB proposal batches.", "action"),
+    WORKSPACE_PROJECT("workspace_project", "Initialize or inspect a workspace project layout (sources/, edits/, tools/, artifacts/, chains/) and its config (encoding, dictionary, parallel, pluginWhitelist). Actions: status, init, set. Paths stay inside the current workspace root.", "action"),
+    WORKFLOW("WORKFLOW", "Manage shareable .uuwf workflow packages (literal uu commands, no shell): list, show, install from workspace path or inline text, export, run, remove; or recover a task by taskId with retry, skip or resolve. Recovery state is persisted in a workspace project's chains/ directory.", "action"),
+    PLUGIN_LIST("plugin_list", "List installed local plugins with capabilities and whether the user enabled them and allowed Agent/MCP/UU automation. Does not load native code.", ""),
     DETECT_GAME_ENGINE("DETECT_GAME_ENGINE", "Identify a game directory from known engine markers. Use . for the workspace root. Reads names and file types only.", "path"),
     VN_INSPECT("VN_INSPECT", "Inspect a visual novel folder for engine markers, possible text sources, compiled files and archive candidates. Returns a bounded report using file names, not contents.", "path"),
     LOCALIZATION_CHECK("LOCALIZATION_CHECK", "Read-only local text safety check. Default profile encoding checks strict decoding and representability in targetEncoding (default translation). Opt-in named (Python format dependencies) or printf (POSIX argument types) require confirmed physical-line correspondence. Unknown grammar or unequal line counts skip checks; includes bounded skip examples and coverage. No engine or translation-quality verdict. Paged metadata only. Limit 2 MiB/20000 lines per file. scope=project pairs relative text paths in directories with bounded coverage and hashes.", "source"),
@@ -79,6 +82,20 @@ internal enum class WorkspaceTool(val wireName: String, val detail: String, val 
             properties.put("carveHitIndex", JSONObject().put("type", "integer"))
             properties.put("output", JSONObject().put("type", "string"))
             properties.put("overwrite", JSONObject().put("type", "boolean"))
+        }
+        if (this == WORKSPACE_PROJECT) {
+            properties.getJSONObject("action").put("enum", JSONArray(listOf("status", "init", "set")))
+            properties.put("name", JSONObject().put("type", "string"))
+            properties.put("key", JSONObject().put("type", "string"))
+            properties.put("value", JSONObject().put("type", "string"))
+        }
+        if (this == WORKFLOW) {
+            properties.getJSONObject("action").put("enum", JSONArray(listOf(
+                "list", "show", "install", "export", "run", "remove", "retry", "skip", "resolve",
+            )))
+            for (field in listOf("id", "path", "text", "taskId", "note")) {
+                properties.put(field, JSONObject().put("type", "string"))
+            }
         }
         if (this == BINARY_READ) {
             properties.put("offset", JSONObject().put("type", "integer").put("minimum", 0))

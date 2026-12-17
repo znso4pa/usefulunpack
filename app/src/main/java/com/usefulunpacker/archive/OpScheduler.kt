@@ -1,6 +1,6 @@
 package com.usefulunpacker.archive
 
-import java.util.ArrayDeque
+import java.util.LinkedList
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
@@ -33,12 +33,12 @@ object OpScheduler {
     private val schedLock = Any()
     private var runningSlots = 0
     private val lockedFmts = HashSet<String>()
-    private val queue = ArrayDeque<OpHandle>()
+    private val queue = LinkedList<OpHandle>()
     private val idGen = AtomicLong()
 
     private val ewmaDurationMs = ConcurrentHashMap<String, Double>()
 
-    class OpHandle internal constructor(val fmt: String, internal val id: Long, val resources: Set<String>) {
+    class OpHandle internal constructor(val fmt: String, internal val id: Long, val resources: Set<String>, val priority: Int = 0) {
         internal enum class S { QUEUED, RUNNING, DONE, CANCELLED }
         @Volatile internal var state = S.QUEUED
         @Volatile internal var interruptAbort = false
@@ -135,12 +135,14 @@ object OpScheduler {
 
     /** Fast path + slow path in one: returns a RUNNING handle immediately when
      *  resources allow, otherwise registers a QUEUED handle (never refuses). */
-    fun obtain(fmt: String, resources: Set<String> = setOf(fmt)): OpHandle {
+    fun obtain(fmt: String, resources: Set<String> = setOf(fmt), priority: Int = 0): OpHandle {
         require(resources.isNotEmpty())
-        val h = OpHandle(fmt, idGen.incrementAndGet(), resources.toSet())
+        val h = OpHandle(fmt, idGen.incrementAndGet(), resources.toSet(), priority)
         synchronized(schedLock) {
             if (!tryStartLocked(h)) {
-                queue.addLast(h)
+                // Higher priority (user UI) jumps ahead of lower priority queued work; ties stay FIFO.
+                val index = queue.indexOfFirst { it.priority < h.priority }
+                if (index < 0) queue.addLast(h) else queue.add(index, h)
                 recomputePositionsLocked()
             }
         }

@@ -6,14 +6,7 @@ import androidx.appcompat.app.AppCompatActivity
 import java.io.File
 import com.usefulunpacker.featureThread as thread
 fun previewLocalFile(activity: AppCompatActivity, f: File) {
-    val name = f.name.lowercase()
-    val ext = if (name.contains('.')) name.substringAfterLast('.') else ""
-    when (ext) {
-        "jpg", "jpeg", "png", "gif", "webp", "bmp" -> showImagePreview(activity, f)
-        "mp3", "ogg", "wav", "aac", "flac", "aif", "aiff", "m4a" -> playAudio(activity, f)
-        "mp4", "mkv", "avi", "mov", "webm" -> playVideo(activity, f)
-        else -> showTextPreview(activity, f)
-    }
+    MediaPipeline.previewOrText(activity, f)
 }
 
 fun showTextPreview(activity: AppCompatActivity, file: File, highlightLine: Int = 0, highlightQuery: String = "", showEdit: Boolean = true, onEdited: (() -> Unit)? = null) {

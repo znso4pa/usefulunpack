@@ -166,7 +166,9 @@ internal fun showMediaConvertDialog(activity: MainActivity, file: File) {
                         return@formatCell
                     }
                     dialogRef?.dismiss()
-                    convertMedia(activity, file, t.fmt)
+                    if (!MediaPipeline.transcode(activity, file, t.fmt)) {
+                        UuNotice.makeText(activity, activity.getString(R.string.media_engine_pending), Toast.LENGTH_SHORT).show()
+                    }
                 },
                 LinearLayout.LayoutParams(MATCH, WRAP).apply {
                     val m = dp(3)

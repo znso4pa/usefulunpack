@@ -545,6 +545,7 @@ fun compressDispatch(src: File, outFile: File, fmt: String, level: Int, password
             "lz4" -> Lz4Core.lz4Compress("", src.path, outFile.path, level.toString())
             "br" -> BrotliCore.brotliCompress("", src.path, outFile.path, level.toString())
             else -> if (fmt.startsWith("plugin:")) {
+                PluginAccess.requireFormat(fmt)
                 val id = fmt.removePrefix("plugin:")
                 val plugin = PluginRegistry.plugin(id) ?: throw IllegalStateException("Plugin is disabled")
                 if (!plugin.canPack) throw IllegalStateException("Plugin does not support packing")

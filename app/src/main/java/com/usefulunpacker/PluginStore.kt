@@ -39,13 +39,25 @@ internal object PluginStore {
 
     fun directory(context: Context) = File(context.noBackupFilesDir, "local-plugins")
     private fun enabledKey() = "local_plugins_enabled"
+    private fun toolsKey() = "local_plugins_tools"
 
     fun enabledIds(context: Context): Set<String> =
         context.getSharedPreferences("bm", Context.MODE_PRIVATE)
             .getStringSet(enabledKey(), emptySet())?.toSet().orEmpty()
 
+    fun toolAllowedIds(context: Context): Set<String> =
+        context.getSharedPreferences("bm", Context.MODE_PRIVATE)
+            .getStringSet(toolsKey(), emptySet())?.toSet().orEmpty()
+
     fun setEnabled(context: Context, id: String, enabled: Boolean) {
         setEnabledInternal(context, id, enabled)
+        if (!enabled) setToolsAllowedInternal(context, id, false)
+        PluginRegistry.refresh(context)
+    }
+
+    fun setToolsAllowed(context: Context, id: String, allowed: Boolean) {
+        if (allowed && id !in enabledIds(context)) return
+        synchronized(mutationLock) { setToolsAllowedInternal(context, id, allowed) }
         PluginRegistry.refresh(context)
     }
 
@@ -102,11 +114,21 @@ internal object PluginStore {
         prefs.edit().putStringSet(enabledKey(), next).apply()
     }
 
+    private fun setToolsAllowedInternal(context: Context, id: String, allowed: Boolean) {
+        val prefs = context.getSharedPreferences("bm", Context.MODE_PRIVATE)
+        val next = prefs.getStringSet(toolsKey(), emptySet()).orEmpty().toMutableSet()
+        if (allowed) next += id else next -= id
+        prefs.edit().putStringSet(toolsKey(), next).apply()
+    }
+
     fun remove(context: Context, plugin: LocalPlugin): Boolean {
         val removed = synchronized(mutationLock) {
             try { PluginCore.pluginForget(libraryOf(plugin).absolutePath) } catch (_: LinkageError) { }
             val ok = deleteOutputChecked(plugin.directory, recursive = true)
-            if (ok) setEnabledInternal(context, plugin.id, false)
+            if (ok) {
+                setEnabledInternal(context, plugin.id, false)
+                setToolsAllowedInternal(context, plugin.id, false)
+            }
             ok
         }
         PluginRegistry.refresh(context)

@@ -7,12 +7,14 @@ internal object PluginRegistry {
     @Volatile private var byExtension: Map<String, String> = emptyMap()
     @Volatile private var byId: Map<String, LocalPlugin> = emptyMap()
     @Volatile private var enabledPlugins: List<LocalPlugin> = emptyList()
+    @Volatile private var automationIds: Set<String> = emptySet()
 
     @Synchronized
     fun refresh(context: Context) {
         val enabled = PluginStore.enabledIds(context)
         val plugins = PluginStore.installed(context).filter { it.id in enabled }
         enabledPlugins = plugins
+        automationIds = PluginStore.toolAllowedIds(context).filter { id -> plugins.any { it.id == id } }.toSet()
         byId = plugins.associateBy { it.id }
         byExtension = buildMap {
             for (plugin in plugins.filter { it.canList }) for (extension in plugin.extensions) {
@@ -23,6 +25,9 @@ internal object PluginRegistry {
     }
 
     fun listablePlugins(): List<LocalPlugin> = enabledPlugins.filter { it.canList }
+    fun canAutomate(id: String): Boolean = id in automationIds
+    fun automationPlugins(): List<LocalPlugin> = enabledPlugins.filter { it.id in automationIds }
+    fun enabledPluginsSnapshot(): List<LocalPlugin> = enabledPlugins
     fun extractablePlugins(): List<LocalPlugin> = enabledPlugins.filter { it.canList && it.canExtract }
     fun packablePlugins(): List<LocalPlugin> = enabledPlugins.filter { it.canPack }
     fun mergeablePlugins(): List<LocalPlugin> = enabledPlugins.filter { it.canList && it.canExtract && it.canPack }

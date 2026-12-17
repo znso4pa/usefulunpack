@@ -51,6 +51,7 @@ internal class IdeModeView(private val activity: MainActivity) : LinearLayout(ac
     private val documents = LinkedHashMap<String, TextDocumentSession>()
 
     private var workspaceRoot: File? = null
+    private var project: WorkspaceProject? = null
     private var currentDir: File? = null
     private var currentKey: String? = null
     private var current: TextDocumentSession? = null
@@ -505,6 +506,7 @@ internal class IdeModeView(private val activity: MainActivity) : LinearLayout(ac
         val canonical = try { root.canonicalFile } catch (_: Exception) { null } ?: return
         if (!canonical.isDirectory || !canonical.canRead()) return
         workspaceRoot = canonical
+        project = WorkspaceProject.open(canonical)
         currentDir = canonical
         recentWorkspaces = updateRecentWorkspaces(recentWorkspaces, canonical.absolutePath)
         prefs.edit()
@@ -703,8 +705,11 @@ internal class IdeModeView(private val activity: MainActivity) : LinearLayout(ac
 
     private fun updateHeader() {
         val root = workspaceRoot
+        val prefix = if (project != null) activity.getString(R.string.ide_project_workspace) + " · " else ""
+        pathCaption.text = if (project != null) activity.getString(R.string.ide_project_workspace)
+            else activity.getString(R.string.ide_workspace)
         header.titleView.text = activity.getString(R.string.ide_title)
-        header.setSubtitle(root?.let { workspaceLabel(it) + " · " + it.absolutePath }
+        header.setSubtitle(root?.let { prefix + workspaceLabel(it) + " · " + it.absolutePath }
             ?: activity.getString(R.string.ide_no_workspace))
     }
 
@@ -827,15 +832,39 @@ internal class IdeModeView(private val activity: MainActivity) : LinearLayout(ac
     private fun showWorkspaceChooser() {
         val currentPath = workspaceRoot?.absolutePath
         val recent = recentWorkspaces.filter { it != currentPath && File(it).isDirectory }
-        if (recent.isEmpty()) { chooseWorkspace(); return }
-        val labels = recent + activity.getString(R.string.ide_other_workspace)
+        val canInit = workspaceRoot != null && project == null
+        if (recent.isEmpty() && !canInit) { chooseWorkspace(); return }
+        val labels = ArrayList<String>().apply {
+            addAll(recent)
+            add(activity.getString(R.string.ide_other_workspace))
+            if (canInit) add(activity.getString(R.string.ide_project_init))
+        }
         UuDialogBuilder(activity)
             .setTitle(R.string.ide_choose_workspace)
             .setItems(labels.toTypedArray()) { _, which ->
-                if (which < recent.size) setWorkspace(File(recent[which])) else chooseWorkspace()
+                when {
+                    which < recent.size -> setWorkspace(File(recent[which]))
+                    which == recent.size -> chooseWorkspace()
+                    else -> initializeProject()
+                }
             }
             .setNegativeButton(R.string.action_cancel, null)
             .show().also { it.keepTabsTappable() }
+    }
+
+    private fun initializeProject() {
+        val root = workspaceRoot ?: return
+        val step = AppDiagnostics.begin("ide_project_init")
+        try {
+            val initialized = WorkspaceProject.initialize(root)
+            step.success()
+            project = initialized
+            updateHeader()
+            UuNotice.makeText(activity, activity.getString(R.string.ide_project_created), android.widget.Toast.LENGTH_SHORT).show()
+        } catch (failure: Exception) {
+            step.fail(FailureCode.IO, "IDE_PROJECT_INIT_FAILED", notifyUser = false)
+            UuNotice.makeText(activity, activity.getString(R.string.ide_project_failed), android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun chooseWorkspace() {

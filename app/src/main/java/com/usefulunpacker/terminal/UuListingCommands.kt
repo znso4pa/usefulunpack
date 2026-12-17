@@ -112,7 +112,11 @@ private fun UuCommands.listEntries(
 ): Result {
     val fmt = detectFormat(f) ?: detectFormatByMagic(f)
         ?: return Result(UuText.extractBadFormat(ctx.str, "-"), 1)
-    if (fmt.startsWith("plugin:")) return Result(ctx.text(R.string.cli_plugin_unsupported), 1)
+    if (fmt.startsWith("plugin:")) {
+        try { PluginAccess.requireFormat(fmt) } catch (e: McpInputException) {
+            return Result(e.message ?: "PLUGIN_PERMISSION_REQUIRED", 1)
+        }
+    }
     // 密码：先试空密码（大多数包没密码），失败再让用户加 -p。
     // 不弹模态 —— 模态在终端里很怪，而且可阻塞 30s 会冻住输出区。
     lastListError.remove()

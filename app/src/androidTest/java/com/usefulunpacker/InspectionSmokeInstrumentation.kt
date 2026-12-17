@@ -9,6 +9,7 @@ import android.app.AlertDialog
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -71,6 +72,42 @@ class InspectionSmokeInstrumentation : Instrumentation() {
             ideSearchRoot.resolve("script.ks").writeText("first\nNeedle line\nlast\n")
             val ideHits = searchIdeWorkspace(ideSearchRoot,"needle")
             check(ideHits.size == 1 && ideHits[0].line == 2); checks++
+            stage = "v7.3-platform"
+            val platformWs = root.resolve("platform-ws").apply { mkdirs() }
+            val platformProject = WorkspaceProject.initialize(platformWs,"Smoke project")
+            platformProject.updateConfig("encoding","SHIFT-JIS")
+            platformProject.updateConfig("plugin-whitelist","sample-uupk")
+            check(WorkspaceProject.open(platformWs)?.config?.pluginWhitelist == listOf("sample-uupk") &&
+                platformProject.statusJson().getBoolean("project")); checks++
+            WorkflowRepository.resetForTests(File(root,"workflows"))
+            val okWorkflow = WorkflowRepository.install(JSONObject().put("schema",1).put("id","smoke-ok").put("name","Smoke ok")
+                .put("steps",JSONArray()
+                    .put(JSONObject().put("name","init").put("command","uu workspace init"))
+                    .put(JSONObject().put("name","status").put("command","uu workspace status -j")))
+                .toString())
+            val okRun = WorkflowRunner.runPackage(okWorkflow, platformWs)
+            val okTask = TaskKernel.get(okRun.optString("taskId"))
+            check(okRun.optString("state") == "SUCCESS" && okTask?.state == TaskState.SUCCESS &&
+                File(platformProject.chainsDir, "${okTask?.id}.json").isFile); checks++
+            val failWorkflow = WorkflowRepository.install(JSONObject().put("schema",1).put("id","smoke-fail").put("name","Smoke fail")
+                .put("steps",JSONArray()
+                    .put(JSONObject().put("name","missing").put("command","uu cat missing-file.txt"))
+                    .put(JSONObject().put("name","after").put("command","uu mkdir after")))
+                .toString())
+            val failRun = WorkflowRunner.runPackage(failWorkflow, platformWs)
+            val failId = failRun.optString("taskId")
+            check(failRun.optString("state") == "FAILED" && TaskKernel.canRetry(failId)); checks++
+            val skipped = TaskKernel.skip(failId)
+            val continuation = TaskKernel.list().firstOrNull { it.retryOf == failId }
+            check(skipped && TaskKernel.get(failId)?.state == TaskState.RESOLVED &&
+                continuation?.state == TaskState.SUCCESS && File(platformWs,"after").isDirectory); checks++
+            MediaPipeline.resetForTests()
+            check(MediaPipeline.previewProviderFor(File("probe.png"))?.id == "builtin-image" &&
+                MediaPipeline.transcodeTargets(File("probe.mp3")).contains("ogg")); checks++
+            val policyDoc = AgentToolPolicy.document()
+            check(policyDoc.getInt("schemaVersion") == 1 &&
+                !AgentToolPolicy.allows(AgentPermission.FULL_LOCAL,AgentTaskMode.GENERAL,"RUN_SHELL") &&
+                agentApprovalTier("DELETE_FILE",JSONObject()) == AgentApprovalTier.DESTRUCTIVE); checks++
             stage = "engine-text"
             val engineGame = root.resolve("engine-game").apply { mkdirs() }
             engineGame.resolve("scenario").mkdirs()
@@ -1243,6 +1280,29 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                     PluginStore.setEnabled(pluginCtx, plugin.id, true)
                     PluginRegistry.refresh(pluginCtx)
                     check(PluginRegistry.formatFor("probe.uupk") == "plugin:${plugin.id}"); checks++
+                    PluginStore.setToolsAllowed(pluginCtx, plugin.id, true)
+                    PluginRegistry.refresh(pluginCtx)
+                    check(PluginRegistry.canAutomate(plugin.id)); checks++
+                    McpTasks { _, _ -> error("Plugin skill smoke should not queue uu work") }.use { pluginTasks ->
+                        val pluginRuntime = WorkspaceSkillRuntime(McpWorkspace(root), pluginTasks, draftDir=File(root,".mcp-drafts"))
+                        check(pluginRuntime.skills().any { it.name == "PLUGIN_SAMPLE_UUPK" }); checks++
+                        val probeInRoot = File(root,"plugin-probe.uupk").apply { writeBytes(pluginSample.readBytes()) }
+                        val pluginListResult = pluginRuntime.invokeSkill("PLUGIN_SAMPLE_UUPK",
+                            JSONObject().put("action","list").put("archive","plugin-probe.uupk"))
+                        check(!pluginListResult.isError && pluginListResult.data.optJSONArray("entries")?.length() == 2); checks++
+                        check(probeInRoot.delete()); checks++
+                    }
+                    val pluginWs = File(root,"plugin-ws").apply { mkdirs() }
+                    val pluginProject = WorkspaceProject.initialize(pluginWs,"Plugin workspace")
+                    pluginProject.updateConfig("plugin-whitelist","other-plugin")
+                    val denied = try {
+                        WorkspaceContext.with(pluginWs) { PluginAccess.automated { PluginAccess.requirePlugin(plugin.id) } }
+                        false
+                    } catch (_: McpInputException) { true }
+                    check(denied); checks++
+                    pluginProject.updateConfig("plugin-whitelist",plugin.id)
+                    WorkspaceContext.with(pluginWs) { PluginAccess.automated { PluginAccess.requirePlugin(plugin.id) } }
+                    checks++
                     val library = PluginStore.verifiedLibrary(plugin).absolutePath
                     val archive = File(pluginTemp, "probe.uupk").apply { writeBytes(pluginSample.readBytes()) }
                     val listed = JSONObject(PluginCore.pluginCall(library, "list",
@@ -1260,7 +1320,7 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                         JSONObject().put("source", packSource.absolutePath).put("output", packed.absolutePath).toString()).orEmpty())
                     check(pack.getInt("packed") == 1 && packed.isFile); checks++
                     PluginStore.setEnabled(pluginCtx, plugin.id, false)
-                    check(PluginRegistry.formatFor("probe.uupk") == null); checks++
+                    check(PluginRegistry.formatFor("probe.uupk") == null && !PluginRegistry.canAutomate(plugin.id)); checks++
                     check(PluginStore.remove(pluginCtx, plugin) && !plugin.directory.exists()); checks++
                     installedPlugin = null
                 } finally {

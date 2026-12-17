@@ -1,5 +1,6 @@
 package com.usefulunpacker
 
+import android.text.InputType
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -210,7 +211,7 @@ internal class TerminalPanel(private val act: MainActivity) {
         // ── 底部输入行：提示符 + 输入框 + 运行 ────────────────────────────
         val inp = com.usefulunpacker.UuTextField(act).apply {
             setSingleLine(true)
-            imeOptions = EditorInfo.IME_ACTION_GO
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_GO) { run0(); true } else false
             }
@@ -222,6 +223,7 @@ internal class TerminalPanel(private val act: MainActivity) {
                     else -> false
                 }
             }
+            imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_EXTRACT_UI
         }
         input = inp
         // 输入框包一层圆角：提示符在框内，与「运行」之间留出间距。
@@ -322,6 +324,9 @@ internal class TerminalPanel(private val act: MainActivity) {
         // 于是打开终端后直接敲键盘没反应 —— 必须 post 到下一帧再聚焦。
         inp.post {
             if (!isOpen) return@post
+            // Landscape IMEs otherwise switch to fullscreen extract mode and can
+            // collapse the app content area to zero height, hiding the terminal.
+            inp.imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_EXTRACT_UI
             inp.requestFocus()
             act.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
                 ?.showSoftInput(inp, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)

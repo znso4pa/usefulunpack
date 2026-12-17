@@ -272,7 +272,11 @@ private fun showTextPreviewLoaded(activity: AppCompatActivity, file: File, data:
         .setPositiveButton(activity.getString(R.string.action_close), null)
     // 编辑 only makes sense for real files — an archive-entry preview shows a
     // cache temp copy that a save wouldn't repack (the 编辑 flow handles that).
-    if (showEdit) builder.setNeutralButton(activity.getString(R.string.action_edit)) { _, _ -> showTextEditor(activity, file, onSaved = onEdited) }
+    if (showEdit) builder.setNeutralButton(activity.getString(R.string.action_edit)) { _, _ ->
+        val host = activity as? MainActivity
+        if (host != null && onEdited == null && file.isFile) host.openIdeMode(file = file)
+        else showTextEditor(activity, file, onSaved = onEdited)
+    }
     val dlg = builder.create()
     // Tall (capped 0.85h) — bottom-anchor below the tab strip instead of just
     // freeing touches, or the window would still cover the strip on short screens.

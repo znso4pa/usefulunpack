@@ -795,8 +795,8 @@
     <!-- 主界面（hub）：タブごとの入口ページ（browse/HomeHub.kt、設計 C2） -->
     <string name="home_browse">ファイル</string>
     <string name="home_terminal">ターミナル</string>
-    <string name="home_browse_desc">閲覧・プレビュー・解凍・圧縮・編集 —— 今この画面です</string>
-    <string name="home_terminal_desc">uu コマンドライン：dd・sed・tr・guess など</string>
+    <string name="home_browse_desc">閲覧・解凍・圧縮</string>
+    <string name="home_terminal_desc">uu・UUT・ローカルシェル</string>
     <string name="home_last_dir">前回：%1$s</string>
     <string name="home_cmds_tag">uu · %1$d コマンド</string>
     <string name="agent_title">ファイル Agent</string>
@@ -1451,4 +1451,49 @@
     <string name="agent_document_translation_draft">プライベート翻訳下書き</string>
     <string name="agent_document_translation_draft_summary">元ファイルを変更せず、下書きを有界に開いて読み、提案・検査・書き出しします。</string>
 
+    <string name="home_ide">IDE ワークスペース</string>
+    <string name="home_ide_desc">編集・検索・保存</string>
+    <string name="home_ide_tag">編集 · 保存</string>
+    <string name="home_translation">翻訳</string>
+    <string name="home_translation_desc">下書き・検査・メモリ</string>
+    <string name="home_translation_tag">AI · 検査</string>
+
+    <string name="ide_title">IDE ワークスペース</string>
+    <string name="ide_workspace">ワークスペース</string>
+    <string name="ide_choose_workspace">ワークスペースを選択</string>
+    <string name="ide_files">ファイル</string>
+    <string name="ide_empty">このフォルダーにファイルはありません</string>
+    <string name="ide_loading">ファイルを読み込み中…</string>
+    <string name="ide_too_large">ファイルが大きすぎます（2 MB 超）</string>
+    <string name="ide_not_text">このファイルは編集可能なテキストではありません</string>
+    <string name="ide_open_failed">ファイルを開けません</string>
+    <string name="ide_saved_copy">コピーを保存しました：%1$s</string>
+    <string name="ide_stale_source">元ファイルが外部で変更されました。開き直してから保存してください</string>
+    <string name="ide_save_failed">保存できませんでした。編集内容は残っています。</string>
+    <string name="ide_find">検索</string>
+    <string name="ide_find_next">次へ</string>
+    <string name="ide_find_hint">ファイル内を検索</string>
+    <string name="ide_replace_hint">置換文字</string>
+    <string name="ide_replace_all">すべて置換</string>
+    <string name="ide_no_match">一致なし</string>
+    <string name="ide_replaced">%1$d 件を置換しました</string>
+    <string name="ide_jump_line">行へ移動</string>
+    <string name="ide_jump_line_hint">行番号</string>
+    <string name="ide_status">%1$s · %2$d 行 %3$d 列 · %4$s</string>
+    <string name="ide_dirty">変更あり</string>
+    <string name="ide_clean">保存済み</string>
+
+    <string name="translation_mode_title">翻訳モード</string>
+    <string name="translation_mode_intro">テキストファイルから既存の翻訳ワークベンチを開くか、最近の翻訳セッションを再開します。原文は読み取り専用で、コピーの保存には確認が必要です。</string>
+    <string name="translation_mode_pick_file">テキストファイルを選択</string>
+    <string name="translation_mode_engine_scan">ゲームフォルダーからテキストを探索</string>
+    <string name="translation_mode_recent">最近の翻訳セッション</string>
+    <string name="translation_mode_empty">翻訳セッションはまだありません</string>
+    <string name="translation_mode_loading">セッションを読み込み中…</string>
+    <string name="translation_mode_load_failed">翻訳セッションを読み込めません</string>
+
+    <string name="ide_folder">フォルダー</string>
+    <string name="ide_browser_hint">ワークスペースを選び、テキストファイルをタップして編集します。</string>
+    <string name="ide_no_workspace">ワークスペース未選択</string>
+    <string name="translation_mode_hero_title">開始または再開</string>
 </resources>

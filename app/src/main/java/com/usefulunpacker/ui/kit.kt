@@ -27,6 +27,10 @@ import android.widget.TextView
 internal fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
 /** 圆角实底 + 可选发丝描边（[strokePx] 为 0 时不描边）。 */
+/** Replace a color's alpha channel while preserving RGB. */
+internal fun withAlpha(color: Int, alpha: Int): Int =
+    (color and 0x00FFFFFF) or ((alpha.coerceIn(0, 255)) shl 24)
+
 internal fun roundedBg(cornerPx: Int, fill: Int, strokePx: Int = 0, stroke: Int = 0): GradientDrawable =
     GradientDrawable().apply {
         cornerRadius = cornerPx.toFloat()
@@ -40,6 +44,53 @@ internal fun ripple(ctx: Context, color: Int, compact: Boolean = false): RippleD
     return RippleDrawable(ColorStateList.valueOf(color), null, mask).apply {
         radius = UuMetrics.px(ctx, if (compact) R.dimen.press_radius_icon else R.dimen.press_radius)
     }
+}
+
+/** Small press-scale feedback for cards; click/ripple handling is untouched. */
+@android.annotation.SuppressLint("ClickableViewAccessibility")
+internal fun View.attachPressScale(restScale: Float = 0.965f) {
+    if (!android.animation.ValueAnimator.areAnimatorsEnabled()) return
+    setOnTouchListener { v, event ->
+        when (event.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                v.animate().cancel()
+                v.animate().scaleX(restScale).scaleY(restScale).setDuration(90L)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+            }
+            android.view.MotionEvent.ACTION_UP,
+            android.view.MotionEvent.ACTION_CANCEL -> {
+                v.animate().cancel()
+                v.animate().scaleX(1f).scaleY(1f).setDuration(160L)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+            }
+        }
+        false
+    }
+}
+
+/** Fade + short vertical rise for cards and whole mode surfaces. */
+internal fun View.playRiseIn(distancePx: Int, delayMs: Long = 0L, duration: Long = 210L) {
+    if (!android.animation.ValueAnimator.areAnimatorsEnabled()) {
+        alpha = 1f
+        translationY = 0f
+        return
+    }
+    animate().cancel()
+    alpha = 0f
+    translationY = distancePx.toFloat()
+    animate().alpha(1f).translationY(0f)
+        .setStartDelay(delayMs).setDuration(duration)
+        .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+}
+
+/** Cancel running motion and restore the resting transform before hiding a view. */
+internal fun View.resetMotion() {
+    animate().cancel()
+    alpha = 1f
+    translationX = 0f
+    translationY = 0f
+    scaleX = 1f
+    scaleY = 1f
 }
 
 /** 文本。[bold] 走 `Typeface.BOLD`。 */

@@ -73,6 +73,11 @@
     <!-- hero 卡渐变起点：青（终端）/ 灰（浏览） -->
     <color name="hero_grad_teal">#1F3A41</color>
     <color name="hero_grad_plain">#2E3D42</color>
+    <!-- 四模式入口卡渐变起点 -->
+    <color name="mode_files_start">#20383F</color>
+    <color name="mode_terminal_start">#1F352E</color>
+    <color name="mode_ide_start">#2C2B45</color>
+    <color name="mode_translation_start">#3B3222</color>
     <!-- 彩色格式块上的亮白字 -->
     <color name="text_bright">#F0FFFFFF</color>
     <!-- 未知扩展名的格式块兜底色 -->

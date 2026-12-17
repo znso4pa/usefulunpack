@@ -800,8 +800,8 @@
     <!-- 主界面（hub）：每个 tab 的入口页（browse/HomeHub.kt，设计稿 C2） -->
     <string name="home_browse">文件浏览</string>
     <string name="home_terminal">终端</string>
-    <string name="home_browse_desc">浏览、预览、解包、打包、编辑 —— 现在这个界面，从这里进去</string>
-    <string name="home_terminal_desc">uu 命令行全在这里：dd 切字节、sed 改内容、tr 管道、guess 反推变换</string>
+    <string name="home_browse_desc">预览、解包与压缩</string>
+    <string name="home_terminal_desc">uu、UUT 与本地 shell</string>
     <string name="home_last_dir">上次：%1$s</string>
     <string name="home_cmds_tag">uu · %1$d 条命令</string>
     <string name="agent_title">文件 Agent</string>
@@ -1456,4 +1456,49 @@
     <string name="agent_document_translation_draft">私有翻译草稿</string>
     <string name="agent_document_translation_draft_summary">有界地打开、读取、提案、检查并导出草稿，不改源文件。</string>
 
+    <string name="home_ide">IDE 工作区</string>
+    <string name="home_ide_desc">编辑、查找与保存</string>
+    <string name="home_ide_tag">编辑 · 保存</string>
+    <string name="home_translation">翻译</string>
+    <string name="home_translation_desc">草稿、检查与记忆</string>
+    <string name="home_translation_tag">AI · 检查</string>
+
+    <string name="ide_title">IDE 工作区</string>
+    <string name="ide_workspace">工作区</string>
+    <string name="ide_choose_workspace">选择工作区</string>
+    <string name="ide_files">文件</string>
+    <string name="ide_empty">此目录没有文件</string>
+    <string name="ide_loading">正在读取文件…</string>
+    <string name="ide_too_large">文件过大，无法在 IDE 中编辑（&gt;2 MB）</string>
+    <string name="ide_not_text">这个文件不是可编辑文本</string>
+    <string name="ide_open_failed">无法打开文件</string>
+    <string name="ide_saved_copy">已保存副本：%1$s</string>
+    <string name="ide_stale_source">源文件已在磁盘上被修改，请重新打开后再保存</string>
+    <string name="ide_save_failed">保存失败，编辑内容仍保留。</string>
+    <string name="ide_find">查找</string>
+    <string name="ide_find_next">下一个</string>
+    <string name="ide_find_hint">在当前文件中查找</string>
+    <string name="ide_replace_hint">替换为</string>
+    <string name="ide_replace_all">全部替换</string>
+    <string name="ide_no_match">没有匹配</string>
+    <string name="ide_replaced">已替换 %1$d 处</string>
+    <string name="ide_jump_line">跳转到行</string>
+    <string name="ide_jump_line_hint">行号</string>
+    <string name="ide_status">%1$s · 第 %2$d 行，第 %3$d 列 · %4$s</string>
+    <string name="ide_dirty">已修改</string>
+    <string name="ide_clean">已保存</string>
+
+    <string name="translation_mode_title">翻译模式</string>
+    <string name="translation_mode_intro">从文本文件打开现有翻译工作台，或继续最近的翻译会话。原文保持只读，保存副本需要确认。</string>
+    <string name="translation_mode_pick_file">选择文本文件</string>
+    <string name="translation_mode_engine_scan">从游戏目录扫描文本</string>
+    <string name="translation_mode_recent">最近翻译会话</string>
+    <string name="translation_mode_empty">还没有翻译会话</string>
+    <string name="translation_mode_loading">正在加载会话…</string>
+    <string name="translation_mode_load_failed">无法加载翻译会话</string>
+
+    <string name="ide_folder">文件夹</string>
+    <string name="ide_browser_hint">选择工作区后，点击文本文件即可开始编辑。</string>
+    <string name="ide_no_workspace">未选择工作区</string>
+    <string name="translation_mode_hero_title">开始或继续</string>
 </resources>

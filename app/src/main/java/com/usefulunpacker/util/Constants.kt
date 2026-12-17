@@ -56,6 +56,10 @@ private val C_RES = mapOf(
     "stroke_white_20" to R.color.stroke_white_20,
     "hero_grad_teal" to R.color.hero_grad_teal,
     "hero_grad_plain" to R.color.hero_grad_plain,
+    "mode_files_start" to R.color.mode_files_start,
+    "mode_terminal_start" to R.color.mode_terminal_start,
+    "mode_ide_start" to R.color.mode_ide_start,
+    "mode_translation_start" to R.color.mode_translation_start,
     "text_bright" to R.color.text_bright,
     "icon_gray_dim" to R.color.icon_gray_dim,
 )

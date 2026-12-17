@@ -802,8 +802,8 @@
     <!-- 主界面（hub）：每个 tab 的入口页（browse/HomeHub.kt，设计稿 C2） -->
     <string name="home_browse">Browse files</string>
     <string name="home_terminal">Terminal</string>
-    <string name="home_browse_desc">Browse, preview, unpack, pack and edit — the screen you are using now.</string>
-    <string name="home_terminal_desc">The whole uu command line: dd, sed, tr, guess and friends.</string>
+    <string name="home_browse_desc">Preview, unpack &amp; pack</string>
+    <string name="home_terminal_desc">uu, UUT &amp; local shell</string>
     <string name="home_last_dir">Last: %1$s</string>
     <string name="home_cmds_tag">uu · %1$d commands</string>
     <string name="agent_title">File Agent</string>
@@ -1459,4 +1459,49 @@
     <string name="agent_document_translation_draft">Private translation drafts</string>
     <string name="agent_document_translation_draft_summary">Open, read, propose, check and export bounded drafts without touching sources.</string>
 
+    <string name="home_ide">Workspace IDE</string>
+    <string name="home_ide_desc">Edit, find &amp; save files</string>
+    <string name="home_ide_tag">Edit · Save</string>
+    <string name="home_translation">Translation</string>
+    <string name="home_translation_desc">Drafts, checks &amp; memory</string>
+    <string name="home_translation_tag">AI · Check</string>
+
+    <string name="ide_title">IDE Workspace</string>
+    <string name="ide_workspace">Workspace</string>
+    <string name="ide_choose_workspace">Choose workspace</string>
+    <string name="ide_files">Files</string>
+    <string name="ide_empty">No files in this folder.</string>
+    <string name="ide_loading">Loading file…</string>
+    <string name="ide_too_large">File too large to edit in IDE (&gt;2 MB)</string>
+    <string name="ide_not_text">This file is not editable text.</string>
+    <string name="ide_open_failed">Could not open this file.</string>
+    <string name="ide_saved_copy">Copy saved: %1$s</string>
+    <string name="ide_stale_source">The source file changed on disk. Reopen it before saving.</string>
+    <string name="ide_save_failed">Could not save. Your edits are still here.</string>
+    <string name="ide_find">Find</string>
+    <string name="ide_find_next">Next</string>
+    <string name="ide_find_hint">Find in file</string>
+    <string name="ide_replace_hint">Replace with</string>
+    <string name="ide_replace_all">Replace all</string>
+    <string name="ide_no_match">No match</string>
+    <string name="ide_replaced">Replaced %1$d occurrences</string>
+    <string name="ide_jump_line">Go to line</string>
+    <string name="ide_jump_line_hint">Line number</string>
+    <string name="ide_status">%1$s · Line %2$d, Col %3$d · %4$s</string>
+    <string name="ide_dirty">Modified</string>
+    <string name="ide_clean">Saved</string>
+
+    <string name="translation_mode_title">Translation</string>
+    <string name="translation_mode_intro">Open the existing translation workbench from a text file or resume a recent session. Sources stay read-only; saved copies require confirmation.</string>
+    <string name="translation_mode_pick_file">Choose a text file</string>
+    <string name="translation_mode_engine_scan">Scan a game folder for text</string>
+    <string name="translation_mode_recent">Recent translation sessions</string>
+    <string name="translation_mode_empty">No translation sessions yet.</string>
+    <string name="translation_mode_loading">Loading sessions…</string>
+    <string name="translation_mode_load_failed">Could not load translation sessions.</string>
+
+    <string name="ide_folder">Folder</string>
+    <string name="ide_browser_hint">Choose a workspace, then tap a text file to edit.</string>
+    <string name="ide_no_workspace">No workspace</string>
+    <string name="translation_mode_hero_title">Start or continue</string>
 </resources>

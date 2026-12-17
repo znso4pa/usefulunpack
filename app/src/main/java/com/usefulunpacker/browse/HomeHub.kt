@@ -14,6 +14,7 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.TextView
 import com.usefulunpacker.fileops.RecentsStore
 import com.usefulunpacker.fileops.RecycleBin
 import com.usefulunpacker.fileops.showRecycleBinDialog
@@ -30,6 +31,7 @@ import java.util.Locale
  */
 /** 切到主界面。视图未绑时（启动期 addTab）只记状态，fragment 建视图时按它渲染。 */
 internal fun MainActivity.showHome(tab: TabState) {
+    if (modeHost.visibleMode != AppMode.FILES) modeHost.hideMode()
     tab.homeVisible = true
     if (!tab.viewsBound) return
     val root = tab.homeRoot ?: return
@@ -37,6 +39,7 @@ internal fun MainActivity.showHome(tab: TabState) {
     // 唯一改可见性的地方：homeRoot 亮、列表/预览/路径栏按层收起。
     // （以前这里手写 6 行 setVisibility，任何新路径漏一行就漏光 —— 见 TabLayers.kt）
     applyLayer(tab)
+    if (tab === activeTab) btnAddFolder?.visibility = View.GONE
     // 不动 previewActive：hub 只是盖在上面，重建视图时预览还能恢复；
     // 真正进文件浏览器（enterBrowser → navTab）才把它作废。
 }
@@ -46,11 +49,13 @@ internal fun MainActivity.enterBrowser(tab: TabState) = enterBrowserAt(tab, tab.
 
 /** 进文件浏览器并直接落在 [dir]（hub 的「存储根目录」卡 / 最近书签用）。 */
 internal fun MainActivity.enterBrowserAt(tab: TabState, dir: File) {
+    if (modeHost.visibleMode != AppMode.FILES) modeHost.hideMode()
     tab.homeVisible = false
     // navTab 内部会清预览态并 applyLayer；这里再补一次，覆盖
     // 「viewsBound=false 时 navTab 提前返回」的情形（状态已改，视图等绑定时再配平）。
     navTab(tab, dir)
     applyLayer(tab)
+    if (tab === activeTab) btnAddFolder?.visibility = if (tab.multiSelectMode) View.GONE else View.VISIBLE
 }
 
 // ── 卡片构建 ─────────────────────────────────────────────────────────
@@ -133,169 +138,301 @@ internal fun MainActivity.refreshHubs() {
     }
 }
 
-internal fun buildHomeCards(act: MainActivity, container: LinearLayout, tab: TabState) {
-    // 页面底色跟随文件浏览器（见类注释）：有壁纸 → 透明（壁纸透出）；无壁纸 → 实底。
-    // 卡片（cardBg/dimBg）永远实底 #252525 —— 文字不直接压在壁纸上。
+/** 四模式入口卡：扁平的 2×2 卡片（图标 + 标题 / 一行说明 / 状态胶囊）。 */
+private fun modeCard(
+    act: MainActivity,
+    iconRes: Int,
+    title: String,
+    desc: String,
+    tag: String?,
+    accent: Int,
+    gradientStart: Int,
+    onClick: () -> Unit,
+): View {
+    fun d(v: Int) = act.dp(v)
     val cardBg = C["surface_dim"]!!
-    val dimBg = C["surface_dim"]!!
+    val bg = GradientDrawable(
+        GradientDrawable.Orientation.TL_BR,
+        intArrayOf(gradientStart, cardBg),
+    ).apply {
+        cornerRadius = d(18).toFloat()
+        setStroke(d(1), withAlpha(accent, 0x38))
+    }
+    val col = LinearLayout(act).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(d(11), d(9), d(11), d(9))
+    }
+    val topRow = LinearLayout(act).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        addView(iconView(act, iconRes, d(15), accent).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = d(9).toFloat()
+                setColor(withAlpha(accent, 0x2C))
+            }
+            layoutParams = LinearLayout.LayoutParams(d(26), d(26))
+        })
+        addView(primaryText(act, title, 14f, bold = true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = d(8) }
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+    }
+    col.addView(topRow, LinearLayout.LayoutParams(MATCH, WRAP))
+    col.addView(textView(act, desc, 10.5f, C["secondary"]!!).apply {
+        layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = d(3) }
+        maxLines = 1
+        ellipsize = android.text.TextUtils.TruncateAt.END
+    })
+    if (tag != null) {
+        col.addView(View(act), LinearLayout.LayoutParams(MATCH, 0, 1f))
+        col.addView(TextView(act).apply {
+            text = tag
+            textSize = 9f
+            setTextColor(accent)
+            background = GradientDrawable().apply {
+                cornerRadius = d(99).toFloat()
+                setColor(withAlpha(accent, 0x24))
+            }
+            maxLines = 1
+            setPadding(d(7), d(2), d(7), d(2))
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            maxWidth = d(126)
+        }, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = d(4) })
+    }
+
+    return FrameLayout(act).apply {
+        background = bg
+        foreground = ripple(act, C["ripple"]!!)
+        isClickable = true
+        isFocusable = true
+        addView(col, FrameLayout.LayoutParams(MATCH, MATCH))
+        mergeIntoA11yNode(if (tag != null) "$title，$desc，$tag" else "$title，$desc")
+        setOnClickListener { onClick() }
+        attachPressScale(0.965f)
+    }
+}
+
+/** 快捷入口：紧凑的竖排小卡。 */
+private fun quickTile(
+    act: MainActivity,
+    iconRes: Int,
+    title: String,
+    sub: String,
+    onClick: () -> Unit,
+): LinearLayout {
+    fun d(v: Int) = act.dp(v)
+    val accent = C["accent"]!!
+    return LinearLayout(act).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+        setPadding(d(6), d(8), d(6), d(7))
+        background = roundedBg(d(15), C["surface_dim"]!!, d(1), C["hairline"]!!)
+        foreground = ripple(act, C["ripple"]!!)
+        isClickable = true
+        isFocusable = true
+        addView(iconView(act, iconRes, d(16), accent).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = d(10).toFloat()
+                setColor(withAlpha(accent, 0x24))
+            }
+            layoutParams = LinearLayout.LayoutParams(d(30), d(30))
+        })
+        val cleanTitle = title.trimStart { !it.isLetterOrDigit() }.trim()
+        addView(primaryText(act, cleanTitle, 11f, bold = true).apply {
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = d(5) }
+        })
+        addView(textView(act, sub, 9f, C["tertiary"]!!).apply {
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = d(1) }
+        })
+        mergeIntoA11yNode(if (sub.isNotBlank()) "$cleanTitle，$sub" else cleanTitle)
+        setOnClickListener { onClick() }
+        attachPressScale(0.97f)
+    }
+}
+
+internal fun buildHomeCards(act: MainActivity, container: LinearLayout, tab: TabState) {
+    val cardBg = C["surface_dim"]!!
     val roomy = isRoomy(act)
     val spacious = roomy && act.resources.configuration.screenHeightDp >= 520
+    // Portrait keeps one fixed screen via weights; short landscape (phone/tablet
+    // rotated with <520dp height) has more content than the viewport can hold, so
+    // weighted rows would collapse to zero. Build natural heights in a scroll
+    // container there instead, leaving the fixed portrait skeleton untouched.
+    val scrollable = roomy && !spacious
 
-    // The outer home panel never scrolls; hero cards and list viewports share vertical
-    // space proportionally so neither balloons on tall portrait screens nor collapses
-    // on short landscape screens, while each list scrolls its own entries internally.
     container.removeAllViews()
     container.orientation = LinearLayout.VERTICAL
-    // 页面底色（见类注释）：有壁纸 → 透 root 的壁纸；无壁纸 → 实底 #303030。
     container.background = hubPageBg(act)
-    // ⚠️ 纵向间距见类注释那条：首项 `marginTop`、末项自身 `paddingBottom`，**不要**用
-    // `container` 的纵向 padding 或任何 `marginBottom` —— 它们不计入 `mTotalLength`，
-    // 会被权重块吃掉、把后面的页脚挤出容器。横向 padding 无此问题（权重只吃纵向）。
     val hPad = act.dp(if (spacious) 36 else if (roomy) 20 else 18)
-    container.setPadding(hPad, 0, hPad, 0)
+    val content: LinearLayout
+    if (scrollable) {
+        container.setPadding(0, 0, 0, 0)
+        val inner = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(hPad, 0, hPad, act.dp(4))
+        }
+        val scroll = UuScrollView(act).apply {
+            isFillViewport = false
+            clipToPadding = false
+            addView(inner, LinearLayout.LayoutParams(MATCH, WRAP))
+        }
+        container.addView(scroll, LinearLayout.LayoutParams(MATCH, MATCH))
+        content = inner
+    } else {
+        container.setPadding(hPad, 0, hPad, 0)
+        content = container
+    }
+    fun weightedParams(weight: Float, topMarginDp: Int): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(
+            MATCH,
+            if (scrollable) WRAP else 0,
+            if (scrollable) 0f else weight,
+        ).apply { topMargin = act.dp(topMarginDp) }
 
     // ── Agent 入口 ───────────────────────────────────────────────
     val palette = LinearLayout(act).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        if (spacious) setPadding(act.dp(20), act.dp(12), act.dp(18), act.dp(12))
-        else setPadding(act.dp(14), act.dp(8), act.dp(12), act.dp(8))
-        background = roundedBg(act.dp(if (spacious) 16 else 14), dimBg, act.dp(1), C["accent_line"]!!)
-        // 首项的上间距：原来在 container 的 padding-top 里，见上面的注释（纵向只能用 margin）。
-        // Keep the label at its natural text height.
-        layoutParams = LinearLayout.LayoutParams(
-            MATCH, WRAP,
-        ).apply {
-            topMargin = act.dp(if (spacious) 18 else 8)
+        setPadding(if (spacious) act.dp(18) else act.dp(12), act.dp(7), act.dp(11), act.dp(7))
+        background = roundedBg(act.dp(15), cardBg, act.dp(1), C["accent_line"]!!)
+        layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply {
+            topMargin = act.dp(if (spacious) 16 else 8)
         }
         minimumHeight = act.resources.getDimensionPixelSize(R.dimen.touch_target)
         foreground = ripple(act, C["ripple"]!!)
         isClickable = true
         isFocusable = true
         setOnClickListener { act.showAgent() }
+        attachPressScale(0.985f)
     }
-    palette.addView(iconView(act, R.drawable.ic_agent, act.dp(if (spacious) 22 else 19), C["accent"]!!))
+    palette.addView(iconView(act, R.drawable.ic_agent, act.dp(18), C["accent"]!!))
     palette.addView(textView(
-        act, act.getString(R.string.home_palette_hint), if (spacious) 15f else 13.5f, C["hint"]!!,
+        act, act.getString(R.string.home_palette_hint), if (spacious) 14f else 12.5f, C["hint"]!!,
     ).apply {
-        layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = act.dp(if (spacious) 14 else 11) }
-        // 搜索框惯例：单行，窄屏截断而不是折行把整条撑高。
+        layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = act.dp(10) }
         maxLines = 1
         ellipsize = android.text.TextUtils.TruncateAt.END
     })
     palette.mergeIntoA11yNode(act.getString(R.string.home_palette_hint))
-    container.addView(palette)
+    content.addView(palette)
 
-    // ── 两张 hero 卡 ─────────────────────────────────────────────
-    // 宽屏：并排两张、横向内容，与下方列表区按比例分剩余高度。
-    // 竖屏：上下叠放，与下方两张列表卡按设计稿比例（1 : 1 : 1.75 : 1.75）共同分配剩余高度，
-    // 避免主卡在竖屏下膨胀成巨型空盒子而列表被压成一行细缝。
+    // ── 四张扁平模式卡：文件 / 终端 / IDE / 翻译 ──────────────────
     val browseTag = if (tab.currentDir == Environment.getExternalStorageDirectory()) {
         act.getString(R.string.home_storage_root)
     } else {
         act.getString(R.string.home_last_dir, tab.currentDir.name)
     }
-    val browseHero = heroCard(act, R.drawable.ic_folder, act.getString(R.string.home_browse),
-        act.getString(R.string.home_browse_desc), browseTag, false, cardBg, roomy) { act.enterBrowser(tab) }
-    val termHero = heroCard(act, R.drawable.ic_terminal, act.getString(R.string.home_terminal),
-        act.getString(R.string.home_terminal_desc),
-        act.getString(R.string.home_cmds_tag, UuCommands.cmdCount), true, cardBg, roomy) { act.terminalPanel.show() }
-    if (roomy) {
-        container.addView(equalRow(act, browseHero, termHero, gapDp = if (spacious) 18 else 12),
-            LinearLayout.LayoutParams(MATCH, 0, 1.05f).apply { topMargin = act.dp(if (spacious) 16 else 8) })
-    } else {
-        container.addView(browseHero, LinearLayout.LayoutParams(MATCH, 0, 1f).apply { topMargin = act.dp(8) })
-        container.addView(termHero, LinearLayout.LayoutParams(MATCH, 0, 1f).apply { topMargin = act.dp(8) })
-    }
+    val ideWorkspace = act.prefs.getString("ide_workspace", null)?.let(::File)?.takeIf { it.isDirectory }
+    val ideTag = ideWorkspace
+        ?.takeIf { it != Environment.getExternalStorageDirectory() }
+        ?.name?.takeIf { it.isNotBlank() }
+        ?: act.getString(R.string.home_ide_tag)
+    val cards = listOf(
+        modeCard(act, R.drawable.ic_folder, act.getString(R.string.home_browse),
+            act.getString(R.string.home_browse_desc), browseTag,
+            C["accent"]!!, C["mode_files_start"]!!) { act.enterBrowser(tab) },
+        modeCard(act, R.drawable.ic_terminal, act.getString(R.string.home_terminal),
+            act.getString(R.string.home_terminal_desc), act.getString(R.string.home_cmds_tag, UuCommands.cmdCount),
+            C["success"]!!, C["mode_terminal_start"]!!) { act.openTerminalMode() },
+        modeCard(act, R.drawable.ic_code, act.getString(R.string.home_ide),
+            act.getString(R.string.home_ide_desc), ideTag,
+            act.getColor(R.color.agent_reasoning_accent), C["mode_ide_start"]!!) { act.openIdeMode() },
+        modeCard(act, R.drawable.ic_translate, act.getString(R.string.home_translation),
+            act.getString(R.string.home_translation_desc), act.getString(R.string.home_translation_tag),
+            C["warning"]!!, C["mode_translation_start"]!!) { act.openTranslationMode() },
+    )
+    val cardGap = if (spacious) 14 else 10
+    val cardRowWeight = if (roomy) 0.72f else 0.82f
+    val firstCards = equalRow(act, cards[0], cards[1], gapDp = cardGap)
+    val secondCards = equalRow(act, cards[2], cards[3], gapDp = cardGap)
+    content.addView(firstCards, weightedParams(cardRowWeight, if (spacious) 12 else 8))
+    content.addView(secondCards, weightedParams(cardRowWeight, cardGap))
 
     // ── 快捷入口：搜索 / 回收站 / 根目录 / 设置 ───────────────────
-    // 手机竖屏 4 张挤一行会把说明文字压没（每卡只剩 ~3dp）→ 拆成 2×2；宽屏一行 4 张。
     val recycleN = RecycleBin.recycleDir(act).listFiles()?.size ?: 0
     val recycleSub = if (recycleN == 0) act.getString(R.string.home_recycle_empty)
     else act.getString(R.string.home_recycle_sub, recycleN)
-    val minis = listOf(
-        miniCard(act, R.drawable.ic_search, act.getString(R.string.msg_search_global),
-            act.getString(R.string.home_q_search_sub), dimBg, roomy) { act.globalSearch() },
-        miniCard(act, R.drawable.ic_recycle, act.getString(R.string.title_recycle_bin),
-            recycleSub, dimBg, roomy) { showRecycleBinDialog(act) },
-        miniCard(act, R.drawable.ic_home, act.getString(R.string.home_storage_root),
-            Environment.getExternalStorageDirectory().absolutePath, dimBg, roomy) {
+    val quick = listOf(
+        quickTile(act, R.drawable.ic_search, act.getString(R.string.msg_search_global),
+            act.getString(R.string.home_q_search_sub)) { act.globalSearch() },
+        quickTile(act, R.drawable.ic_recycle, act.getString(R.string.title_recycle_bin),
+            recycleSub) { showRecycleBinDialog(act) },
+        quickTile(act, R.drawable.ic_home, act.getString(R.string.home_storage_root),
+            Environment.getExternalStorageDirectory().absolutePath) {
             act.enterBrowserAt(tab, Environment.getExternalStorageDirectory())
         },
-        miniCard(act, R.drawable.ic_settings, act.getString(R.string.settings),
-            act.getString(R.string.home_q_settings_sub), dimBg, roomy) { act.settings() },
+        quickTile(act, R.drawable.ic_settings, act.getString(R.string.settings),
+            act.getString(R.string.home_q_settings_sub)) { act.settings() },
     )
-    fun miniRow(cells: List<View>, topMarginDp: Int) = container.addView(
-        equalRow(act, *cells.toTypedArray(), gapDp = if (spacious) 14 else 9),
-        // Compact rows keep their natural text height.
-        LinearLayout.LayoutParams(MATCH, WRAP)
-            .apply { topMargin = act.dp(topMarginDp) },
+    val quickRow = equalRow(act, *quick.toTypedArray(), gapDp = if (spacious) 14 else 8)
+    content.addView(
+        quickRow,
+        LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = act.dp(if (spacious) 12 else 8) },
     )
-    if (roomy) {
-        miniRow(minis, if (spacious) 16 else 8)
-    } else {
-        miniRow(minis.subList(0, 2), 8)
-        miniRow(minis.subList(2, 4), 8)
-    }
 
     // ── 磁盘占用横条 ─────────────────────────────────────────────
-    // 快捷入口是 2×2（竖屏）/ 1×4（宽屏），加第 5 张要么破坏对称、要么把每张压到
-    // 装不下标题的宽度。改成**单独一条横条**：形状不同，也不跟那四格抢位置。
-    // 顺带把「已用 / 共」直接写在条上 —— 这正是 WizTree 顶部那两个数，点进去之前
-    // 就知道值不值得点。
-    container.addView(
+    content.addView(
         diskUsageBar(act, roomy),
-        LinearLayout.LayoutParams(MATCH, WRAP)
-            .apply { topMargin = act.dp(if (spacious) 14 else 8) },
+        LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = act.dp(if (spacious) 12 else 8) },
     )
 
     // ── 最近打开的归档 │ 书签 ───────────────────────────────────
-    // 宽屏：双栏并排，与上方 heroRow 按比例共享剩余高度，每个卡片内部独立滚动。
-    // 竖屏：两张列表卡各占一行，与两张 hero 卡按比例共享剩余高度，每个卡片内部独立滚动。
     val (recentsCap, recentsCard) = homeRecentsParts(act, tab, cardBg, roomy)
     val (bmsCap, bmsCard) = homeBookmarksParts(act, tab, cardBg, roomy)
-    recentsCard.minimumHeight = homeListRowHeight(act)
-    bmsCard.minimumHeight = homeListRowHeight(act)
+    val cardWeight = if (roomy) 0.95f else 1.15f
     if (roomy) {
         fun col(cap: View, card: View) = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
-            addView(cap)   // 沿用 sectionCap 自己的 layoutParams（左右各 2dp 的微调）
+            addView(cap)
             addView(card, LinearLayout.LayoutParams(MATCH, 0, 1f).apply { topMargin = act.dp(if (spacious) 8 else 4) })
         }
         val cols = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
-        cols.addView(col(recentsCap, recentsCard), LinearLayout.LayoutParams(0, MATCH, 1.5f).apply { marginEnd = act.dp(if (spacious) 20 else 12) })
+        cols.addView(col(recentsCap, recentsCard), LinearLayout.LayoutParams(0, MATCH, 1.5f).apply {
+            marginEnd = act.dp(if (spacious) 20 else 12)
+        })
         cols.addView(col(bmsCap, bmsCard), LinearLayout.LayoutParams(0, MATCH, 1f))
-        container.addView(cols, LinearLayout.LayoutParams(MATCH, 0, 1.15f).apply { topMargin = act.dp(if (spacious) 16 else 8) })
+        if (scrollable) {
+            content.addView(cols, LinearLayout.LayoutParams(MATCH, act.dp(164)).apply {
+                topMargin = act.dp(8)
+            })
+        } else {
+            content.addView(cols, weightedParams(cardWeight, if (spacious) 14 else 8))
+        }
     } else {
-        container.addView(recentsCap, LinearLayout.LayoutParams(MATCH, WRAP).apply {
+        content.addView(recentsCap, LinearLayout.LayoutParams(MATCH, WRAP).apply {
             setMargins(act.dp(2), act.dp(8), act.dp(2), 0)
         })
-        container.addView(recentsCard, LinearLayout.LayoutParams(MATCH, 0, 1.75f).apply { topMargin = act.dp(4) })
-        container.addView(bmsCap, LinearLayout.LayoutParams(MATCH, WRAP).apply {
+        content.addView(recentsCard, weightedParams(cardWeight, 4))
+        content.addView(bmsCap, LinearLayout.LayoutParams(MATCH, WRAP).apply {
             setMargins(act.dp(2), act.dp(8), act.dp(2), 0)
         })
-        container.addView(bmsCard, LinearLayout.LayoutParams(MATCH, 0, 1.75f).apply { topMargin = act.dp(4) })
+        content.addView(bmsCard, weightedParams(cardWeight, 4))
     }
 
     // ── 页脚 ─────────────────────────────────────────────────────
-    container.addView(textView(
+    content.addView(textView(
         act,
         act.getString(R.string.home_foot_fmt, ARCHIVE_EXTS.size) + " · " +
             act.getString(R.string.home_foot_local),
-        if (spacious) 12f else 11f, C["tertiary"]!!,
+        if (spacious) 12f else 10.5f, C["tertiary"]!!,
     ).apply {
         gravity = Gravity.CENTER
-        // ⚠️ 末项的下间距**必须做成自己的 paddingBottom，不能是 marginBottom**：
-        // `LinearLayout` 第一遍测量只累加 `marginTop + childHeight`，`marginBottom`
-        // 不计入 → 权重块把它吃掉 → 页脚整块溢出容器被裁（横屏真机实测）。
-        // 写成自身 padding 就是 childHeight 的一部分，一定被计入。
-        setPadding(0, 0, 0, act.dp(if (spacious) 16 else 8))
-        layoutParams = LinearLayout.LayoutParams(
-            MATCH, WRAP,
-        ).apply {
-            topMargin = act.dp(if (spacious) 12 else 6)
+        setPadding(0, act.dp(8), 0, act.dp(if (spacious) 12 else 4))
+        layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply {
+            topMargin = act.dp(if (spacious) 8 else 4)
         }
     })
+    palette.playRiseIn(act.dp(8), 0L)
+    firstCards.playRiseIn(act.dp(10), 35L)
+    secondCards.playRiseIn(act.dp(10), 70L)
+    quickRow.playRiseIn(act.dp(10), 105L)
 }
 
 // ── 磁盘占用横条 ─────────────────────────────────────────────────────

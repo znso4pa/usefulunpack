@@ -17,6 +17,7 @@
 | **Agent 翻译工作台** | 从文本预览或搜索命中打开独立标签页。选段翻译后可从首行逐句试读，关闭后从会话接着改。支持撤销，第三档权限确认后保存副本。[使用与真机测试](docs/agent-translation.md)。 |
 | **项目术语 / 确认译文记忆** | 工作台更多菜单：手动启用命中术语和人物卡；仅收录确认行，精确检索、预览套用与撤销。记忆复用不请求模型。[使用说明](docs/agent-translation.md)。 |
 | **文件 Agent / 任务中心** | 从首页或更多菜单进入。四档权限、任务模式、本地会话、按需文档和改动回执。只读二进制探针（`binary_inspect`、`binary_read`、`binary_entropy`、`binary_strings`、`binary_struct`、`binary_disasm`）支持有界多轮调查、偏移、分页与 PE `.exe/.dll` 反汇编。文件工具在本地执行；模型会话及获准工具结果发送到用户配置的 Base URL。[本地 MCP](docs/local-mcp.md) · [Token 验收](docs/agent-token-matrix.md)。 |
+| **四模式首页 / IDE / 翻译模式** | 手机竖屏与平板横屏使用固定一屏首页（文件、终端、IDE 工作区、翻译四张模式卡）；手机横屏和矮屏自动切换为可滚动布局。IDE 模式支持工作区文本编辑、撤销/重做、查找替换、跳转行、编码选择、安全保存/副本与过期源检查；翻译模式复用现有工作台与最近会话。模式层共用顶部栏、保留 tab 栏与弹窗/触摸护盾层级，并带按下缩放、卡片渐入与模式切换动效。 |
 | **目录对比 / UU 检查** | 长按文件夹 → 与另一个目录对比。只读比较真实字节、筛选变化，在原窗口查看文本增删。共享 `COMPARE_DIRECTORY`、`uu dircmp` / `uu check`，UUT 可直接调用。[规则与退出码](docs/directory-comparison.md)。 |
 | **项目交付检查** | 目录对比进入，配对文本目录，保留缺失/额外与未覆盖范围，手动导出本地哈希报告；复用 `uu check --project` / MCP 接口。[范围](docs/agent-translation.md)。 |
 | **二进制分析 / PE 反汇编** | 只读 `uu inspect / entropy / strings / struct / json / disasm`，有界 JSON 输出并可用 UUT 循环；PE 导入/导出/资源/overlay、ELF 节/依赖/符号摘要、`disasm --text` 可读输出，以及应用内四标签二进制分析面板（概览/反汇编/字符串/结构）。未知字节保留 `.byte`，不构成控制流或安全结论。[命令契约](docs/binary-analysis.md)。 |

@@ -17,6 +17,7 @@
 | **Agent 翻譯工作台** | 從文字預覽或搜尋結果開啟獨立分頁。選段翻譯後可從首行逐行試讀，關閉後從對話接續編輯。支援復原，第三級權限確認後儲存副本。[使用與真機測試](docs/agent-translation.md)。 |
 | **專案術語 / 確認譯文記憶** | 工作台更多選單：手動啟用命中術語和人物卡；僅收錄確認行，精確搜尋、預覽套用與復原。記憶重用不請求模型。[使用說明](docs/agent-translation.md)。 |
 | **檔案 Agent / 任務中心** | 從首頁或更多選單進入。四級權限、任務模式、本機對話、按需文件與變更回執。唯讀二進位探測（`binary_inspect`、`binary_read`、`binary_entropy`、`binary_strings`、`binary_struct`、`binary_disasm`）支援有界多輪調查、位移、分頁與 PE `.exe/.dll` 反組譯。檔案工具在本機執行；模型對話及獲准工具結果傳送至使用者設定的 Base URL。[本機 MCP](docs/local-mcp.md) · [Token 驗收](docs/agent-token-matrix.md)。 |
+| **四模式首頁 / IDE / 翻譯模式** | 手機直向與平板橫向使用固定一屏首頁（檔案、終端、IDE 工作區、翻譯四張模式卡）；手機橫向與矮螢幕自動切換為可捲動版面。IDE 模式支援工作區文字編輯、復原/重做、尋找取代、跳轉行、編碼選擇、安全儲存/副本與過期來源檢查；翻譯模式重用現有工作台與最近工作階段。模式層共用頂部列、保留 tab 列與彈窗/觸控護盾層級，並帶按下縮放、卡片漸入與模式切換動效。 |
 | **目錄比對 / UU 檢查** | 長按資料夾 → 與另一個目錄比對。唯讀比較實際位元組、篩選變化，在原視窗查看文字增刪。共用 `COMPARE_DIRECTORY`、`uu dircmp` / `uu check`，UUT 可直接呼叫。[規則與結束碼](docs/directory-comparison.md)。 |
 | **專案交付檢查** | 目錄對比進入，配對文字目錄，保留缺失/額外與未涵蓋範圍，手動匯出本機雜湊報告；重用 `uu check --project` / MCP 介面。[範圍](docs/agent-translation.md)。 |
 | **二進位分析 / PE 反組譯** | 唯讀 `uu inspect / entropy / strings / struct / json / disasm`，有界 JSON 輸出並可用 UUT 迴圈；PE 匯入/匯出/資源/overlay、ELF 節區/相依/符號摘要、`disasm --text` 可讀輸出，以及應用內四標籤二進位分析面板（概覽/反組譯/字串/結構）。未知位元組保留 `.byte`，不構成控制流或安全結論。[命令契約](docs/binary-analysis.md)。 |

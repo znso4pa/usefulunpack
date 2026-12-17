@@ -50,6 +50,7 @@ class MainActivity : AppCompatActivity() {
     internal lateinit var tabList: androidx.recyclerview.widget.RecyclerView
     internal val tabAdapter = TabStripAdapter(this)
     internal val fragAdapter = TabPagerAdapter(this)
+    internal val modeHost: ModeHost by lazy { ModeHost(this, findViewById(R.id.modeHost)) }
 
     internal val prefs: SharedPreferences by lazy { getSharedPreferences("bm", MODE_PRIVATE) }
     internal val bookmarks = java.util.concurrent.CopyOnWriteArrayList<String>()
@@ -252,7 +253,10 @@ class MainActivity : AppCompatActivity() {
         findViewById<ImageButton>(R.id.btnDrawer).setOnClickListener { drawer.open() }
         // 工具栏 home 图标 = 回到本 tab 的主界面（hub）。「回到根目录」挪成了
         // hub 的快捷入口，功能不丢 —— 见 browse/HomeHub.kt。
-        findViewById<ImageButton>(R.id.btnRoot).setOnClickListener { showHome(activeTab) }
+        findViewById<ImageButton>(R.id.btnRoot).setOnClickListener {
+            modeHost.hideMode()
+            showHome(activeTab)
+        }
         findViewById<ImageButton>(R.id.btnRecycle).setOnClickListener { showRecycleBinDialog(this) }
         // Initial btnCLI setup (dropdown arrow)
         updatePasteButton()
@@ -369,6 +373,18 @@ class MainActivity : AppCompatActivity() {
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        // Phone landscape is outside the supported layout; rotating there with
+        // an IME already visible can leave legacy adjustResize content at zero
+        // height. Dismiss the IME for short landscape only; tablet landscape
+        // keeps its keyboard and layout.
+        if (newConfig.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE &&
+            newConfig.screenHeightDp < 520) {
+            currentFocus?.let { focused ->
+                (getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
+                    as? android.view.inputmethod.InputMethodManager)
+                    ?.hideSoftInputFromWindow(focused.windowToken, 0)
+            }
+        }
         // 清单声明了 configChanges：旋转不重建视图树，归档预览的单栏/左右双栏约束
         // 在这里按新方向重同步。
         tabs.forEach { tab ->
@@ -381,6 +397,7 @@ class MainActivity : AppCompatActivity() {
         //（isRoomy 一分为二），不重拼就一直是旧方向那套（真机：竖屏显示横屏骨架）。
         // 见 browse/HomeHub.kt 的 refreshHubs。
         refreshHubs()
+        modeHost.onConfigurationChanged()
         // 弹窗也是「按当时方向算一次」的：belowTabs 的居中/贴底、480dp/720dp 宽度
         // 都是转屏前的值，不重算就还是旧方向那套（真机：横屏开着的搜索框转竖屏后
         // 仍是 480dp 宽、还按横屏的 y 偏移居中）。见 ui/DialogHost.kt。
@@ -410,6 +427,7 @@ class MainActivity : AppCompatActivity() {
         // 终端层最顶：back 先关终端（必须排在 previewActive 之前 —— 预览态下
         // 开着终端时，back 的预期是收起终端而不是退出预览）。
         if (_terminalPanel?.onBackPressed() == true) return
+        if (modeHost.handleBack()) return
         val workbenchTab = activeTab
         workbenchTab.translationWorkbench?.let { workbench ->
             if (!workbench.onBack()) closeTab(workbenchTab)
@@ -623,6 +641,21 @@ class MainActivity : AppCompatActivity() {
     }
 
 
+    internal fun hideTerminalLayer() { _terminalPanel?.hide() }
+
+    internal fun openTerminalMode() {
+        modeHost.hideMode()
+        terminalPanel.show()
+    }
+
+    internal fun openIdeMode(file: File? = null, workspace: File? = null) {
+        modeHost.showIde(file, workspace)
+    }
+
+    internal fun openTranslationMode() {
+        modeHost.showTranslation()
+    }
+
     // ── Tab management ──────────────────────────────────────────────────
     /** Display title of a tab: its custom name, or the default "窗口 N". */
     internal fun tabTitle(tab: TabState): String {
@@ -636,9 +669,12 @@ class MainActivity : AppCompatActivity() {
     internal fun updateTitle() {
         val tab = tabs.getOrNull(activeTabIndex)
         val workbench = tab?.translationWorkbench != null
-        findViewById<View>(R.id.toolbar)?.visibility = if (workbench) View.GONE else View.VISIBLE
-        findViewById<View>(R.id.dividerToolbar)?.visibility = if (workbench) View.GONE else View.VISIBLE
-        btnAddFolder?.visibility = if (workbench || tab?.multiSelectMode == true) View.GONE else View.VISIBLE
+        val modeActive = modeHost.visibleMode != AppMode.FILES
+        val hideChrome = workbench || modeActive
+        findViewById<View>(R.id.toolbar)?.visibility = if (hideChrome) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.dividerToolbar)?.visibility = if (hideChrome) View.GONE else View.VISIBLE
+        val hideAdd = hideChrome || tab?.multiSelectMode == true || tab?.homeVisible == true || tab?.previewActive == true
+        btnAddFolder?.visibility = if (hideAdd) View.GONE else View.VISIBLE
         val isCompress = prefs.getInt("work_mode", 0) == 1
         findViewById<TextView>(R.id.tvTitle)?.text =
             "UsefulUnpack" + (if (isCompress) getString(R.string.title_mode_compress) else getString(R.string.title_mode_archive))
@@ -806,6 +842,7 @@ class MainActivity : AppCompatActivity() {
                 syncDrawerToTab()
                 // 终端层按 tab 扎根：切走 GONE 隐藏，切回 owner tab 自动恢复。
                 _terminalPanel?.onTabChanged(tabs.getOrNull(position)?.tabId ?: -1)
+                modeHost.onTabChanged()
                 // OpOverlay cards are scoped to their owning window — switching
                 // tabs sends the running progress "to background".
                 OpOverlay.onActiveTabChanged(

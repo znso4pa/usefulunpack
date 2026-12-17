@@ -27,6 +27,7 @@ internal fun MainActivity.openTranslationWorkbench(
     editorOwner: Any = Any(),
     selectNew: Boolean = true,
 ) {
+    modeHost.hideMode()
     addTab(draft.source.parentFile, selectNew) { tab ->
         showAgent(draft, tab.tabId, workbenchTab = tab, initialWorkbenchLine = initialLine,
             restoredSession = restoredSession, translationOwner = editorOwner)

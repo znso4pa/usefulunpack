@@ -139,11 +139,22 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                 check(engineCmd.exitCode == 0 && engineJson.getBoolean("truncated") &&
                     engineJson.getJSONArray("lines").length() == 2 && engineJson.getInt("total") >= 4 &&
                     runtime.skills().any { it.name == "UU_ENGINE" }); checks++
+                val pipeCheck = listOf(
+                    UuCommands.pipeFilter(listOf("sort", "-n"), "10\n2\n")?.first == "2\n10",
+                    UuCommands.pipeFilter(listOf("uniq", "-c"), "a\na\nb\n")?.first == "2 a\n1 b",
+                    UuCommands.pipeFilter(listOf("head", "-n", "1"), "x\ny")?.first == "x",
+                    UuCommands.pipeFilter(listOf("wc", "-l"), "x\ny\n")?.first == "2",
+                )
+                check(pipeCheck.all { it }); checks++
+                val parsedDraft = McpCommand.parse(listOf("uu", "draft", "open", "draft-src.txt", "--source", "UTF-8", "--target", "UTF-8"))
+                val parsedHex = McpCommand.parse(listOf("uu", "hex", "binary.bin", "0", "4", "-j"))
+                check(parsedDraft.pathsToCheck == listOf("draft-src.txt") && parsedHex.pathsToCheck == listOf("binary.bin")); checks++
                 val uutUpdate = runtime.invokeSkill("RUN_UUT", JSONObject().put("script",
-                    "set n = 10 % 3\nassert n = 1\nassert exist engine-game/scenario/start.ks\necho engine-uut-\$n")
+                    "set n = 10 % 3\nset one = 1\nif n = \$one then echo cond-ok\nassert n = \$one\nassert exist engine-game/scenario/start.ks\necho engine-uut-\$n")
                     .put("waitMs", 15000))
                 check(!uutUpdate.isError && uutUpdate.data.getString("state") == "SUCCESS" &&
-                    uutUpdate.data.getString("stdout").contains("engine-uut-1")); checks++
+                    uutUpdate.data.getString("stdout").contains("engine-uut-1") &&
+                    uutUpdate.data.getString("stdout").contains("cond-ok")); checks++
                 val uutFail = runtime.invokeSkill("RUN_UUT", JSONObject().put("script",
                     "assert 1 = 2\necho after-fail").put("waitMs", 15000))
                 check(!uutFail.isError && uutFail.data.getString("state") == "FAILED" &&

@@ -107,7 +107,7 @@ internal object UutParser {
      * 片段循环要在白名单检查之前拦截它们，否则会被当成 shell 命令拒掉
      *（真机踩过："UUT 不允许的命令：break"）。
      */
-    val ALLOWED_COMMANDS = setOf("uu", "ls", "cd", "pwd", "help", "echo", "break", "return")
+    val ALLOWED_COMMANDS = setOf("uu", "ls", "cd", "pwd", "help", "echo", "break", "continue", "return")
 
     fun parse(text: String): List<UutStmt> = BlockParser(text.lines()).parseAll()
 
@@ -131,9 +131,12 @@ internal object UutParser {
 
         /** 条件：`exist <路径>` / `not exist <路径>` / `<变量> [!=] <值>`。 */
         private fun parseCond(condRaw: String, lineNo: Int): UutCond {
-            val negExist = condRaw.startsWith("not exist ")
-            if (negExist || condRaw.startsWith("exist ")) {
-                val path = condRaw.removePrefix(if (negExist) "not exist " else "exist ").trim()
+            val negExist = condRaw.startsWith("not exist") &&
+                (condRaw.length == "not exist".length || condRaw["not exist".length].isWhitespace())
+            val exist = !negExist && condRaw.startsWith("exist") &&
+                (condRaw.length == "exist".length || condRaw["exist".length].isWhitespace())
+            if (negExist || exist) {
+                val path = condRaw.removePrefix(if (negExist) "not exist" else "exist").trim()
                 if (path.isEmpty()) throw UutParseException(lineNo, "exist needs a path")
                 return UutCond.Exists(path, negExist)
             }
@@ -157,14 +160,20 @@ internal object UutParser {
         }
 
         /** 找到 [op] 在条件里第一次出现的位置（跳过引号内）。 */
-        private fun indexOfOp(s: String, op: String): Int {
+        private fun indexOfOp(s: String, op: String): Int = indexOfOutsideQuotes(s, op)
+
+        /** 找到 [needle] 在引号外第一次出现的位置（反斜杠转义跳过下一个字符）。 */
+        private fun indexOfOutsideQuotes(s: String, needle: String): Int {
             var quote = '\u0000'
             var i = 0
-            while (i <= s.length - op.length) {
+            while (i <= s.length - needle.length) {
                 val c = s[i]
-                if (quote != '\u0000') { if (c == quote) quote = '\u0000'; i++; continue }
-                if (c == '"' || c == '\'') { quote = c; i++; continue }
-                if (s.startsWith(op, i)) return i
+                when {
+                    quote != '\u0000' -> if (c == quote) quote = '\u0000'
+                    c == '\\' -> i++
+                    c == '"' || c == '\'' -> quote = c
+                    s.startsWith(needle, i) -> return i
+                }
                 i++
             }
             return -1
@@ -172,7 +181,9 @@ internal object UutParser {
 
         /** `if <条件>` / `if <条件> then <命令>`（两者的区别只在有没有 ` then `）。 */
         private fun parseIf(lineNo: Int, rest: String): UutStmt {
-            val thenIdx = rest.indexOf(" then ")
+            // 条件值里可能带引号包着的 " then "（`if v = "a then b" then echo ok`）；
+            // 只认引号外的第一个 ` then `，否则条件会被从字符串中间截断。
+            val thenIdx = indexOfOutsideQuotes(rest, " then ")
             if (thenIdx > 0) {
                 val cond = rest.substring(0, thenIdx).trim()
                 val cmd = rest.substring(thenIdx + " then ".length).trim()

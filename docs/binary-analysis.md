@@ -55,6 +55,8 @@ echo magic=$magic
 
 `uu inspect` / `uu disasm` 支持 `fN` 字节区间（`uu scan game.dat` 后），因此可以把扫描命中直接交给后续分析。长扫描显示进度行，可点进度行确认取消。UUT 循环、分支和算术边界见 `uu docs`。
 
+UUT 条件中的 `$var` 在比较两侧都会展开（`if n = $m`、`assert n = $m`），`assert <条件>` 为假时立即以退出码 1 停止脚本。管道过滤器支持 `grep [-i|-v|-c|-n]`、`head/tail [-n N]`、`wc [-l|-w|-c]`、`sort [-r|-n|-u]`、`uniq [-c|-d|-u]` 与 `json <path>`；非零退出命令的输出仍会传给后续过滤段。
+
 ## 与其他接口的关系
 
 - 本地 MCP 通过 `BINARY_*` / `UU_*` skill 暴露同一实现对 `WorkspaceSkillRuntime` 调用；外部 AI 也可以只依据本页和 `uu docs` 使用 CLI/UUT。

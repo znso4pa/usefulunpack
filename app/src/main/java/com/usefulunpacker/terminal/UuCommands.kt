@@ -374,7 +374,7 @@ internal object UuCommands {
         sb.append("-".repeat(8)).append('\n')
         sb.append("  fN            ").append("descriptor from \"ls\" / \"uu scan\" — uu l f0 / uu x f0 / uu dd if=f0 of=part.bin\n")
         sb.append("  * ?           ").append("wildcards expand in the current dir — uu x *.zip / uu hash *.png\n")
-        sb.append("  |             ").append("pipe into a filter: grep / head / tail / wc / sort(+-r -n -u) / uniq [-c] / json <path> — uu l a.zip | sort\n")
+        sb.append("  |             ").append("pipe into a filter: grep [-i|-v|-c|-n] <pat> / head|tail [-n N] / wc [-l|-w|-c] / sort [-r|-n|-u] / uniq [-c] [-d|-u] / json <path>\n")
         sb.append("  > >>          ").append("redirect output to a file (>> appends) — uu l a.zip > list.txt\n")
         sb.append("  && ; ||       ").append("chain: && runs on success, || runs on failure — uu l f0 || uu scan f0\n")
         sb.append("  uu run <file> ").append("run a UUT script: uu run [-k] file.uut [args...] — see below\n")
@@ -397,9 +397,9 @@ internal object UuCommands {
         sb.append("  if exist path / not exist path").append(" file & directory test (no wildcards)\n")
         sb.append("  \$? / \$errorlevel  ").append("exit code of the previous command\n")
         sb.append("  entries (uu x)       ").append("take * and ? matched against the full entry path — uu x a.zip \"*.png\"\n")
-        sb.append("  if n > 3 / n <= 3    ").append("numeric compare (< > <= >=); = and != are literal text\n")
+        sb.append("  if n > 3 / n <= 3    ").append("numeric compare (< > <= >=); = and != are literal text; \$var expands on either side\n")
         sb.append("  set n = \$n + 1       ").append("arithmetic on integers (+ - * / %), division or modulo by zero errors out\n")
-        sb.append("  assert v = xp3        ").append("assert <condition>; false stops the script with exit 1\n")
+        sb.append("  assert v = xp3        ").append("assert <condition>; false stops the script with exit 1 (e.g. assert n = \$m)\n")
         sb.append("  while n < 5 ... end  ").append("loop (stops with an error after ").append(UutParser.LOOP_MAX.toString()).append(" iterations)\n")
         sb.append("  break                ").append("leave the innermost for / while\n")
         sb.append("  ... # note           ").append("trailing comments: # at word start, not inside quotes\n")
@@ -819,48 +819,120 @@ internal object UuCommands {
     }
 
     /**
-     * 管道过滤器（`uu l x.zip | grep main` 的右段）：grep [-i] <模式> / head [n] /
-     * tail [n] / wc [-l]。返回 (文本, 退出码)；不支持的过滤器返回 null
-     * （终端层提示改用 shell）。
+     * 管道过滤器（`uu l x.zip | grep main` 的右段）：grep [-i|-v|-c|-n] <模式> /
+     * head [-n N | N | -N] / tail [-n N | N | -N] / wc [-l|-w|-c] /
+     * sort [-r|-n|-u] / uniq [-c|-d|-u] / json <path>。返回 (文本, 退出码)；
+     * 不支持的过滤器返回 null（终端层提示改用 shell）。
      */
     internal fun pipeFilter(tokens: List<String>, input: String): Pair<String, Int>? {
         val name = tokens.firstOrNull() ?: return null
-        val lines = input.split('\n')
+        // 命令输出通常不带尾换行，但 `uu cat` / 脚本输出可能带一个。字符串的
+        // split('\n') 会把末尾空段算成一行（wc -l 多 1、sort 多一个空行），这里统一
+        // 去掉一个结束换行；空输入是 0 行而不是 1 个空行。
+        val lines = when {
+            input.isEmpty() -> emptyList()
+            input.endsWith('\n') -> input.dropLast(1).split('\n')
+            else -> input.split('\n')
+        }
+        fun flags(args: List<String>, allowed: String): Pair<Set<Char>, List<String>> {
+            val set = HashSet<Char>()
+            val rest = ArrayList<String>()
+            for (a in args) {
+                if (a.length > 1 && a[0] == '-' && a != "--" && a.drop(1).all { it in allowed }) {
+                    set.addAll(a.drop(1).toList())
+                } else rest.add(a)
+            }
+            return set to rest
+        }
+        fun headTailCount(args: List<String>): Int? {
+            var n: Int? = null
+            var i = 0
+            while (i < args.size) {
+                val a = args[i]
+                var value: Int
+                when {
+                    a == "-n" -> {
+                        value = args.getOrNull(i + 1)?.toIntOrNull() ?: return null
+                        i += 2
+                    }
+                    a.startsWith("-n") && a.length > 2 -> {
+                        value = a.substring(2).toIntOrNull() ?: return null
+                        i++
+                    }
+                    a.length > 1 && a[0] == '-' && a.drop(1).all { it.isDigit() } -> {
+                        value = a.substring(1).toIntOrNull() ?: return null
+                        i++
+                    }
+                    a.toIntOrNull() != null -> {
+                        if (n != null) return null
+                        value = a.toInt()
+                        i++
+                    }
+                    else -> return null
+                }
+                if (value < 0) return null
+                n = value
+            }
+            return n ?: 10
+        }
         return when (name) {
             "grep" -> {
-                val ci = tokens.any { it == "-i" }
-                val pattern = tokens.drop(1).firstOrNull { it != "-i" } ?: return "" to 2
-                val hits = lines.filter {
-                    if (ci) it.contains(pattern, ignoreCase = true) else it.contains(pattern)
+                val (opts, rest) = flags(tokens.drop(1), "ivcn")
+                val pattern = rest.singleOrNull() ?: return "" to 2
+                val ci = 'i' in opts
+                val invert = 'v' in opts
+                val counted = 'c' in opts
+                val numbered = 'n' in opts
+                val hits = lines.withIndex().filter { (_, line) ->
+                    val found = if (ci) line.contains(pattern, ignoreCase = true) else line.contains(pattern)
+                    if (invert) !found else found
                 }
-                (if (hits.isEmpty()) "(no match)" else hits.joinToString("\n")) to if (hits.isEmpty()) 1 else 0
+                if (counted) return hits.size.toString() to if (hits.isEmpty()) 1 else 0
+                val out = if (numbered) hits.map { "${it.index + 1}:${it.value}" } else hits.map { it.value }
+                (if (out.isEmpty()) "(no match)" else out.joinToString("\n")) to if (out.isEmpty()) 1 else 0
             }
             "head" -> {
-                val n = tokens.getOrNull(1)?.toIntOrNull()?.coerceAtLeast(0) ?: 10
+                val n = headTailCount(tokens.drop(1)) ?: return "" to 2
                 lines.take(n).joinToString("\n") to 0
             }
             "tail" -> {
-                val n = tokens.getOrNull(1)?.toIntOrNull()?.coerceAtLeast(0) ?: 10
+                val n = headTailCount(tokens.drop(1)) ?: return "" to 2
                 lines.takeLast(n).joinToString("\n") to 0
             }
             "sort" -> {
-                val rev = tokens.any { it == "-r" }
-                val numeric = tokens.any { it == "-n" }
-                val unique = tokens.any { it == "-u" }
-                val sorted = if (numeric) lines.sortedWith(
-                    compareBy<String>({ it.trim().toDoubleOrNull() ?: Double.POSITIVE_INFINITY }, { it })
-                ) else lines.sorted()
-                val ordered = if (rev) sorted.reversed() else sorted
-                (if (unique) ordered.distinct() else ordered).joinToString("\n") to 0
+                val (opts, rest) = flags(tokens.drop(1), "rnu")
+                if (rest.isNotEmpty()) return "" to 2
+                val numeric = 'n' in opts
+                val ordered = if (numeric) {
+                    lines.map { it to it.trim().toBigDecimalOrNull() }.sortedWith { a, b ->
+                        val c = when {
+                            a.second != null && b.second != null -> a.second!!.compareTo(b.second!!)
+                            a.second == null && b.second == null -> 0
+                            a.second == null -> 1
+                            else -> -1
+                        }
+                        if (c != 0) c else a.first.compareTo(b.first)
+                    }.map { it.first }
+                } else lines.sorted()
+                val directed = if ('r' in opts) ordered.reversed() else ordered
+                (if ('u' in opts) directed.distinct() else directed).joinToString("\n") to 0
             }
             "uniq" -> {
-                val counted = tokens.any { it == "-c" }
+                val (opts, rest) = flags(tokens.drop(1), "cdu")
+                if (rest.isNotEmpty()) return "" to 2
                 val out = ArrayList<String>()
                 var i = 0
                 while (i < lines.size) {
                     var j = i + 1
                     while (j < lines.size && lines[j] == lines[i]) j++
-                    out.add(if (counted) "${j - i} ${lines[i]}" else lines[i])
+                    val count = j - i
+                    val keep = when {
+                        'u' in opts && 'd' in opts -> false
+                        'u' in opts -> count == 1
+                        'd' in opts -> count > 1
+                        else -> true
+                    }
+                    if (keep) out.add(if ('c' in opts) "$count ${lines[i]}" else lines[i])
                     i = j
                 }
                 out.joinToString("\n") to 0
@@ -875,9 +947,17 @@ internal object UuCommands {
                 }
             }
             "wc" -> {
-                val linesOnly = tokens.any { it == "-l" }
-                if (linesOnly) lines.size.toString() to 0
-                else "${lines.size} ${input.split(Regex("\\s+")).count { it.isNotEmpty() }} ${input.length}" to 0
+                val (opts, rest) = flags(tokens.drop(1), "lwc")
+                if (rest.isNotEmpty()) return "" to 2
+                val selected = if (opts.isEmpty()) listOf('l', 'w', 'c') else listOf('l', 'w', 'c').filter { it in opts }
+                val words = input.split(Regex("\\s+")).count { it.isNotEmpty() }
+                selected.joinToString(" ") {
+                    when (it) {
+                        'l' -> lines.size.toString()
+                        'w' -> words.toString()
+                        else -> input.length.toString()
+                    }
+                } to 0
             }
             else -> null
         }

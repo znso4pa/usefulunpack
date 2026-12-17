@@ -75,7 +75,8 @@ internal fun TerminalPanel.runScriptBody(args: List<String>, ec: ExecCtx, depth:
 
 /** 求值一个 UUT 条件（变量比较 / 文件测试）；null = 数值比较拿到非整数。 */
 internal fun TerminalPanel.evalCond(cond: UutCond, vars: Map<String, String>, cwd: File): Boolean? = when (cond) {
-    is UutCond.VarCmp -> UutParser.compareValues(vars[cond.name] ?: "", cond.op, cond.value)
+    is UutCond.VarCmp -> UutParser.compareValues(
+        vars[cond.name] ?: "", cond.op, UutParser.expandVars(cond.value, vars))
     is UutCond.Exists -> {
         val p = UutParser.expandVars(cond.rawPath, vars)
         // 含通配符时按"有没有任何命中"判断：`if exist *.zip` 是脚本里最常见

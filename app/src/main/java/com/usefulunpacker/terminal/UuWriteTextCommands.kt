@@ -26,7 +26,7 @@ private fun UuCommands.encShort(enc: String) = when (enc) {
 /** `uu enc <file> <from|auto> <to> [out]` — 文本编码转换，BOM 按源保真。 */
 internal fun UuCommands.enc(args: List<String>, ctx: Ctx): Result {
     rejectUnknownFlags(ctx, args)?.let { return it }
-    if (args.size < 3) return Result(usageFor("enc"), 2)
+    if (args.size !in 3..4) return Result(usageFor("enc"), 2)
     val f = UuText.resolve(ctx.cwd, args[0])
     if (!f.isFile) return Result(UuText.notFound(ctx.str, args[0]), 1)
     val to = normalizeEncoding(args[2])

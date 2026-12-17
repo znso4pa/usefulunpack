@@ -194,6 +194,8 @@ internal data class McpCommand(
             "dircmp" -> INSPECTION_VALUE_FLAGS.toSet()
             "check" -> LOCALIZATION_VALUE_FLAGS.toSet()
             "engine" -> setOf("--limit")
+            "disasm" -> setOf("--arch", "--max")
+            "draft" -> setOf("--rev", "--source", "--target", "--first", "--count", "--row", "--profile")
             else -> emptySet()
         }
 
@@ -211,6 +213,9 @@ internal data class McpCommand(
             "dircmp" -> setOf("-j")
             "check" -> setOf("-j", "--project")
             "engine" -> setOf("-j")
+            "hex" -> setOf("-j")
+            "disasm" -> setOf("--text")
+            "draft" -> setOf("--unconfirm")
             else -> emptySet()
         }
 
@@ -284,6 +289,7 @@ internal data class McpCommand(
                 }
                 "rmd" -> listOfNotNull(pos.firstOrNull())
                 "dircmp", "check" -> pos.take(2)
+                "draft" -> if (pos.firstOrNull()?.lowercase() == "open") listOfNotNull(pos.getOrNull(1)) else emptyList()
                 "enc" -> listOfNotNull(pos.getOrNull(0), pos.getOrNull(3))
                 "sed" -> pos.drop(2)
                 "dd" -> pos.mapNotNull {

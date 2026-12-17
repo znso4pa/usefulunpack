@@ -15,8 +15,12 @@ internal fun UuCommands.hex(args: List<String>, ctx: Ctx): Result {
     if (pa.pos.size > 3) return Result(usageFor("hex"), 2)
     val f = UuText.resolve(ctx.cwd, pa.pos[0])
     if (!f.isFile) return Result(UuText.notFound(ctx.str, pa.pos[0]), 1)
-    val offset = pa.pos.getOrNull(1)?.let { parseNum(it) } ?: 0L
-    val len = (pa.pos.getOrNull(2)?.let { parseNum(it) } ?: 512L).coerceIn(1L, HEX_MAX_BYTES)
+    val offset = pa.pos.getOrNull(1)?.let { raw ->
+        parseNum(raw)?.takeIf { it >= 0 } ?: return Result(ctx.text(R.string.cli_bad_num, raw), 2)
+    } ?: 0L
+    val len = pa.pos.getOrNull(2)?.let { raw ->
+        parseNum(raw)?.takeIf { it in 1..HEX_MAX_BYTES } ?: return Result(ctx.text(R.string.cli_bad_num, raw), 2)
+    } ?: 512L
     val buf = ByteArray(len.toInt())
     val n = try {
         java.io.RandomAccessFile(f, "r").use { raf ->

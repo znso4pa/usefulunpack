@@ -263,7 +263,8 @@ internal class McpArchiveWorker(
     }
 
     private fun evalCond(cond: UutCond, vars: Map<String, String>, cwd: File): Boolean? = when (cond) {
-        is UutCond.VarCmp -> UutParser.compareValues(vars[cond.name] ?: "", cond.op, cond.value)
+        is UutCond.VarCmp -> UutParser.compareValues(
+            vars[cond.name] ?: "", cond.op, UutParser.expandVars(cond.value, vars))
         is UutCond.Exists -> {
             val p = UutParser.expandVars(cond.rawPath, vars)
             val exists = if (CliGlob.hasWildcards(p)) {
@@ -534,23 +535,27 @@ internal class McpArchiveWorker(
         val stages = UuCommands.splitOnPipe(toks)
         var text = ""
         var exit = 0
+        var hardError = false
         for ((i, stage) in stages.withIndex()) {
             if (stage.isEmpty()) continue
             if (i == 0) {
                 val res = runStage(task, stage, state, depth)
                 text = res.text
                 exit = res.exitCode
-                if (exit != 0) break
+                // failure != null = real command error (missing file, bad flag, sandbox).
+                // Intentional status exits (cmp 1 = differences, check 1 = findings) have
+                // failure == null and still flow through filters / redirection.
+                if (res.failure != null) { hardError = true; break }
             } else {
                 val filtered = UuCommands.pipeFilter(stage, text)
-                    ?: return 2 to "Pipe stage only supports grep, head, tail, wc, sort"
+                    ?: return 2 to "Pipe stage only supports grep, head, tail, wc, sort, uniq or json"
                 text = filtered.first
                 exit = filtered.second
                 if (exit != 0) break
             }
         }
         if (redir != null) {
-            if (exit != 0) return exit to text
+            if (hardError) return exit to text
             val outFile = workspace.resolveFrom(state.cwd, redir.first)
             val parent = outFile.parentFile ?: throw mcpInputError("Output has no parent directory")
             if (!parent.isDirectory) throw mcpInputError("Create the output's parent directory first")
@@ -558,13 +563,18 @@ internal class McpArchiveWorker(
             if (redir.second) outFile.appendText(payload, Charsets.UTF_8)
             else outFile.writeText(payload, Charsets.UTF_8)
             task.recordOutput(workspace.relativePath(outFile))
-            return 0 to ""
+            return exit to ""
         }
         if (text.isNotEmpty()) {
             if (sink != null) sink(text) else task.appendStdout(text)
         }
         return exit to if (exit != 0) text else ""
     }
+
+    private fun failed(task: McpTask, result: UuCommands.Result): UuCommands.Result =
+        if (result.exitCode == 0 || result.failure != null) result
+        else UuCommands.Result(result.text, result.exitCode, result.picker,
+            AppFailure(FailureCode.COMMAND, "mcp_uu", result.text.ifEmpty { "exit ${result.exitCode}" }, task.logId))
 
     private fun runStage(
         task: McpTask,
@@ -582,7 +592,7 @@ internal class McpArchiveWorker(
             "pwd" -> UuCommands.Result(workspace.relativePath(state.cwd))
             "ls" -> {
                 val target = tokens.getOrNull(1)?.let { workspace.resolveFrom(state.cwd, it) } ?: state.cwd
-                if (!target.exists()) return UuCommands.Result("Not found: ${tokens.getOrNull(1)}", 1)
+                if (!target.exists()) return failed(task, UuCommands.Result("Not found: ${tokens.getOrNull(1)}", 1))
                 if (target.isFile) return UuCommands.Result(target.name)
                 val items = target.listFiles()
                     ?.filter { !it.name.startsWith(".uu-mcp-") }
@@ -601,7 +611,7 @@ internal class McpArchiveWorker(
                     }
                     else -> workspace.resolveFrom(state.cwd, arg)
                 }
-                if (!nextDir.isDirectory) return UuCommands.Result("Not a directory: ${arg.orEmpty()}", 1)
+                if (!nextDir.isDirectory) return failed(task, UuCommands.Result("Not a directory: ${arg.orEmpty()}", 1))
                 state.cwd = nextDir
                 UuCommands.Result(workspace.relativePath(state.cwd))
             }
@@ -609,7 +619,7 @@ internal class McpArchiveWorker(
             "uu" -> {
                 val sub = tokens.drop(1)
                 if (sub.firstOrNull() == "run") {
-                    runNestedUut(task, sub.drop(1), state, depth)
+                    return failed(task, runNestedUut(task, sub.drop(1), state, depth))
                 } else {
                     // Use atomic staging when x, c, cp match standard staged form.
                     val staged = try {
@@ -627,7 +637,7 @@ internal class McpArchiveWorker(
                                 e.message?.contains("parent segments") == true) {
                                 throw e
                             }
-                            UuCommands.Result(e.message ?: "Command failed", 1)
+                            failed(task, UuCommands.Result(e.message ?: "Command failed", 1))
                         }
                     } else {
                         runUuCommand(task, sub, state, depth)

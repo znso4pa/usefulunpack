@@ -185,9 +185,13 @@ private fun overlappingFileOperation(source: File, destination: File): Boolean {
 internal fun UuCommands.tree(args: List<String>, ctx: Ctx): Result {
     rejectUnknownFlags(ctx, args)?.let { return it }
     val pos = args
+    if (pos.size > 2) return Result(usageFor("tree"), 2)
     val root = if (pos.isEmpty()) ctx.cwd else UuText.resolve(ctx.cwd, pos[0])
     if (!root.isDirectory) return Result(UuText.notFound(ctx.str, pos.getOrNull(0) ?: "."), 1)
-    val depth = pos.getOrNull(1)?.toIntOrNull()?.coerceAtLeast(1) ?: 3
+    val depth = pos.getOrNull(1)?.let { raw ->
+        parseNum(raw)?.takeIf { it in 1..Int.MAX_VALUE }?.toInt()
+            ?: return Result(ctx.text(R.string.cli_bad_num, raw), 2)
+    } ?: 3
     val sb = StringBuilder()
     var count = 0
     var truncated = false
@@ -230,8 +234,14 @@ internal fun UuCommands.du(args: List<String>, ctx: Ctx): Result {
     val pa = splitFlags(args, listOf("-d", "-n"))
     missingValueError(ctx, pa)?.let { return it }
     if (pa.pos.isEmpty()) return needFile(Picker.FILE_OR_FOLDER)
-    val depth = pa.values["-d"]?.toIntOrNull()?.coerceIn(1, DU_MAX_DEPTH) ?: 0
-    val topN = pa.values["-n"]?.toIntOrNull()?.coerceIn(1, DU_MAX_TOP) ?: 0
+    val depth = pa.values["-d"]?.let { raw ->
+        parseNum(raw)?.takeIf { it in 1..DU_MAX_DEPTH }?.toInt()
+            ?: return Result(ctx.text(R.string.cli_bad_num, raw), 2)
+    } ?: 0
+    val topN = pa.values["-n"]?.let { raw ->
+        parseNum(raw)?.takeIf { it in 1..DU_MAX_TOP }?.toInt()
+            ?: return Result(ctx.text(R.string.cli_bad_num, raw), 2)
+    } ?: 0
     // 分解视图只对一个根有意义；多路径仍走「各自求和」。
     if ((depth > 0 || topN > 0) && pa.pos.size > 1) return Result(usageFor("du"), 2)
     if (depth == 0 && topN == 0) return duTotals(pa.pos, ctx)
@@ -361,11 +371,15 @@ internal fun UuCommands.stat(args: List<String>, ctx: Ctx): Result {
 internal fun UuCommands.find(args: List<String>, ctx: Ctx): Result {
     rejectUnknownFlags(ctx, args)?.let { return it }
     if (args.isEmpty()) return needFile()
+    if (args.size > 3) return Result(usageFor("find"), 2)
     val single = args.size == 1
     val root = if (single) ctx.cwd else UuText.resolve(ctx.cwd, args[0])
     if (!root.isDirectory) return Result(UuText.notFound(ctx.str, args[0]), 1)
     val glob = if (single) args[0] else args[1]
-    val depth = args.getOrNull(2)?.toIntOrNull()?.coerceAtLeast(1) ?: FIND_MAX_DEPTH
+    val depth = args.getOrNull(2)?.let { raw ->
+        parseNum(raw)?.takeIf { it in 1..Int.MAX_VALUE }?.toInt()
+            ?: return Result(ctx.text(R.string.cli_bad_num, raw), 2)
+    } ?: FIND_MAX_DEPTH
     val hits = ArrayList<File>()
     root.walkTopDown().maxDepth(depth).forEach { f ->
         if (f != root && CliGlob.matches(f.name, glob)) hits.add(f)

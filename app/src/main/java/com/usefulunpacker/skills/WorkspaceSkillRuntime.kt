@@ -204,14 +204,14 @@ internal class WorkspaceSkillRuntime(
                     .put("textEncodings", JSONArray(TEXT_ENCODINGS.toList()))
                     .put("skillApi", "Discover named operations with skill_list and call them with skill_call. Archive operations use COMPRESS, EXTRACT and SCAN. Each uu command also has a UU_* skill.")
                     .put("uutSyntax", JSONArray(listOf(
-                        "set <var> = <value> | set <var> = $(uu ...) | set <n> = \$n + 1 (+ - * / % )",
-                        "if <var> =|!=|<|>|<=|>= <val> then <cmd> | if [not] exist <path> ... elif ... else ... end",
-                        "assert <var> = <val> | assert [not] exist <path> (stops with exit 1 on failure)",
+                        "set <var> = <value> | set <var> = $(uu ...) | set <n> = \$n + 1 (+ - * / % ), other arithmetic ignored as text",
+                        "if <var> =|!=|<|>|<=|>= <val or \$var> then <cmd> | if [not] exist <path> ... elif ... else ... end",
+                        "assert <condition> (variable, numeric or exist; false stops with exit 1)",
                         "for <var> in <glob... | 1..N | \$(cmd)> ... end",
                         "while <cond> ... end (with break, continue, return [code])",
                         "Positional args: \$1..\$n, \$argc, \$args; last exit code: \$? / \$errorlevel",
                         "Chaining: cmd1 && cmd2 | cmd1 || cmd2 | cmd1 ; cmd2",
-                        "Pipes & redirection: cmd | grep/head/tail/wc/sort[-r|-n|-u]/uniq[-c]/json <path> > file.txt (or >> file.txt)",
+                        "Pipes & redirection: cmd | grep[-i|-v|-c|-n]/head[-n N]/tail[-n N]/wc[-l|-w|-c]/sort[-r|-n|-u]/uniq[-c|-d|-u]/json <path> > file.txt (or >> file.txt)",
                         "Allowed script commands: uu <any registered subcommand | run>, ls, cd, pwd, help, echo",
                     )))
                     .put("scriptRules", "Use .uut scripts for multi-step archive/localization workflows. Pass a workspace .uut path or inline script text to validate_uut and run_uut.")

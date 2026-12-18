@@ -201,6 +201,12 @@ internal fun MainActivity.showWorkspaceProjectDialog(root: File? = activeTab.cur
                 }
             })
             body.addView(UuActionRow(this).apply {
+                bind(getString(R.string.script_center_title), navigation = true) {
+                    dialog.dismiss()
+                    showScriptLocalizationCenter(project.sourcesDir.takeIf { it.isDirectory } ?: project.root)
+                }
+            })
+            body.addView(UuActionRow(this).apply {
                 bind(getString(R.string.workspace_project_chains_action), navigation = true) { showChains(project) }
             })
         }

@@ -68,11 +68,20 @@
   - 收紧 `quotas`（并发、线程、内存、磁盘、输出等取默认值与配置值的较小者）；
   - `document()` 输出生效策略、覆盖标记与解析错误；设置页新增“Agent 工具策略”查看/复制/编辑/重置界面。
 
-## 7. 兼容迁移与验证
+## 7. 通用脚本框架与脚本汉化中心
+
+- 新增 `scripttext` 通用框架（SExtractor 风格、无引擎特化）：JSON `ScriptProfile` schema 1、Python/SExtractor 命名组正则规则与段落/`name`/`unfinish`/`pre_*` 语义、TEXT/BIN/JSON 驱动、`ScriptTextAdapter` SPI 与可扩展 Profile/翻译导入导出。
+- 二进制通用回写管线支持 `keepBytes` 占位保护、`lengthPrefix`、`addressFix` 指针修正、`lengthPolicy=preserve` 固定长度与编码/BOM 保持；`strict` 解码/编码与占位符校验阻止不安全写入。
+- 脚本汉化中心界面（翻译模式首页、设置页、项目工作区入口）：管理内置/工作区 Profile JSON、提取并搜索片段、编辑或载入词典/`{name,message}` 译文、配置输出目录，先展示回写预检再确认写入完整镜像副本。
+- `ScriptTextPipeline.preflight` 与 `uu script compile --dry-run` 仅生成计划与错误/改动报告，不创建输出目录或写入文件；正式编译以临时文件原子落盘并保持源目录只读。
+- 工作区联动：Profile 未显式指定编码时继承工作区 `encoding`，`dictionary` 的 `source=target` 条目预填导出模板，UI 默认输出到 `artifacts/script-<profile>-<时间>/` 并把产物与任务链写入 `chains/`。
+- 新增内置 `.uuwf` 模板 `script-extract` 与 `script-compile`（预检后由 `write=yes` 控制写入），复用工作区参数/条件/恢复链路。
+
+## 8. 兼容迁移与验证
 
 - 迁移覆盖：`.uu-workspace.json` v1→v2、TaskKernel v1 数组→v2 对象、`.uuwf` 旧包缺省字段、插件授权旧集合→分能力映射。
-- 主机测试新增 `Platform74Test`（11 项）覆盖迁移、配额、工作流参数/条件/恢复、工作区编码/词典、MCP 动态工具与任务恢复、持久化 MCP/UI 重放、插件能力迁移与媒体 provider 门控、策略覆盖与 UI 命令重放安全。
-- 真机 smoke 新增 7.4 平台断言（工作流参数与条件跳过、旧工作区迁移、策略文件收紧、插件能力迁移与媒体门控、动态 `tools/list`、插件分能力拒绝/恢复）。
+- 主机测试新增 `Platform74Test`（11 项）覆盖迁移、配额、工作流参数/条件/恢复、工作区编码/词典、MCP 动态工具与任务恢复、持久化 MCP/UI 重放、插件能力迁移与媒体 provider 门控、策略覆盖与 UI 命令重放安全；`ScriptFrameworkTest`（13 项）与 `ScriptLocalizationClosureTest`（4 项）覆盖通用脚本提取/回写、预检、Profile 存储、工作区联动与内置脚本工作流。
+- 真机 smoke 新增 7.4 平台断言（工作流参数与条件跳过、旧工作区迁移、策略文件收紧、插件能力迁移与媒体门控、动态 `tools/list`、插件分能力拒绝/恢复）及脚本导出/预检/编译/内置模板断言。
 
 ## 安全边界
 

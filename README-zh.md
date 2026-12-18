@@ -22,6 +22,7 @@
 | **项目交付检查** | 目录对比进入，配对文本目录，保留缺失/额外与未覆盖范围，手动导出本地哈希报告；复用 `uu check --project` / MCP 接口。[范围](docs/agent-translation.md)。 |
 | **二进制分析 / PE 反汇编** | 只读 `uu inspect / entropy / strings / struct / json / disasm`，有界 JSON 输出并可用 UUT 循环；PE 导入/导出/资源/overlay、ELF 节/依赖/符号摘要、`disasm --text` 可读输出，以及应用内四标签二进制分析面板（概览/反汇编/字符串/结构）。未知字节保留 `.byte`，不构成控制流或安全结论。[命令契约](docs/binary-analysis.md)。 |
 | **引擎文本提取** | 长按游戏文件夹 → **提取可翻译文本**。只读扫描 KAG/Tyrano 脚本、Ren'Py `.rpy` 与 RPG Maker MV/MZ 的 data JSON；结果显示物理行号或事件/页面/命令定位、说话人、搜索与源文件预览。文本行可在工作台打开、另存 `原名.edited.扩展名` 副本，或写回原文件（自动 `.bak` 备份、保留编码/BOM、过期源拒绝与原子替换）；结构化 JSON 行保持只读。 |
+| **脚本本地化中心** | 通用 Profile 驱动的提取与回写：管理内置/工作区 ScriptProfile JSON，搜索提取片段，编辑或载入词典 / `{name,message}` 段落译文，先做不写文件的回写预检，再写入完整镜像输出副本。接入工作区编码/词典默认值、`artifacts/` 输出与任务链审计；CLI 提供 `uu script profiles/export/compile [--dry-run]`，并新增内置 `script-extract` / `script-compile` 工作流。[Profile 与规则](docs/script-framework.md)。 |
 | **汉化检查** | 文本预览 → 汉化检查。完全本地只读，默认仅严格编码；确认语法与逐行对应后可启用 Python 格式字段 / POSIX printf 参数检查。明确显示跳过范围，Agent/MCP 共享分页摘要。[规则与限制](docs/localization-check.md)。 |
 | **日志与通用组件** | 设置 → 日志与诊断 / 通用组件。按用户操作分链，界面与本地日志共用短 ID，取消与清理失败可追溯；日志由用户主动分享。 |
 | **本地原生插件** | 实验性插件入口：安装为 arm64/armv7 编译的 `.zip`，探测 ABI v1/v2，再测试列表/解压/封包；ABI v2 支持协同进度、当前条目名与取消。启用扩展名进入预览/解压/压缩/合并。插件加载后与 App 同进程、同 UID 并继承全部已授权限，没有内核沙箱；只安装审查过的代码。Agent、MCP 与 UU/UUT 不会自动加载。[ABI](docs/local-plugins.md)。 |

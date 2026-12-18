@@ -115,6 +115,43 @@ internal object WorkflowRepository {
                 WorkflowStep("源码与译文目录比对", "uu dircmp ${'$'}{source} ${'$'}{translation} -j", condition = "source&&translation", retries = 1),
             ),
         ),
+        WorkflowPackage(
+            id = "script-extract",
+            name = "脚本文本提取模板",
+            version = "1.0",
+            description = "Initialize the workspace, list script profiles, then export a dict or items translation template when source, profile and output are provided.",
+            parameters = linkedMapOf("source" to "", "profile" to "", "format" to "dict", "output" to ""),
+            steps = listOf(
+                WorkflowStep("初始化项目工作区", "uu workspace init"),
+                WorkflowStep("查看项目状态", "uu workspace status -j"),
+                WorkflowStep("列出脚本 Profile", "uu script profiles -j"),
+                WorkflowStep("导出词典模板", "uu script export ${'$'}{source} --profile ${'$'}{profile} --format dict -o ${'$'}{output} -j",
+                    condition = "source&&profile&&output&&format!=items"),
+                WorkflowStep("导出段落模板", "uu script export ${'$'}{source} --profile ${'$'}{profile} --format items -o ${'$'}{output} -j",
+                    condition = "source&&profile&&output&&format=items"),
+            ),
+        ),
+        WorkflowPackage(
+            id = "script-compile",
+            name = "脚本回写校验模板",
+            version = "1.0",
+            description = "Run a dry-run rewrite preflight and optionally write the output copy when write=yes, with source/profile/translations supplied.",
+            parameters = linkedMapOf(
+                "source" to "", "profile" to "", "translations" to "",
+                "output" to "artifacts/script-output", "write" to "no",
+            ),
+            steps = listOf(
+                WorkflowStep("初始化项目工作区", "uu workspace init"),
+                WorkflowStep("查看项目状态", "uu workspace status -j"),
+                WorkflowStep("列出脚本 Profile", "uu script profiles -j"),
+                WorkflowStep("回写预检", "uu script compile ${'$'}{source} --profile ${'$'}{profile} --translations ${'$'}{translations} -o ${'$'}{output} --dry-run -j",
+                    condition = "source&&profile&&translations"),
+                WorkflowStep("写入输出副本", "uu script compile ${'$'}{source} --profile ${'$'}{profile} --translations ${'$'}{translations} -o ${'$'}{output} -j",
+                    condition = "source&&profile&&translations&&write=yes", retries = 0),
+                WorkflowStep("列出输出目录", "uu tree ${'$'}{output} 2",
+                    condition = "source&&profile&&translations&&write=yes"),
+            ),
+        ),
     )
 
     fun init(dir: File) {

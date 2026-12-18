@@ -13,6 +13,7 @@ internal fun MainActivity.settings() {
         R.string.title_recycle_bin to { showRecycleBinSettings() },
         R.string.task_center_title to { showTaskCenter() },
         R.string.workspace_project_title to { showWorkspaceProjectDialog() },
+        R.string.script_center_title to { showScriptLocalizationCenter() },
         R.string.workflow_manager_title to { showWorkflowManager() },
         R.string.agent_policy_title to { showAgentToolPolicyDialog() },
         R.string.diagnostics_title to { showDiagnostics() },

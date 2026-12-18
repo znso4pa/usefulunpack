@@ -65,6 +65,9 @@ internal data class ScriptCompileReport(
     val errors: List<String>,
     val notes: List<String>,
     val truncated: Boolean,
+    val dryRun: Boolean = false,
+    val filesPlanned: Int = 0,
+    val changedFiles: Int = 0,
 )
 
 internal enum class ScriptTemplateFormat(val wire: String) {
@@ -290,18 +293,50 @@ internal object ScriptTextPipeline {
         outputDir: File,
         limits: ScriptExtractLimits = ScriptExtractLimits(),
         isCancelled: () -> Boolean = { false },
+    ): ScriptCompileReport = compileInternal(root, profile, translations, outputDir, limits, isCancelled, dryRun = false)
+
+    /** Validate and compute the rewrite report without creating or writing output files. */
+    fun preflight(
+        root: File,
+        profile: ScriptProfile,
+        translations: ScriptTranslations,
+        outputDir: File,
+        limits: ScriptExtractLimits = ScriptExtractLimits(),
+        isCancelled: () -> Boolean = { false },
+    ): ScriptCompileReport = compileInternal(root, profile, translations, outputDir, limits, isCancelled, dryRun = true)
+
+    private fun compileInternal(
+        root: File,
+        profile: ScriptProfile,
+        translations: ScriptTranslations,
+        outputDir: File,
+        limits: ScriptExtractLimits,
+        isCancelled: () -> Boolean,
+        dryRun: Boolean,
     ): ScriptCompileReport {
         val rootCanonical = try { root.canonicalFile } catch (_: Exception) { throw McpInputException("Choose an existing game directory") }
+        if (!rootCanonical.isDirectory) throw McpInputException("Choose an existing game directory")
+        val outputCanonical = validateOutputDir(rootCanonical, outputDir)
+        val extraction = extractInternal(rootCanonical, profile, limits, isCancelled, outputCanonical)
+        return compileExtractionInternal(extraction, translations, outputCanonical, isCancelled, dryRun)
+    }
+
+    private fun validateOutputDir(rootCanonical: File, outputDir: File): File {
+        if (Files.isSymbolicLink(outputDir.toPath())) throw McpInputException("Output directory cannot be a symbolic link")
+        val abs = outputDir.absoluteFile
         val outputCanonical = try {
-            outputDir.let { if (it.exists()) it.canonicalFile else File(it.absoluteFile.parentFile?.canonicalFile, it.name) }
+            when {
+                outputDir.exists() -> outputDir.canonicalFile
+                abs.parentFile != null -> File(abs.parentFile.canonicalFile, abs.name)
+                else -> abs
+            }
         } catch (_: Exception) { throw McpInputException("Output directory is invalid") }
         if (outputCanonical == rootCanonical || rootCanonical.toPath().startsWith(outputCanonical.toPath())) {
             throw McpInputException("Output directory must not be or contain the source directory")
         }
         if (outputCanonical.exists() && !outputCanonical.isDirectory) throw McpInputException("Output path must be a directory")
         if (Files.isSymbolicLink(outputCanonical.toPath())) throw McpInputException("Output directory cannot be a symbolic link")
-        val extraction = extractInternal(rootCanonical, profile, limits, isCancelled, outputCanonical)
-        return compile(extraction, translations, outputCanonical, isCancelled)
+        return outputCanonical
     }
 
     fun compile(
@@ -309,13 +344,32 @@ internal object ScriptTextPipeline {
         translations: ScriptTranslations,
         outputDir: File,
         isCancelled: () -> Boolean = { false },
+    ): ScriptCompileReport = compileExtractionInternal(
+        extraction, translations, validateOutputDir(extraction.root, outputDir), isCancelled, dryRun = false)
+
+    fun preflight(
+        extraction: ScriptExtraction,
+        translations: ScriptTranslations,
+        outputDir: File,
+        isCancelled: () -> Boolean = { false },
+    ): ScriptCompileReport = compileExtractionInternal(
+        extraction, translations, validateOutputDir(extraction.root, outputDir), isCancelled, dryRun = true)
+
+    private fun compileExtractionInternal(
+        extraction: ScriptExtraction,
+        translations: ScriptTranslations,
+        outputCanonical: File,
+        isCancelled: () -> Boolean,
+        dryRun: Boolean,
     ): ScriptCompileReport {
         val profile = extraction.profile
-        val outputCanonical = try {
-            if (outputDir.exists()) outputDir.canonicalFile else File(outputDir.absoluteFile.parentFile?.canonicalFile, outputDir.name)
-        } catch (_: Exception) { throw McpInputException("Output directory is invalid") }
-        if (!outputCanonical.isDirectory && !outputCanonical.mkdirs()) throw McpInputException("Cannot create output directory")
-        if (Files.isSymbolicLink(outputCanonical.toPath())) throw McpInputException("Output directory cannot be a symbolic link")
+        if (dryRun) {
+            if (outputCanonical.exists() && !outputCanonical.isDirectory) throw McpInputException("Output path must be a directory")
+        } else {
+            if (!outputCanonical.isDirectory && !outputCanonical.mkdirs()) throw McpInputException("Cannot create output directory")
+            if (Files.isSymbolicLink(outputCanonical.toPath())) throw McpInputException("Output directory cannot be a symbolic link")
+            if (!outputCanonical.isDirectory) throw McpInputException("Output path must be a directory")
+        }
         val translatedByGlobal = HashMap<Int, String>()
         var emptyPieces = 0
         fun put(pieceIndex: Int, value: String?) {
@@ -365,6 +419,7 @@ internal object ScriptTextPipeline {
         val notes = LinkedHashSet<String>()
         var changed = 0
         var unchanged = 0
+        var changedFiles = 0
         val adapter = ScriptTextAdapters.get(profile.adapter)
         var base = 0
         for (doc in extraction.documents) {
@@ -388,10 +443,9 @@ internal object ScriptTextPipeline {
                 continue
             }
             val target = try {
-                writeOutputFile(outputCanonical, doc.relativePath, result.bytes)
-                outputCanonical.toPath().relativize(
-                    File(outputCanonical, doc.relativePath).toPath()
-                ).toString().replace(File.separatorChar, '/')
+                val normalized = normalizeOutputRelative(doc.relativePath)
+                if (!dryRun) writeOutputFile(outputCanonical, normalized, result.bytes)
+                normalized
             } catch (e: Exception) {
                 errors += "${doc.relativePath}: ${e.message ?: e.javaClass.simpleName}"
                 base += doc.pieces.size
@@ -400,13 +454,14 @@ internal object ScriptTextPipeline {
             outputs += target
             changed += result.changedPieces
             unchanged += result.unchangedPieces
+            if (result.changedPieces > 0) changedFiles++
             result.notes.forEach { if (notes.size < 32) notes += it }
             base += doc.pieces.size
         }
         return ScriptCompileReport(
             profileId = profile.id,
             filesScanned = extraction.report.filesScanned,
-            filesWritten = outputs.size,
+            filesWritten = if (dryRun) 0 else outputs.size,
             changedPieces = changed,
             unchangedPieces = unchanged,
             emptyTranslationPieces = emptyPieces,
@@ -414,14 +469,22 @@ internal object ScriptTextPipeline {
             errors = errors,
             notes = notes.toList(),
             truncated = extraction.report.truncated,
+            dryRun = dryRun,
+            filesPlanned = outputs.size,
+            changedFiles = changedFiles,
         )
     }
 
-    private fun writeOutputFile(root: File, relative: String, bytes: ByteArray): File {
+    private fun normalizeOutputRelative(relative: String): String {
         val normalized = relative.replace('\\', '/')
         if (normalized.isEmpty() || normalized.startsWith("/") || normalized.split('/').any { it == ".." || it.isEmpty() }) {
             throw ScriptFormatException("UNSAFE_OUTPUT_PATH")
         }
+        return normalized
+    }
+
+    private fun writeOutputFile(root: File, relative: String, bytes: ByteArray): File {
+        val normalized = normalizeOutputRelative(relative)
         var dir = root
         val parts = normalized.split('/')
         for (part in parts.dropLast(1)) {
@@ -447,30 +510,34 @@ internal object ScriptTextPipeline {
         return target
     }
 
-    fun exportDictionary(extraction: ScriptExtraction): JSONObject {
+    fun exportDictionary(extraction: ScriptExtraction, defaults: Map<String, String> = emptyMap()): JSONObject {
         val obj = JSONObject()
         val seen = HashSet<String>()
         for (piece in extraction.pieces) {
             val text = piece.publicPiece.text
-            if (seen.add(text)) obj.put(text, "")
+            if (seen.add(text)) obj.put(text, defaults[text] ?: "")
         }
         return obj
     }
 
-    fun exportItems(extraction: ScriptExtraction): JSONArray {
+    fun exportItems(extraction: ScriptExtraction, defaults: Map<String, String> = emptyMap()): JSONArray {
         val array = JSONArray()
         for (item in extraction.items) {
             val obj = JSONObject()
-            if (item.name != null) obj.put("name", item.name)
-            obj.put("message", item.message)
+            if (item.name != null) obj.put("name", defaults[item.name] ?: item.name)
+            obj.put("message", defaults[item.message] ?: item.message)
             array.put(obj)
         }
         return array
     }
 
-    fun templateText(extraction: ScriptExtraction, format: ScriptTemplateFormat): String = when (format) {
-        ScriptTemplateFormat.DICT -> exportDictionary(extraction).toString(2)
-        ScriptTemplateFormat.ITEMS -> exportItems(extraction).toString(2)
+    fun templateText(
+        extraction: ScriptExtraction,
+        format: ScriptTemplateFormat,
+        defaults: Map<String, String> = emptyMap(),
+    ): String = when (format) {
+        ScriptTemplateFormat.DICT -> exportDictionary(extraction, defaults).toString(2)
+        ScriptTemplateFormat.ITEMS -> exportItems(extraction, defaults).toString(2)
     }
 
     fun summaryJson(extraction: ScriptExtraction): JSONObject = JSONObject()
@@ -489,6 +556,9 @@ internal object ScriptTextPipeline {
         .put("profile", report.profileId)
         .put("filesScanned", report.filesScanned)
         .put("filesWritten", report.filesWritten)
+        .put("filesPlanned", report.filesPlanned)
+        .put("changedFiles", report.changedFiles)
+        .put("dryRun", report.dryRun)
         .put("changedPieces", report.changedPieces)
         .put("unchangedPieces", report.unchangedPieces)
         .put("emptyTranslationPieces", report.emptyTranslationPieces)

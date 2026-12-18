@@ -10,7 +10,9 @@
 | `ScriptTextCore.kt` | 提取模型/定位器、适配器 SPI 与注册表、编码/BOM/转义/JSON 工具 |
 | `ScriptRegexAdapter.kt` | 通用 `regex` 适配器：TEXT/BIN/JSON 驱动、规则状态机、`name/unfinish/pre_*/predel_*/AND` 语义、段落装配 |
 | `ScriptRegexCompiler.kt` | 通用回写：文本/JSON span 替换、二进制编码替换、`keepBytes` 占位符、`preLen` 长度字段、`addressFix` 指针修正、固定长度/截断填充 |
-| `ScriptTextPipeline.kt` | 受限额/取消约束的目录扫描、提取报告、词典/段落导入导出、输出目录原子写入 |
+| `ScriptTextPipeline.kt` | 受限额/取消约束的目录扫描、提取报告、词典/段落导入导出、回写预检、输出目录原子写入 |
+| `ScriptWorkspaceSupport.kt` | 工作区编码默认值、词典预填模板、默认 `artifacts/` 输出目录与任务链绑定 |
+| `ui/ScriptLocalizationUi.kt` | “脚本汉化中心”界面：Profile 管理、提取片段、译文编辑/载入、回写预检与副本写入 |
 | `UuScriptCommands.kt` | `uu script` CLI / UUT / MCP（通过 `UU_SCRIPT` 技能）入口 |
 
 ## Profile JSON（schema=1）
@@ -71,6 +73,7 @@
   - `addressFix` 在回写前扫描指针（宽 1..8、大小端、可选 `base`），按文本长度变化修正指向目标/指针位置
   - `lengthPolicy=preserve` 强制写回等长字节（`truncate` 控制超长截断，不足按 `padHex` 填充）
 - `sourceEncoding` / `targetEncoding` 支持 `UTF-8 / CP932(Shift-JIS) / GBK / GB18030 / UTF-16 / UTF-16LE / UTF-16BE` 及 JDK 可解析编码；TEXT/JSON 保留兼容 BOM，BIN 按原字节保留未改区域。
+- 工作区联动：Profile 未显式写 `sourceEncoding`/`targetEncoding` 时采用最近工作区的 `encoding`（含内置 `plain-text`/`plain-json-strings`）；工作区 `dictionary` 的 `source=target` 条目会预填导出模板中的精确匹配项，界面默认把输出放到工作区 `artifacts/script-<profile>-<时间>/`，并通过任务链写入 `chains/<id>.json`。
 
 ## 提取、导出与导入
 
@@ -82,20 +85,34 @@
   - `dict`：`{原文: 译文}`（同一原文所有出现位置共用译文；值为空默认保留原文，除非 `allowEmptyTranslation=true`）
   - `items`：`[{name?, message}]`（按顺序对应提取段落；多片段段落按 `paragraphSeparator` 拆分，不匹配时拒绝）
 - 编译输出到独立目录，保持相对目录结构；未修改文件按字节原样复制；修改文件经过对应驱动重新编码/替换；每个文件通过临时文件原子落盘。
+- **回写预检（dry-run）**：`ScriptTextPipeline.preflight(...)` 与 `compile(..., dryRun)` 只计算计划、错误、空译文、改动片段/文件数和输出路径，不创建输出目录、不写任何文件；CLI 使用 `--dry-run`，界面在真正写入前展示同一份预检报告，有错误时禁用写入按钮。
 - 注意：`retry` / 具体引擎的复杂布局修正仍应由将来注册的 `ScriptTextAdapter` 实现；本层只提供规则驱动的通用语义与安全回写基础设施。
+
+## 脚本本地化中心（UI）
+
+翻译模式首页「脚本汉化中心」、设置页「脚本汉化」以及项目工作区面板均可打开同一界面：
+
+1. 选择源目录与 Profile；工作区面板/翻译模式会自动定位最近项目工作区并显示编码、词典条数与 `artifacts/` 状态；
+2. Profile 列表包含内置模板与工作区 `.uu-script-profiles/*.json`；可导入/编辑 JSON（保存前校验并原子写入），也可删除工作区 Profile（内置不可覆盖/删除）；
+3. 一键提取并查看摘要、搜索/筛选片段（路径、说话人、定位器、文本）、查看详情与复制原文；
+4. 选择词典或段落模板格式，生成/编辑译文 JSON 或从文件载入译文（工作区词典自动预填精确匹配）；
+5. 调整输出目录，执行「回写预检」；预检报告列出计划输出、改动/未改片段、空译文保留、错误/备注，确认后「写入输出副本」；
+6. 编译产物发布到任务链与工作区 `chains/`，完成后可直接打开输出目录。
 
 ## CLI / MCP
 
 ```text
 uu script profiles [-j]
 uu script export <folder> --profile <id|file> [--format dict|items] [-o template.json] [-j]
-uu script compile <folder> --profile <id|file> --translations <file> -o <outDir> [-j]
+uu script compile <folder> --profile <id|file> --translations <file> -o <outDir> [--dry-run] [-j]
 ```
 
 - `--profile` 可引用内置 `plain-text` / `plain-json-strings`，也可指向 workspace 下的 JSON 文件或 `.uu-script-profiles/<id>.json`。
 - `uu script export` 未给 `-o` 时直接输出翻译模板 JSON；给 `-o` 时写文件并输出摘要（`-j` 为 JSON）。
-- `uu script compile` 必须显式给 `-o` 输出目录（不能等于或包含源目录）；`-j` 返回 `profile/filesScanned/filesWritten/changedPieces/unchangedPieces/emptyTranslationPieces/outputs/errors/notes`。
+- `uu script compile --dry-run` 只做回写预检，不创建输出目录；正式编译必须显式给 `-o` 输出目录（不能等于或包含源目录）。
+- `-j` 返回 `profile/filesScanned/filesPlanned/filesWritten/changedFiles/changedPieces/unchangedPieces/emptyTranslationPieces/dryRun/outputs/errors/notes`。
 - `uu script` 自动进入 UUT/UU 技能目录（`UU_SCRIPT`），MCP 调用会对源目录、Profile 路径、翻译文件和输出目录进行工作区路径校验。
+- 内置 `.uuwf` 模板新增 `script-extract`（按参数导出词典/段落模板）与 `script-compile`（先 dry-run 预检，`write=yes` 时写入输出副本）；在工作流管理或 MCP/Agent 工作流工具中直接运行。
 
 ## 扩展引擎适配器
 

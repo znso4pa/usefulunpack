@@ -65,6 +65,8 @@ internal class ScriptProfile internal constructor(
     val extensions: Set<String>,
     val sourceEncoding: String,
     val targetEncoding: String,
+    val sourceEncodingExplicit: Boolean = true,
+    val targetEncodingExplicit: Boolean = true,
     val separatorMode: ScriptSeparatorMode,
     val separator: String,
     val startLine: Int,
@@ -108,6 +110,81 @@ internal class ScriptProfile internal constructor(
         .put("rules", rules.size)
         .put("builtin", builtin)
         .apply { if (sourcePath != null) put("path", sourcePath) }
+
+    /** Serialize the effective profile back to schema 1 for workspace editing. */
+    fun toJson(): JSONObject {
+        val options = JSONObject()
+            .put("ignoreDecodeError", ignoreDecodeError)
+            .put("pureText", pureText)
+            .put("skipIgnoreUnfinish", skipIgnoreUnfinish)
+            .put("skipIgnoreCtrl", skipIgnoreCtrl)
+            .put("lengthPolicy", lengthPolicy.name.lowercase(Locale.ROOT))
+            .put("padHex", padBytes.joinToString("") { "%02x".format(it.toInt() and 0xFF) })
+            .put("truncate", truncate)
+            .put("allowEmptyTranslation", allowEmptyTranslation)
+        if (!postSkip.isNullOrEmpty()) options.put("postSkip", postSkip)
+        if (!checkJisAllowedSingle.isNullOrEmpty()) options.put("checkJisAllowedSingle", checkJisAllowedSingle)
+        if (!keepBytes.isNullOrEmpty()) options.put("keepBytes", keepBytes)
+        lengthPrefix?.let { prefix ->
+            options.put("lengthPrefix", JSONObject()
+                .put("width", prefix.width)
+                .put("offset", prefix.offset)
+                .put("scale", prefix.scale)
+                .put("add", prefix.add)
+                .put("strict", prefix.strict)
+                .put("relativeToMatch", prefix.relativeToMatch))
+        }
+        if (addressFix.isNotEmpty()) {
+            val array = JSONArray()
+            for (fix in addressFix) {
+                array.put(JSONObject()
+                    .put("pattern", fix.pattern)
+                    .put("group", fix.group)
+                    .put("base", fix.base)
+                    .put("width", fix.width)
+                    .put("endian", if (fix.bigEndian) "big" else "little"))
+            }
+            options.put("addressFix", array)
+        }
+        val rulesJson = JSONArray()
+        for (rule in rules) {
+            rulesJson.put(JSONObject()
+                .put("name", rule.name)
+                .put("kind", if (rule.kind == ScriptRuleKind.SKIP) "skip" else "search")
+                .put("pattern", rule.pattern))
+        }
+        val json = JSONObject()
+            .put("schema", schema)
+            .put("id", id)
+            .put("name", name)
+            .put("adapter", adapter)
+            .put("driver", driver.wire)
+            .put("extensions", JSONArray(extensions.toList()))
+            .put("separatorMode", separatorMode.name.lowercase(Locale.ROOT))
+            .put("separator", separator)
+            .put("startLine", startLine)
+            .put("rules", rulesJson)
+            .put("paragraphSeparator", paragraphSeparator)
+            .put("structure", structure.ifEmpty { "paragraph" })
+            .put("options", options)
+        if (sourceEncodingExplicit) json.put("sourceEncoding", sourceEncoding)
+        if (targetEncodingExplicit) json.put("targetEncoding", targetEncoding)
+        return json
+    }
+
+    /**
+     * Use workspace encoding only for fields the profile did not specify
+     * explicitly; built-in generic profiles omit encodings so a project's
+     * encoding config can drive them without overriding tailored profiles.
+     */
+    fun withEncodings(source: String? = null, target: String? = null): ScriptProfile {
+        val nextSource = if (sourceEncodingExplicit) sourceEncoding else source ?: sourceEncoding
+        val nextTarget = if (targetEncodingExplicit) targetEncoding else target ?: targetEncoding
+        if (nextSource == sourceEncoding && nextTarget == targetEncoding) return this
+        return ScriptProfileParser.parse(toJson()
+            .put("sourceEncoding", nextSource)
+            .put("targetEncoding", nextTarget))
+    }
 }
 
 internal object ScriptProfileParser {
@@ -140,6 +217,8 @@ internal object ScriptProfileParser {
         val driverRaw = json.optString("driver").trim().ifEmpty { json.optString("file").trim() }
         val driver = ScriptFileDriver.of(driverRaw) ?: throw McpInputException("Script profile driver must be text, bin or json")
         val extensions = parseExtensions(json.opt("extensions") ?: json.opt("postfix"))
+        val sourceEncodingExplicit = json.has("sourceEncoding") || json.has("encode")
+        val targetEncodingExplicit = json.has("targetEncoding") || json.has("encode") || sourceEncodingExplicit
         val sourceEncoding = normalizeScriptEncoding(json.optString("sourceEncoding", json.optString("encode", "UTF-8")))
         val targetEncoding = normalizeScriptEncoding(json.optString("targetEncoding", sourceEncoding))
         val separatorModeDefault = if (driver == ScriptFileDriver.BIN) ScriptSeparatorMode.LITERAL else ScriptSeparatorMode.LINES
@@ -210,6 +289,8 @@ internal object ScriptProfileParser {
             extensions = extensions,
             sourceEncoding = sourceEncoding,
             targetEncoding = targetEncoding,
+            sourceEncodingExplicit = sourceEncodingExplicit,
+            targetEncodingExplicit = targetEncodingExplicit,
             separatorMode = separatorMode,
             separator = separator,
             startLine = startLine,
@@ -491,7 +572,6 @@ internal object ScriptProfileStore {
             ScriptProfileParser.parse(JSONObject()
                 .put("schema", 1).put("id", "plain-text").put("name", "Plain text lines")
                 .put("driver", "text").put("extensions", JSONArray(listOf("txt")))
-                .put("sourceEncoding", "UTF-8").put("targetEncoding", "UTF-8")
                 .put("rules", JSONArray()
                     .put(JSONObject().put("name", "00_skip").put("pattern", "^\\s*$"))
                     .put(JSONObject().put("name", "10_search").put("pattern", "^(?P<text>.+)$")))
@@ -499,7 +579,6 @@ internal object ScriptProfileStore {
             ScriptProfileParser.parse(JSONObject()
                 .put("schema", 1).put("id", "plain-json-strings").put("name", "Plain JSON strings")
                 .put("driver", "json").put("extensions", JSONArray(listOf("json")))
-                .put("sourceEncoding", "UTF-8").put("targetEncoding", "UTF-8")
                 .put("rules", JSONArray()
                     .put(JSONObject().put("name", "00_skip").put("pattern", "^\\s*$"))
                     .put(JSONObject().put("name", "10_search").put("pattern", "^(?P<text>[\\s\\S]+)$")))
@@ -545,5 +624,66 @@ internal object ScriptProfileStore {
         val canonical = try { file.canonicalFile } catch (_: Exception) { throw McpInputException("Script profile not found: $ref") }
         if (!canonical.isFile) throw McpInputException("Script profile not found: $ref")
         return ScriptProfileParser.parseFile(canonical)
+    }
+
+    private fun builtinIds(): Set<String> = builtins.mapTo(HashSet()) { it.id }
+
+    fun isBuiltin(id: String): Boolean = id in builtinIds()
+
+    fun isWorkspaceProfile(cwd: File, id: String): Boolean =
+        id !in builtinIds() && File(File(cwd, PROFILE_DIR), "$id.json").isFile
+
+    /** Validate and atomically save a workspace profile under .uu-script-profiles/. */
+    fun save(cwd: File, text: String): ScriptProfile {
+        val profile = ScriptProfileParser.parse(text)
+        if (isBuiltin(profile.id)) throw McpInputException("Profile id conflicts with a builtin: ${profile.id}")
+        val dir = File(cwd, PROFILE_DIR)
+        if (Files.exists(dir.toPath()) && Files.isSymbolicLink(dir.toPath())) {
+            throw McpInputException("Profile directory cannot be a symbolic link")
+        }
+        if (!dir.exists() && !dir.mkdirs()) throw McpInputException("Cannot create profile directory")
+        if (!dir.isDirectory) throw McpInputException("Profile path is not a directory")
+        val target = File(dir, "${profile.id}.json")
+        if (Files.isSymbolicLink(target.toPath())) throw McpInputException("Profile file cannot be a symbolic link")
+        val canonicalDir = dir.canonicalFile.toPath()
+        if (!target.canonicalFile.toPath().startsWith(canonicalDir)) {
+            throw McpInputException("Profile path escapes workspace")
+        }
+        val temp = Files.createTempFile(dir.toPath(), ".uu-profile-", ".tmp")
+        try {
+            temp.toFile().writeText(profile.toJson().toString(2) + "\n", Charsets.UTF_8)
+            try {
+                Files.move(temp, target.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                Files.move(temp, target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            }
+        } finally {
+            Files.deleteIfExists(temp)
+        }
+        return profile
+    }
+
+    /** Raw JSON text for editing a profile; built-ins synthesize a canonical copy. */
+    fun rawJson(cwd: File, reference: String): String {
+        val profile = load(cwd, reference)
+        if (isBuiltin(profile.id)) return profile.toJson().toString(2)
+        val workspaceFile = workspaceProfiles(cwd).firstOrNull { it.first.id == profile.id }?.second
+        return try {
+            workspaceFile?.readText(Charsets.UTF_8) ?: profile.toJson().toString(2)
+        } catch (_: Exception) {
+            profile.toJson().toString(2)
+        }
+    }
+
+    fun deleteWorkspace(cwd: File, id: String): Boolean {
+        if (isBuiltin(id) || !PROFILE_ID.matches(id)) return false
+        val dir = File(cwd, PROFILE_DIR)
+        if (!dir.isDirectory || Files.isSymbolicLink(dir.toPath())) return false
+        val file = File(dir, "$id.json")
+        if (!file.isFile || Files.isSymbolicLink(file.toPath())) return false
+        val canonicalDir = dir.canonicalFile.toPath()
+        if (!file.canonicalFile.toPath().startsWith(canonicalDir)) return false
+        return Files.deleteIfExists(file.toPath())
     }
 }

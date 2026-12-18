@@ -113,6 +113,11 @@ internal class TranslationModeView(private val activity: MainActivity) : LinearL
             setText(R.string.translation_mode_engine_scan)
             setOnClickListener { pickEngineFolder() }
         }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = activity.dp(8) })
+        hero.addView(UuButton(activity).apply {
+            actionStyle = ActionStyle.SECONDARY
+            setText(R.string.translation_mode_script_center)
+            setOnClickListener { activity.showScriptLocalizationCenter(startDir()) }
+        }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = activity.dp(8) })
         content.addView(hero, LinearLayout.LayoutParams(MATCH, WRAP))
 
         // ── Recent sessions ────────────────────────────────────────

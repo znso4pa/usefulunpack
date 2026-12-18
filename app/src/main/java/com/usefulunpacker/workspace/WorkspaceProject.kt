@@ -202,7 +202,7 @@ internal class WorkspaceProject private constructor(
         .put("dictionaryTerms", dictionaryTerms(limit = 64).size)
         .put("chainCount", chainsDir.listFiles { f -> f.isFile && f.extension == "json" }?.size ?: 0)
 
-    fun dictionaryTerms(limit: Int = 64): List<Pair<String, String>> {
+    fun dictionaryPairs(limit: Int = 1024): List<Pair<String, String>> {
         val relative = config.dictionary
         if (relative.isEmpty()) return emptyList()
         val file = try { File(root, relative).canonicalFile } catch (_: Exception) { return emptyList() }
@@ -223,12 +223,15 @@ internal class WorkspaceProject private constructor(
                     val target = parts.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }?.take(160) ?: return@mapNotNull null
                     source to target
                 }
-                .take(limit.coerceIn(1, 256))
+                .take(limit.coerceIn(1, 2048))
                 .toList()
         } catch (_: Exception) {
             emptyList()
         }
     }
+
+    fun dictionaryTerms(limit: Int = 64): List<Pair<String, String>> =
+        dictionaryPairs(limit.coerceIn(1, 256))
 
     fun chainRecords(limit: Int = 40): List<JSONObject> = try {
         chainsDir.listFiles { f -> f.isFile && f.extension == "json" }

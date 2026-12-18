@@ -126,6 +126,26 @@ class InspectionSmokeInstrumentation : Instrumentation() {
             check(paramRun.optString("state") == "SUCCESS" &&
                 File(platformWs, "artifacts/flow-out.txt").readText() == "flow payload" &&
                 paramRecord?.steps?.any { it.name.startsWith("step_3_") && it.state == "SKIPPED" } == true); checks++
+            stage = "v7.4-script"
+            val scriptGame = File(platformWs, "sources/game").apply { mkdirs() }
+            File(scriptGame, "line.txt").writeText("Hello script\n")
+            val scriptContext = UuCommands.Ctx(null, platformWs, str = { id, args -> targetContext.getString(id, *args) })
+            val scriptExport = UuCommands.dispatch(listOf("script", "export", "sources/game", "--profile", "plain-text",
+                "-o", "artifacts/script-template.json", "-j"), scriptContext)
+            check(scriptExport.exitCode == 0 &&
+                JSONObject(File(platformWs, "artifacts/script-template.json").readText()).has("Hello script")); checks++
+            File(platformWs, "artifacts/script-trans.json").writeText(
+                JSONObject().put("Hello script", "Hello translated").toString())
+            val scriptDry = UuCommands.dispatch(listOf("script", "compile", "sources/game", "--profile", "plain-text",
+                "--translations", "artifacts/script-trans.json", "-o", "artifacts/script-out", "--dry-run", "-j"), scriptContext)
+            check(scriptDry.exitCode == 0 && JSONObject(scriptDry.text).getBoolean("dryRun") &&
+                !File(platformWs, "artifacts/script-out").exists()); checks++
+            val scriptCompile = UuCommands.dispatch(listOf("script", "compile", "sources/game", "--profile", "plain-text",
+                "--translations", "artifacts/script-trans.json", "-o", "artifacts/script-out", "-j"), scriptContext)
+            check(scriptCompile.exitCode == 0 &&
+                File(platformWs, "artifacts/script-out/line.txt").readText() == "Hello translated\n"); checks++
+            check(WorkflowRepository.get("script-extract") != null &&
+                WorkflowRepository.get("script-compile") != null); checks++
             val legacyWs = File(root, "legacy-ws").apply { mkdirs() }
             File(legacyWs, "tools").mkdirs()
             File(legacyWs, "tools/terms.txt").writeText("hello=こんにちは\nfoo=bar\n")
@@ -505,6 +525,15 @@ class InspectionSmokeInstrumentation : Instrumentation() {
             onMain {
                 val panel = checkNotNull(dialog?.window?.decorView)
                 check(contains(panel, "schemaVersion") && contains(panel, targetContext.getString(R.string.agent_policy_edit)))
+                dialog?.dismiss()
+            }; checks++
+            dialog = openDialog { checkNotNull(activity).showScriptLocalizationCenter(uiProjectRoot) }
+            waitForIdleSync()
+            onMain {
+                val panel = checkNotNull(dialog?.window?.decorView)
+                check(contains(panel, targetContext.getString(R.string.script_center_workspace_on, "UI Project", "UTF-8", 0)) &&
+                    contains(panel, targetContext.getString(R.string.script_center_extract)) &&
+                    contains(panel, targetContext.getString(R.string.script_center_profile_manage)))
                 dialog?.dismiss()
             }; checks++
             stage="streaming-settings"

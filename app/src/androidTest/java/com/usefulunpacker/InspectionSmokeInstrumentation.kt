@@ -536,6 +536,71 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                     contains(panel, targetContext.getString(R.string.script_center_profile_manage)))
                 dialog?.dismiss()
             }; checks++
+            stage = "v7.4-script-ui"
+            val scriptUiSource = File(uiProjectRoot, "sources/game/line.txt").apply {
+                parentFile?.mkdirs()
+                writeText("Hello script\n")
+            }
+            dialog = openDialog { checkNotNull(activity).showScriptLocalizationCenter(uiProjectRoot) }
+            waitForIdleSync()
+            onMain {
+                val panel = checkNotNull(dialog?.window?.decorView)
+                val button = find(panel) { it is UuButton && it.text.toString() == targetContext.getString(R.string.script_center_extract) } as? UuButton
+                checkNotNull(button).performClick()
+            }
+            var scriptExtracted = false
+            repeat(120) {
+                if (!scriptExtracted) {
+                    onMain {
+                        val panel = dialog?.window?.decorView
+                        scriptExtracted = panel != null && contains(panel, targetContext.getString(R.string.script_center_view_pieces, 1))
+                    }
+                    if (!scriptExtracted) Thread.sleep(50)
+                }
+            }
+            check(scriptExtracted); checks++
+            val translationsDialog = openDialog {
+                val panel = checkNotNull(dialog?.window?.decorView)
+                checkNotNull(find(panel) {
+                    it is UuActionRow && it.text.toString().contains(targetContext.getString(R.string.script_center_edit_translations))
+                }).performClick()
+            }
+            waitForIdleSync()
+            onMain {
+                val input = find(checkNotNull(translationsDialog.window?.decorView)) { it is UuTextField } as? UuTextField
+                checkNotNull(input).setText(JSONObject().put("Hello script", "Hello translated").toString())
+                translationsDialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            }
+            waitForIdleSync()
+            val preflightDialog = openDialog {
+                val panel = checkNotNull(dialog?.window?.decorView)
+                val button = find(panel) {
+                    it is UuButton && it.text.toString() == targetContext.getString(R.string.script_center_preflight)
+                } as? UuButton
+                checkNotNull(button).performClick()
+            }
+            waitForIdleSync()
+            onMain {
+                val button = preflightDialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                check(button.isEnabled)
+                button.performClick()
+            }
+            var scriptWritten: File? = null
+            repeat(120) {
+                if (scriptWritten == null) {
+                    val artifacts = File(uiProjectRoot, "artifacts")
+                    scriptWritten = artifacts.listFiles()?.mapNotNull { dir ->
+                        File(dir, "sources/game/line.txt").takeIf { it.isFile && it.readText() == "Hello translated\n" }
+                    }?.firstOrNull()
+                    if (scriptWritten == null) Thread.sleep(50)
+                }
+            }
+            check(scriptWritten != null && scriptUiSource.readText() == "Hello script\n"); checks++
+            onMain {
+                if (preflightDialog.isShowing) preflightDialog.dismiss()
+                if (dialog?.isShowing == true) dialog?.dismiss()
+            }
+            waitForIdleSync()
             stage="streaming-settings"
             var savedStream=false
             dialog = openDialog {

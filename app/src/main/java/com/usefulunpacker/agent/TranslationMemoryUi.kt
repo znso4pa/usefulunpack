@@ -54,7 +54,44 @@ internal fun MainActivity.showTranslationMemory(
             .setMessage(R.string.translation_memory_clear_notice).setNegativeButton(R.string.action_cancel,null)
             .setPositiveButton(R.string.action_confirm) {_,_->work {store.clearMemory(project,owner.revision)}}.show()
     }
-    controls.addView(reload);controls.addView(collect);controls.addView(clear)
+    val exportJson=button(R.string.translation_memory_export_json) {
+        val owner=saved ?: return@button
+        copyToClipboard(this@showTranslationMemory,TranslationExchange.memoryToJson(owner.memory))
+        toast(getString(R.string.translation_memory_exported))
+    }
+    val exportCsv=button(R.string.translation_memory_export_csv) {
+        val owner=saved ?: return@button
+        copyToClipboard(this@showTranslationMemory,TranslationExchange.memoryToCsv(owner.memory))
+        toast(getString(R.string.translation_memory_exported))
+    }
+    val importMemory=button(R.string.translation_memory_import) {
+        if(busy || closed || !editable()) return@button
+        val input=UuTextField(this@showTranslationMemory).apply {
+            setSingleLine(false)
+            inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines=6
+            maxLines=12
+            setHint(R.string.translation_memory_import_hint)
+        }
+        val importDialog=UuDialogBuilder(this@showTranslationMemory,keepChainOpen=false)
+            .setTitle(R.string.translation_memory_import).setMessage(R.string.translation_memory_import_hint)
+            .setView(UuScrollView(this@showTranslationMemory).apply{addView(input)})
+            .setNegativeButton(R.string.action_cancel,null).setPositiveButton(R.string.action_confirm,null).create()
+        importDialog.setOnShowListener {
+            importDialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val text=input.text?.toString().orEmpty()
+                importDialog.dismiss()
+                work {
+                    val owner=saved ?: store.memory(project)
+                    store.saveMemory(project,owner.revision,TranslationExchange.importMemory(text))
+                }
+            }
+        }
+        importDialog.show()
+        importDialog.keepTabsTappable()
+    }
+    controls.addView(reload);controls.addView(collect);controls.addView(importMemory)
+    controls.addView(exportJson);controls.addView(exportCsv);controls.addView(clear)
     fun preview(hits: List<TranslationMemoryHit>, batch: Boolean) = userIntent(
         if (batch) "translation_memory_batch" else "translation_memory_apply"
     ) {
@@ -96,6 +133,9 @@ internal fun MainActivity.showTranslationMemory(
     render={
         status.text=if(busy) getString(R.string.translation_memory_loading) else getString(R.string.translation_memory_count,saved?.memory?.entries?.size ?: 0)
         reload.isEnabled=!busy;collect.isEnabled=!busy && saved!=null;clear.isEnabled=!busy && saved?.memory?.entries?.isNotEmpty()==true
+        importMemory.isEnabled=!busy
+        exportJson.isEnabled=!busy && saved?.memory?.entries?.isNotEmpty()==true
+        exportCsv.isEnabled=!busy && saved?.memory?.entries?.isNotEmpty()==true
         results.removeAllViews()
         if(!busy) saved?.memory?.let {memory ->
             val matches = memory.matchSelection(draft, window.first, window.second)

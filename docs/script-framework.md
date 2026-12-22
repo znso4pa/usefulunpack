@@ -9,8 +9,9 @@
 | `ScriptProfile.kt` | Profile JSON schema、正则编译（兼容 Python `(?P<name>)` 下划线命名组）、内置通用模板、工作区 Profile 目录加载 |
 | `ScriptTextCore.kt` | 提取模型/定位器、适配器 SPI 与注册表、编码/BOM/转义/JSON 工具 |
 | `ScriptRegexAdapter.kt` | 通用 `regex` 适配器：TEXT/BIN/JSON 驱动、规则状态机、`name/unfinish/pre_*/predel_*/AND` 语义、段落装配 |
+| `ScriptEngineAdapters.kt` | 首批引擎适配器：Ren'Py `.rpy`、KAG/Tyrano `.ks/.scn`、RPG Maker MV/MZ `data/*.json`（无 VM/字节码特化） |
 | `ScriptRegexCompiler.kt` | 通用回写：文本/JSON span 替换、二进制编码替换、`keepBytes` 占位符、`preLen` 长度字段、`addressFix` 指针修正、固定长度/截断填充 |
-| `ScriptTextPipeline.kt` | 受限额/取消约束的目录扫描、提取报告、词典/段落导入导出、回写预检、输出目录原子写入 |
+| `ScriptTextPipeline.kt` | 受限额/取消约束的目录扫描、提取报告、JSON/CSV/TSV 词典与段落导入导出、回写预检/diff、仅改动输出、原子写入 |
 | `ScriptWorkspaceSupport.kt` | 工作区编码默认值、词典预填模板、默认 `artifacts/` 输出目录与任务链绑定 |
 | `ui/ScriptLocalizationUi.kt` | “脚本汉化中心”界面：Profile 管理、提取片段、译文编辑/载入、回写预检与副本写入 |
 | `UuScriptCommands.kt` | `uu script` CLI / UUT / MCP（通过 `UU_SCRIPT` 技能）入口 |
@@ -84,9 +85,15 @@
 - 翻译模板支持两种格式：
   - `dict`：`{原文: 译文}`（同一原文所有出现位置共用译文；值为空默认保留原文，除非 `allowEmptyTranslation=true`）
   - `items`：`[{name?, message}]`（按顺序对应提取段落；多片段段落按 `paragraphSeparator` 拆分，不匹配时拒绝）
-- 编译输出到独立目录，保持相对目录结构；未修改文件按字节原样复制；修改文件经过对应驱动重新编码/替换；每个文件通过临时文件原子落盘。
-- **回写预检（dry-run）**：`ScriptTextPipeline.preflight(...)` 与 `compile(..., dryRun)` 只计算计划、错误、空译文、改动片段/文件数和输出路径，不创建输出目录、不写任何文件；CLI 使用 `--dry-run`，界面在真正写入前展示同一份预检报告，有错误时禁用写入按钮。
-- 注意：`retry` / 具体引擎的复杂布局修正仍应由将来注册的 `ScriptTextAdapter` 实现；本层只提供规则驱动的通用语义与安全回写基础设施。
+- 编译输出到独立目录，保持相对目录结构；修改文件经过对应驱动重新编码/替换；每个文件通过临时文件原子落盘。
+  - 默认复制全部扫描文件；`copyUnchanged=false` / `--changed-only` / 界面「仅输出改动文件」只写字节发生变化的文件，未改动文件不创建，输出目录在所有文件都未变时也不会创建。
+- **回写预检（dry-run）与 diff**：`ScriptTextPipeline.preflight(...)` 与 `--dry-run` 只计算计划、错误、空译文、改动片段/文件数、输出路径和逐片段 `diffs`（`path/line/locator/original/translated`），不创建输出目录、不写任何文件；界面与 CLI 在真正写入前展示同一份预检报告，有错误时禁用写入按钮。
+- **词典/段落格式**：JSON dictionary `{原文: 译文}`、JSON items `[{name, message}]`、两列 CSV/TSV（首行可选 `source,translation` 表头；支持带引号、逗号/制表符与多行字段）。`uu script export --format dict|items|csv|tsv` 导出模板，`--translations` 自动识别 JSON/CSV/TSV；界面可从文件载入或直接编辑。
+- **内置引擎适配器（7.5.0，第一批）**：
+  - `renpy-rpy` / `renpy`：识别 `e "对话"`、旁白与菜单选项，跳过 `new` 已有译文与注释；回写仅替换引号内内容并转义引号/反斜杠/换行。
+  - `kag-script` / `kag`：识别 `[name text=...]`、`[text|link|button|glink|sel|select text=...]` 与普通文本行，跳过注释/标签/命令；回写保留标签结构与属性引号，拒绝原始换行。
+  - `rpgmaker-json` / `rpgmaker-json`：只处理 `data/Map*.json`、`CommonEvents.json`、`Troops.json`、`System.json`，按事件/页面/命令路径定位 101/401/405/102 与系统术语字符串；replace 保留未编辑 JSON/数字/其他文件字节。
+  - 注意：这些是文本/JSON 级安全适配器，不解析引擎字节码或 VM；其他引擎可继续通过 `ScriptTextAdapter` SPI 注册。
 
 ## 脚本本地化中心（UI）
 
@@ -103,14 +110,14 @@
 
 ```text
 uu script profiles [-j]
-uu script export <folder> --profile <id|file> [--format dict|items] [-o template.json] [-j]
-uu script compile <folder> --profile <id|file> --translations <file> -o <outDir> [--dry-run] [-j]
+uu script export <folder> --profile <id|file> [--format dict|items|csv|tsv] [-o template.json] [-j]
+uu script compile <folder> --profile <id|file> --translations <file> -o <outDir> [--dry-run] [--changed-only] [-j]
 ```
 
-- `--profile` 可引用内置 `plain-text` / `plain-json-strings`，也可指向 workspace 下的 JSON 文件或 `.uu-script-profiles/<id>.json`。
-- `uu script export` 未给 `-o` 时直接输出翻译模板 JSON；给 `-o` 时写文件并输出摘要（`-j` 为 JSON）。
-- `uu script compile --dry-run` 只做回写预检，不创建输出目录；正式编译必须显式给 `-o` 输出目录（不能等于或包含源目录）。
-- `-j` 返回 `profile/filesScanned/filesPlanned/filesWritten/changedFiles/changedPieces/unchangedPieces/emptyTranslationPieces/dryRun/outputs/errors/notes`。
+- `--profile` 可引用内置 `plain-text` / `plain-json-strings` / `renpy-rpy` / `kag-script` / `rpgmaker-json`，也可指向 workspace 下的 JSON 文件或 `.uu-script-profiles/<id>.json`。
+- `uu script export` 未给 `-o` 时直接输出模板；给 `-o` 时写文件并输出摘要（`-j` 为 JSON）。
+- `uu script compile --dry-run` 只做回写预检（含 `copyUnchanged`/`diffs`），不创建输出目录；`--changed-only` 只输出实际改动文件；正式编译必须显式给 `-o` 输出目录（不能等于或包含源目录）。
+- `-j` 返回 `profile/filesScanned/filesPlanned/filesWritten/changedFiles/copyUnchanged/changedPieces/unchangedPieces/emptyTranslationPieces/dryRun/outputs/diffs/errors/notes`。
 - `uu script` 自动进入 UUT/UU 技能目录（`UU_SCRIPT`），MCP 调用会对源目录、Profile 路径、翻译文件和输出目录进行工作区路径校验。
 - 内置 `.uuwf` 模板新增 `script-extract`（按参数导出词典/段落模板）与 `script-compile`（先 dry-run 预检，`write=yes` 时写入输出副本）；在工作流管理或 MCP/Agent 工作流工具中直接运行。
 

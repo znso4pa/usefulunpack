@@ -218,7 +218,7 @@ internal data class McpCommand(
             "hex" -> setOf("-j")
             "disasm" -> setOf("--text")
             "draft" -> setOf("--unconfirm")
-            "script" -> setOf("-j", "--dry-run")
+            "script" -> setOf("-j", "--dry-run", "--changed-only")
             "task", "workspace", "workflow", "plugin" -> setOf("-j")
             else -> emptySet()
         }

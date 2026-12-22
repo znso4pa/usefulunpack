@@ -583,6 +583,26 @@ internal object ScriptProfileStore {
                     .put(JSONObject().put("name", "00_skip").put("pattern", "^\\s*$"))
                     .put(JSONObject().put("name", "10_search").put("pattern", "^(?P<text>[\\s\\S]+)$")))
                 .toString()),
+            ScriptProfileParser.parse(JSONObject()
+                .put("schema", 1).put("id", "renpy-rpy").put("name", "Ren'Py (.rpy)")
+                .put("adapter", "renpy").put("driver", "text")
+                .put("extensions", JSONArray(listOf("rpy")))
+                .put("sourceEncoding", "UTF-8").put("targetEncoding", "UTF-8")
+                .put("rules", JSONArray())
+                .toString()),
+            ScriptProfileParser.parse(JSONObject()
+                .put("schema", 1).put("id", "kag-script").put("name", "KAG / Tyrano (.ks/.scn)")
+                .put("adapter", "kag").put("driver", "text")
+                .put("extensions", JSONArray(listOf("ks", "scn")))
+                .put("rules", JSONArray())
+                .toString()),
+            ScriptProfileParser.parse(JSONObject()
+                .put("schema", 1).put("id", "rpgmaker-json").put("name", "RPG Maker MV/MZ JSON")
+                .put("adapter", "rpgmaker-json").put("driver", "json")
+                .put("extensions", JSONArray(listOf("json")))
+                .put("sourceEncoding", "UTF-8").put("targetEncoding", "UTF-8")
+                .put("rules", JSONArray())
+                .toString()),
         )
     }
 

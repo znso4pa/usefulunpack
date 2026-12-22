@@ -21,7 +21,7 @@ import java.util.concurrent.CancellationException
  */
 internal fun UuCommands.script(args: List<String>, ctx: Ctx): Result {
     val valueFlags = listOf("--profile", "--format", "--translations", "-o")
-    val boolFlags = listOf("-j", "--dry-run")
+    val boolFlags = listOf("-j", "--dry-run", "--changed-only")
     rejectUnknownFlags(ctx, args, valueFlags + boolFlags)?.let { return it }
     val pa = splitFlags(args, valueFlags, boolFlags)
     missingValueError(ctx, pa)?.let { return it }
@@ -58,7 +58,7 @@ internal fun UuCommands.script(args: List<String>, ctx: Ctx): Result {
                 ScriptWorkspaceSupport.bindCurrentChain(project)
                 val profile = ScriptWorkspaceSupport.loadProfile(ctx.cwd, root, profileRef)
                 val format = ScriptTemplateFormat.of(flag("--format") ?: "dict")
-                    ?: return Result("--format must be dict or items", 2)
+                    ?: return Result("--format must be dict, items, csv or tsv", 2)
                 val extraction = ScriptTextPipeline.extract(root, profile) { ctx.checkCancelled?.invoke(); false }
                 fun summaryJson() = ScriptTextPipeline.summaryJson(extraction)
                 val template = ScriptWorkspaceSupport.templateText(extraction, format, project)
@@ -94,16 +94,17 @@ internal fun UuCommands.script(args: List<String>, ctx: Ctx): Result {
                 val outDir = UuText.resolve(ctx.cwd, outRef)
                 if (outDir.exists() && !outDir.isDirectory) return Result("Output must be a directory: $outRef", 1)
                 val dryRun = "--dry-run" in pa.bools
+                val copyUnchanged = "--changed-only" !in pa.bools
                 val report = if (dryRun) {
-                    ScriptTextPipeline.preflight(root, profile, translations, outDir) {
+                    ScriptTextPipeline.preflight(root, profile, translations, outDir, copyUnchanged = copyUnchanged, isCancelled = {
                         ctx.checkCancelled?.invoke()
                         false
-                    }
+                    })
                 } else {
-                    ScriptTextPipeline.compile(root, profile, translations, outDir) {
+                    ScriptTextPipeline.compile(root, profile, translations, outDir, copyUnchanged = copyUnchanged, isCancelled = {
                         ctx.checkCancelled?.invoke()
                         false
-                    }
+                    })
                 }
                 if (!dryRun) {
                     for (relative in report.outputs) ctx.onOutput?.invoke(File(outDir, relative))
@@ -127,6 +128,7 @@ internal fun UuCommands.script(args: List<String>, ctx: Ctx): Result {
 private fun formatCompileReport(report: ScriptCompileReport, outDir: File): String = buildString {
     append("script compile profile=").append(report.profileId)
     if (report.dryRun) append(" dry-run=true")
+    if (!report.copyUnchanged) append(" changed-only=true")
     append(" files=").append(report.filesScanned)
     append(" planned=").append(report.filesPlanned)
     append(" written=").append(report.filesWritten)
@@ -136,6 +138,17 @@ private fun formatCompileReport(report: ScriptCompileReport, outDir: File): Stri
     append(" empty=").append(report.emptyTranslationPieces)
     append(" errors=").append(report.errors.size)
     append("\noutput=").append(outDir.absolutePath)
+    for (diff in report.diffs.take(40)) {
+        val where = diff.locator?.takeIf { it.isNotEmpty() }
+            ?: if (diff.line > 0) "${diff.path}:${diff.line}" else diff.path
+        append("\ndiff: ").append(where).append(": ")
+            .append(previewDiff(diff.original)).append(" => ").append(previewDiff(diff.translated))
+    }
+    if (report.diffs.size > 40) append("\ndiff: … +").append(report.diffs.size - 40)
     for (error in report.errors) append("\nerror: ").append(error)
     for (note in report.notes) append("\nnote: ").append(note)
 }
+
+private fun previewDiff(value: String): String = value
+    .replace("\r", "\\r").replace("\n", "\\n").replace("\t", "\\t")
+    .take(120) + if (value.length > 120) "…" else ""

@@ -171,7 +171,14 @@ internal object ScriptTextAdapters {
     private val adapters = ConcurrentHashMap<String, ScriptTextAdapter>()
 
     init {
+        registerBuiltins()
+    }
+
+    private fun registerBuiltins() {
         register(ScriptRegexAdapter())
+        register(RenPyScriptAdapter())
+        register(KagScriptAdapter())
+        register(RpgMakerJsonScriptAdapter())
     }
 
     fun register(adapter: ScriptTextAdapter) {
@@ -183,7 +190,7 @@ internal object ScriptTextAdapters {
 
     internal fun resetForTests() {
         adapters.clear()
-        register(ScriptRegexAdapter())
+        registerBuiltins()
     }
 }
 

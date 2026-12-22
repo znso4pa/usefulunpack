@@ -56,6 +56,7 @@ private class ScriptLocalizationDialog(
     private var translations: ScriptTranslations? = null
     private var translationsText: String = ""
     private var translationsLabel: String = ""
+    private var copyUnchanged: Boolean = false
     private var outputDir: File = initialRoot
     private var busy: Boolean = false
     private var closed: Boolean = false
@@ -247,6 +248,17 @@ private class ScriptLocalizationDialog(
             bind(activity.getString(R.string.script_center_output, outputDir.absolutePath), navigation = true,
                 onClick = if (busy) null else ({ editOutputDir() }))
         })
+        body.addView(UuActionRow(activity).apply {
+            bind(
+                activity.getString(R.string.script_center_changed_only),
+                activity.getString(if (copyUnchanged) R.string.script_center_scope_all else R.string.script_center_scope_changed_only),
+                navigation = true,
+                onClick = if (busy) null else ({
+                    copyUnchanged = !copyUnchanged
+                    render()
+                }),
+            )
+        })
         if (outputDir.isDirectory) {
             body.addView(UuActionRow(activity).apply {
                 bind(activity.getString(R.string.script_center_open_output), navigation = true, onClick = {
@@ -275,10 +287,11 @@ private class ScriptLocalizationDialog(
         }
     }
 
-    private fun formatLabel(format: ScriptTemplateFormat): String = activity.getString(if (format == ScriptTemplateFormat.DICT) {
-        R.string.script_center_format_dict
-    } else {
-        R.string.script_center_format_items
+    private fun formatLabel(format: ScriptTemplateFormat): String = activity.getString(when (format) {
+        ScriptTemplateFormat.DICT -> R.string.script_center_format_dict
+        ScriptTemplateFormat.ITEMS -> R.string.script_center_format_items
+        ScriptTemplateFormat.CSV -> R.string.script_center_format_csv
+        ScriptTemplateFormat.TSV -> R.string.script_center_format_tsv
     })
 
     private fun translationsSummary(): String {
@@ -716,6 +729,7 @@ private class ScriptLocalizationDialog(
         }
         val out = outputDir
         val projectSnapshot = project
+        val copyUnchangedSnapshot = copyUnchanged
         val cancelled = AtomicBoolean(false)
         setBusy(true, activity.getString(R.string.script_center_preflighting))
         render()
@@ -728,11 +742,12 @@ private class ScriptLocalizationDialog(
                     try {
                         val step = AppDiagnostics.begin("script_preflight")
                         try {
-                            val result = ScriptTextPipeline.preflight(ex, trans, out) {
+                            val result = ScriptTextPipeline.preflight(ex, trans, out, copyUnchanged = copyUnchangedSnapshot, isCancelled = {
                                 cancelled.get() || AppDiagnostics.isCancellationRequested()
-                            }
+                            })
                             step.note("profile=${result.profileId} planned=${result.filesPlanned} changedFiles=${result.changedFiles} " +
-                                "changed=${result.changedPieces} empty=${result.emptyTranslationPieces} errors=${result.errors.size}")
+                                "changed=${result.changedPieces} empty=${result.emptyTranslationPieces} errors=${result.errors.size} " +
+                                "changedOnly=${!copyUnchangedSnapshot}")
                             if (result.errors.isEmpty()) step.success()
                             else step.fail(FailureCode.INVALID_RESULT, "Script preflight reported ${result.errors.size} error(s)", notifyUser = false)
                             report = result
@@ -758,7 +773,7 @@ private class ScriptLocalizationDialog(
                 if (result != null) {
                     status.text = activity.getString(R.string.script_center_preflight_done)
                     render()
-                    showPreflightDialog(result, ex, trans, out, projectSnapshot)
+                    showPreflightDialog(result, ex, trans, out, projectSnapshot, copyUnchangedSnapshot)
                 } else if (cancelled.get()) {
                     status.text = activity.getString(R.string.script_center_cancelled)
                     render()
@@ -777,6 +792,7 @@ private class ScriptLocalizationDialog(
         trans: ScriptTranslations,
         out: File,
         projectSnapshot: WorkspaceProject?,
+        copyUnchangedSnapshot: Boolean,
     ) {
         val content = TextView(activity).apply {
             UuMetrics.text(this)
@@ -811,9 +827,9 @@ private class ScriptLocalizationDialog(
                         try {
                             val step = AppDiagnostics.begin("script_compile")
                             try {
-                                val result = ScriptTextPipeline.compile(ex, trans, out) {
+                                val result = ScriptTextPipeline.compile(ex, trans, out, copyUnchanged = copyUnchangedSnapshot, isCancelled = {
                                     cancelled.get() || AppDiagnostics.isCancellationRequested()
-                                }
+                                })
                                 step.note("profile=${result.profileId} planned=${result.filesPlanned} written=${result.filesWritten} " +
                                     "changed=${result.changedPieces} empty=${result.emptyTranslationPieces} errors=${result.errors.size}")
                                 if (result.errors.isEmpty()) {
@@ -876,6 +892,22 @@ private class ScriptLocalizationDialog(
         append(activity.getString(R.string.script_center_preflight_summary, report.profileId, report.filesPlanned,
             report.changedFiles, report.changedPieces, report.unchangedPieces, report.emptyTranslationPieces,
             report.errors.size))
+        append("\n").append(activity.getString(if (report.copyUnchanged) {
+            R.string.script_center_scope_all
+        } else {
+            R.string.script_center_scope_changed_only
+        }))
+        if (report.diffs.isNotEmpty()) {
+            append("\n\n").append(activity.getString(R.string.script_center_preflight_diffs, report.diffs.size))
+            for (diff in report.diffs.take(60)) {
+                val where = diff.locator?.takeIf { it.isNotEmpty() }
+                    ?: if (diff.line > 0) "${diff.path}:${diff.line}" else diff.path
+                append("\n• ").append(visibleAgentText(where)).append(": ")
+                    .append(visibleAgentText(diff.original, keepNewlines = true))
+                    .append(" → ").append(visibleAgentText(diff.translated, keepNewlines = true))
+            }
+            if (report.diffs.size > 60) append("\n…")
+        }
         if (report.errors.isNotEmpty()) {
             append("\n\n").append(activity.getString(R.string.script_center_preflight_errors))
             for (error in report.errors.take(40)) append("\n• ").append(visibleAgentText(error))

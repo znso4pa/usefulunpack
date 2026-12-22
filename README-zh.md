@@ -1,6 +1,6 @@
 # UsefulUnpack
 
-> 当前开发版本：**7.4.0** · `versionCode 40`。本文对应 `main` 源码，已发布安装包见 [Releases](https://github.com/znso4pa/usefulunpack/releases)。[CI 范围与本地检查](docs/ci.md)。
+> 当前开发版本：**7.5.0** · `versionCode 41`。本文对应 `main` 源码，已发布安装包见 [Releases](https://github.com/znso4pa/usefulunpack/releases)。[CI 范围与本地检查](docs/ci.md)。
 
 [**中文**](README-zh.md) | [**English**](README.md) | [**繁體中文**](README-zh-TW.md) | [**日本語**](README-ja.md)
 
@@ -15,14 +15,16 @@
 | 功能 | 说明 |
 |------|------|
 | **Agent 翻译工作台** | 从文本预览或搜索命中打开独立标签页。选段翻译后可从首行逐句试读，关闭后从会话接着改。支持撤销，第三档权限确认后保存副本。[使用与真机测试](docs/agent-translation.md)。 |
-| **项目术语 / 确认译文记忆** | 工作台更多菜单：手动启用命中术语和人物卡；仅收录确认行，精确检索、预览套用与撤销。记忆复用不请求模型。[使用说明](docs/agent-translation.md)。 |
+| **项目术语 / 确认译文记忆** | 工作台更多菜单：手动启用命中术语和人物卡；仅收录确认行，精确检索、预览套用与撤销。术语规则与记忆支持通过剪贴板以 JSON/CSV 导入导出；记忆复用不请求模型。[使用说明](docs/agent-translation.md)。 |
 | **文件 Agent / 任务中心** | 从首页或更多菜单进入。四档权限、任务模式、本地会话、按需文档和改动回执。只读二进制探针（`binary_inspect`、`binary_read`、`binary_entropy`、`binary_strings`、`binary_struct`、`binary_disasm`）支持有界多轮调查、偏移、分页与 PE `.exe/.dll` 反汇编。文件工具在本地执行；模型会话及获准工具结果发送到用户配置的 Base URL。[本地 MCP](docs/local-mcp.md) · [Token 验收](docs/agent-token-matrix.md)。 |
 | **四模式首页 / IDE / 翻译模式** | 手机竖屏与平板横屏使用固定一屏首页（文件、终端、IDE 工作区、翻译四张模式卡）；手机横屏和矮屏自动切换为可滚动布局。IDE 模式支持工作区文本编辑、撤销/重做、查找替换、跳转行、编码选择、安全保存/副本与过期源检查；翻译模式复用现有工作台与最近会话。模式层共用顶部栏、保留 tab 栏与弹窗/触摸护盾层级，并带按下缩放、卡片渐入与模式切换动效。 |
 | **目录对比 / UU 检查** | 长按文件夹 → 与另一个目录对比。只读比较真实字节、筛选变化，在原窗口查看文本增删。共享 `COMPARE_DIRECTORY`、`uu dircmp` / `uu check`，UUT 可直接调用。[规则与退出码](docs/directory-comparison.md)。 |
 | **项目交付检查** | 目录对比进入，配对文本目录，保留缺失/额外与未覆盖范围，手动导出本地哈希报告；复用 `uu check --project` / MCP 接口。[范围](docs/agent-translation.md)。 |
 | **二进制分析 / PE 反汇编** | 只读 `uu inspect / entropy / strings / struct / json / disasm`，有界 JSON 输出并可用 UUT 循环；PE 导入/导出/资源/overlay、ELF 节/依赖/符号摘要、`disasm --text` 可读输出，以及应用内四标签二进制分析面板（概览/反汇编/字符串/结构）。未知字节保留 `.byte`，不构成控制流或安全结论。[命令契约](docs/binary-analysis.md)。 |
 | **引擎文本提取** | 长按游戏文件夹 → **提取可翻译文本**。只读扫描 KAG/Tyrano 脚本、Ren'Py `.rpy` 与 RPG Maker MV/MZ 的 data JSON；结果显示物理行号或事件/页面/命令定位、说话人、搜索与源文件预览。文本行可在工作台打开、另存 `原名.edited.扩展名` 副本，或写回原文件（自动 `.bak` 备份、保留编码/BOM、过期源拒绝与原子替换）；结构化 JSON 行保持只读。 |
-| **脚本本地化中心** | 通用 Profile 驱动的提取与回写：管理内置/工作区 ScriptProfile JSON，搜索提取片段，编辑或载入词典 / `{name,message}` 段落译文，先做不写文件的回写预检，再写入完整镜像输出副本。接入工作区编码/词典默认值、`artifacts/` 输出与任务链审计；CLI 提供 `uu script profiles/export/compile [--dry-run]`，并新增内置 `script-extract` / `script-compile` 工作流。[Profile 与规则](docs/script-framework.md)。 |
+| **脚本本地化中心** | 通用 Profile 驱动的提取与回写：管理内置/工作区 ScriptProfile JSON，搜索提取片段，编辑或载入词典、`{name,message}` 段落或 CSV/TSV 译文，先做带逐片段 diff 的回写预检，再仅输出改动文件或写入完整镜像副本。接入工作区编码/词典默认值、`artifacts/` 输出与任务链审计。内置引擎适配器覆盖 Ren'Py `.rpy`、KAG/Tyrano `.ks/.scn` 与 RPG Maker MV/MZ data JSON（文本/JSON 级，不做 VM/字节码特化）。CLI 提供 `uu script profiles/export/compile [--dry-run] [--changed-only]`，并新增内置 `script-extract` / `script-compile` 工作流。[Profile 与规则](docs/script-framework.md)。 |
+| **批量重命名** | 跨窗口多选文件后，用查找替换、正则或 `{name}/{ext}/{n}` 模板批量改名；执行前实时预览改动与冲突，采用两阶段回滚避免部分改名。 |
+| **归档格式转换** | 长按 ZIP、7z 或 TAR 归档 → 转换为另一种格式。内容解到缓存后重新封包并另存到源归档旁，原文件不动；支持进度、取消、源密码输入与任务产物记录。 |
 | **汉化检查** | 文本预览 → 汉化检查。完全本地只读，默认仅严格编码；确认语法与逐行对应后可启用 Python 格式字段 / POSIX printf 参数检查。明确显示跳过范围，Agent/MCP 共享分页摘要。[规则与限制](docs/localization-check.md)。 |
 | **日志与通用组件** | 设置 → 日志与诊断 / 通用组件。按用户操作分链，界面与本地日志共用短 ID，取消与清理失败可追溯；日志由用户主动分享。 |
 | **本地原生插件** | 实验性插件入口：安装为 arm64/armv7 编译的 `.zip`，探测 ABI v1/v2，再测试列表/解压/封包；ABI v2 支持协同进度、当前条目名与取消。启用扩展名进入预览/解压/压缩/合并。插件加载后与 App 同进程、同 UID 并继承全部已授权限，没有内核沙箱；只安装审查过的代码。Agent、MCP 与 UU/UUT 不会自动加载。[ABI](docs/local-plugins.md)。 |

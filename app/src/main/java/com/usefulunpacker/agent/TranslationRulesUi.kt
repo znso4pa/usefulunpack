@@ -89,6 +89,47 @@ internal fun MainActivity.showTranslationRules(draft: TranslationDraft, editable
                 }}.show()
         }
     }})
+    fun exportRules(csv: Boolean) {
+        val snapshot = current.copy(enabled = enabled.isChecked)
+        copyToClipboard(this@showTranslationRules, if (csv) TranslationExchange.rulesToCsv(snapshot) else TranslationExchange.rulesToJson(snapshot))
+        status.setText(R.string.translation_project_exported)
+    }
+    body.addView(UuActionRow(this).apply { bind(getString(R.string.translation_project_export_json), navigation = true) { exportRules(false) } })
+    body.addView(UuActionRow(this).apply { bind(getString(R.string.translation_project_export_csv), navigation = true) { exportRules(true) } })
+    body.addView(UuActionRow(this).apply { bind(getString(R.string.translation_project_import), navigation = true) {
+        val input = UuTextField(this@showTranslationRules).apply {
+            setSingleLine(false)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 6
+            maxLines = 12
+            setHint(R.string.translation_project_import_hint)
+        }
+        val importDialog = UuDialogBuilder(this@showTranslationRules, keepChainOpen = false)
+            .setTitle(R.string.translation_project_import)
+            .setMessage(R.string.translation_project_import_hint)
+            .setView(UuScrollView(this@showTranslationRules).apply { addView(input) })
+            .setNegativeButton(R.string.action_cancel, null)
+            .setPositiveButton(R.string.action_confirm, null)
+            .create()
+        importDialog.setOnShowListener {
+            importDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                guarded {
+                    try {
+                        current = TranslationExchange.importRules(input.text?.toString().orEmpty())
+                        enabled.isChecked = current.enabled
+                        render()
+                        status.setText(R.string.translation_project_imported)
+                        importDialog.dismiss()
+                    } catch (e: Exception) {
+                        input.error = getString(R.string.translation_rules_invalid)
+                        failure(e)
+                    }
+                }
+            }
+        }
+        importDialog.show()
+        importDialog.keepTabsTappable()
+    } })
     body.addView(padded(status))
     val dialog=UuDialogBuilder(this,keepChainOpen=false).setTitle(R.string.translation_project_title)
         .setView(UuScrollView(this).apply {addView(body)}).setNegativeButton(R.string.action_cancel,null)

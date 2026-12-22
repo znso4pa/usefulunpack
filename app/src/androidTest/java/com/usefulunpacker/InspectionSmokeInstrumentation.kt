@@ -9,12 +9,17 @@ import android.app.AlertDialog
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
+import com.usefulunpacker.scripttext.ScriptProfileStore
+import com.usefulunpacker.scripttext.ScriptTextPipeline
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.file.Files
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 
 /** Offline smoke only. Uses private disposable fixtures and never reads provider credentials. */
 class InspectionSmokeInstrumentation : Instrumentation() {
@@ -30,6 +35,8 @@ class InspectionSmokeInstrumentation : Instrumentation() {
         var stage = "setup"
         var activity: MainActivity? = null
         var dialog: AlertDialog? = null
+        var smokeConvertZip: File? = null
+        var smokeRenameUiFile: File? = null
         var code = Activity.RESULT_OK
         val outcome = Bundle()
         try {
@@ -146,6 +153,81 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                 File(platformWs, "artifacts/script-out/line.txt").readText() == "Hello translated\n"); checks++
             check(WorkflowRepository.get("script-extract") != null &&
                 WorkflowRepository.get("script-compile") != null); checks++
+            stage = "v7.5-core"
+            val v75 = File(root, "v75-core").apply { mkdirs() }
+            val renpyDir = File(v75, "renpy").apply { mkdirs() }
+            val renpySource = File(renpyDir, "script.rpy").apply {
+                writeText("label start:\n    e \"Hello 75\"\n")
+            }
+            val renpyOriginal = renpySource.readBytes()
+            val scriptCtx75 = UuCommands.Ctx(null, root, str = { id, args -> targetContext.getString(id, *args) })
+            val profiles75 = UuCommands.dispatch(listOf("script", "profiles", "-j"), scriptCtx75)
+            val profileIds = JSONObject(profiles75.text).getJSONArray("profiles").let { a ->
+                (0 until a.length()).map { a.getJSONObject(it).getString("id") }.toSet()
+            }
+            check(profiles75.exitCode == 0 && profileIds.containsAll(setOf("renpy-rpy", "kag-script", "rpgmaker-json"))); checks++
+            val kagDir = File(v75, "kag").apply { mkdirs() }
+            File(kagDir, "scene.ks").writeText("[name text=\"Alice\"]\nHello KAG 75\n")
+            val rpgDir = File(v75, "rmmz/data").apply { mkdirs() }
+            File(rpgDir, "Map001.json").writeText(JSONObject()
+                .put("events", JSONObject().put("1", JSONObject().put("pages", JSONArray().put(JSONObject()
+                    .put("list", JSONArray().put(JSONObject().put("code", 401).put("parameters", JSONArray(listOf("RPG 75")))))))))
+                .toString(2))
+            val kagExtraction = ScriptTextPipeline.extract(kagDir, ScriptProfileStore.load(root, "kag-script"))
+            val rpgExtraction = ScriptTextPipeline.extract(File(v75, "rmmz"), ScriptProfileStore.load(root, "rpgmaker-json"))
+            check(kagExtraction.report.pieces.any { it.text == "Hello KAG 75" } &&
+                rpgExtraction.report.pieces.any { it.text == "RPG 75" }); checks++
+            val csvExport = UuCommands.dispatch(listOf("script", "export", "v75-core/renpy",
+                "--profile", "renpy-rpy", "--format", "csv", "-o", "v75-core/template.csv", "-j"), scriptCtx75)
+            val templateCsv = File(v75, "template.csv")
+            check(csvExport.exitCode == 0 && templateCsv.isFile && templateCsv.readText().contains("Hello 75")); checks++
+            val transCsv = File(v75, "translations.csv").apply { writeText("source,translation\nHello 75,Hello translated\n") }
+            val changedDry = UuCommands.dispatch(listOf("script", "compile", "v75-core/renpy",
+                "--profile", "renpy-rpy", "--translations", "v75-core/translations.csv",
+                "-o", "v75-core/out", "--changed-only", "--dry-run", "-j"), scriptCtx75)
+            val changedJson = JSONObject(changedDry.text)
+            check(changedDry.exitCode == 0 && changedJson.getBoolean("dryRun") &&
+                !changedJson.getBoolean("copyUnchanged") && changedJson.getInt("filesPlanned") == 1 &&
+                changedJson.getJSONArray("diffs").getJSONObject(0).getString("translated") == "Hello translated" &&
+                !File(v75, "out").exists()); checks++
+            val changedCompile = UuCommands.dispatch(listOf("script", "compile", "v75-core/renpy",
+                "--profile", "renpy-rpy", "--translations", "v75-core/translations.csv",
+                "-o", "v75-core/out", "--changed-only", "-j"), scriptCtx75)
+            check(changedCompile.exitCode == 0 &&
+                File(v75, "out/script.rpy").readText().contains("e \"Hello translated\"") &&
+                renpySource.readBytes().contentEquals(renpyOriginal) && transCsv.isFile); checks++
+            val renameDir75 = File(v75, "rename").apply { mkdirs() }
+            val renameA = File(renameDir75, "a.txt").apply { writeText("A") }
+            val renameB = File(renameDir75, "b.txt").apply { writeText("B") }
+            val renamePlan = BatchRename.plan(listOf(renameA, renameB), BatchRenameRule(template = "{name}_{n:2}"))
+            val renameResult = BatchRename.execute(renamePlan)
+            check(renameResult.ok && File(renameDir75, "a_01.txt").isFile && File(renameDir75, "b_02.txt").isFile); checks++
+            val convertZip = File(v75, "sample.zip")
+            ZipOutputStream(convertZip.outputStream()).use { zipOut ->
+                for ((name, body) in listOf("hello.txt" to "hello", "dir/a.txt" to "A")) {
+                    zipOut.putNextEntry(ZipEntry(name))
+                    zipOut.write(body.toByteArray(Charsets.UTF_8))
+                    zipOut.closeEntry()
+                }
+            }
+            val bmPrefs = targetContext.getSharedPreferences("bm", 0)
+            val convertedTar = File(v75, "sample.tar")
+            val convertErr1 = ArchiveConverter.convert(v75, convertZip, "zip", "tar", convertedTar, bmPrefs, "", "", 5, { false })
+            val backZip = File(v75, "back.zip")
+            val convertErr2 = if (convertErr1 == null) {
+                ArchiveConverter.convert(v75, convertedTar, "tar", "zip", backZip, bmPrefs, "", "", 5, { false })
+            } else "SKIP"
+            var convertedOk = false
+            if (convertErr2 == null && backZip.isFile) {
+                ZipFile(backZip).use { zf ->
+                    val hello = zf.getEntry("hello.txt")?.let { zf.getInputStream(it).bufferedReader().use { r -> r.readText() } }
+                    val nested = zf.getEntry("dir/a.txt")?.let { zf.getInputStream(it).bufferedReader().use { r -> r.readText() } }
+                    convertedOk = hello == "hello" && nested == "A"
+                }
+            }
+            check(convertErr1 == null && convertErr2 == null && convertedOk); checks++
+            smokeConvertZip = convertZip
+            smokeRenameUiFile = File(renameDir75, "a_01.txt")
             val legacyWs = File(root, "legacy-ws").apply { mkdirs() }
             File(legacyWs, "tools").mkdirs()
             File(legacyWs, "tools/terms.txt").writeText("hello=こんにちは\nfoo=bar\n")
@@ -601,6 +683,26 @@ class InspectionSmokeInstrumentation : Instrumentation() {
                 if (dialog?.isShowing == true) dialog?.dismiss()
             }
             waitForIdleSync()
+            stage = "v7.5-dialogs"
+            dialog = openDialog { checkNotNull(activity).showArchiveConvertDialog(checkNotNull(smokeConvertZip)) }
+            waitForIdleSync()
+            onMain {
+                val panel = checkNotNull(dialog?.window?.decorView)
+                check(contains(panel, targetContext.getString(R.string.archive_convert_title)) &&
+                    contains(panel, "TAR") && contains(panel, "7Z"))
+                dialog?.dismiss()
+            }; checks++
+            onMain { checkNotNull(activity).enterMultiSelect(activity.activeTab, checkNotNull(smokeRenameUiFile)) }
+            dialog = openDialog { checkNotNull(activity).showBatchRenameDialog() }
+            waitForIdleSync()
+            onMain {
+                val panel = checkNotNull(dialog?.window?.decorView)
+                check(contains(panel, targetContext.getString(R.string.batch_rename_title)) &&
+                    contains(panel, targetContext.getString(R.string.batch_rename_apply)))
+                dialog?.dismiss()
+                checkNotNull(activity).exitAllMultiSelect()
+                checkNotNull(activity).syncAllTabAdapters()
+            }; checks++
             stage="streaming-settings"
             var savedStream=false
             dialog = openDialog {

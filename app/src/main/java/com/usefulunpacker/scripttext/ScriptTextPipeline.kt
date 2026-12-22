@@ -49,10 +49,105 @@ internal sealed class ScriptTranslations {
                 }
                 return Items(items)
             }
-            throw McpInputException("Translations must be a JSON dictionary or an array of {name,message} items")
+            if (trimmed.isNotEmpty()) return Dictionary(parseCsvOrTsv(trimmed))
+            throw McpInputException("Translations must be a JSON dictionary, an array of {name,message} items, or a CSV/TSV dictionary")
+        }
+
+        private fun parseCsvOrTsv(trimmed: String): Map<String, String> {
+            val firstLine = trimmed.lineSequence().firstOrNull { it.isNotBlank() } ?: ""
+            val delimiter = when {
+                firstLine.contains('\t') -> '\t'
+                firstLine.contains(',') -> ','
+                else -> throw McpInputException("Translations are not valid JSON or a CSV/TSV table")
+            }
+            val rows = parseDelimitedRows(trimmed, delimiter)
+            if (rows.isEmpty()) throw McpInputException("Translations CSV/TSV is empty")
+            val sourceHeaders = setOf("source", "original", "key", "原文")
+            val targetHeaders = setOf("translation", "target", "value", "译文", "譯文")
+            var start = 0
+            if (rows[0].size == 2 && rows[0][0].trim().lowercase(Locale.ROOT) in sourceHeaders &&
+                rows[0][1].trim().lowercase(Locale.ROOT) in targetHeaders) start = 1
+            val map = LinkedHashMap<String, String>()
+            for (index in start until rows.size) {
+                val row = rows[index]
+                if (row.all { it.isBlank() }) continue
+                if (row.size != 2) throw McpInputException("Translations CSV/TSV row ${index + 1} must have 2 columns")
+                map[row[0]] = row[1]
+            }
+            return map
+        }
+
+        private fun parseDelimitedRows(text: String, delimiter: Char): List<List<String>> {
+            val rows = ArrayList<List<String>>()
+            var row = ArrayList<String>()
+            val field = StringBuilder()
+            var inQuotes = false
+            var i = 0
+            while (i < text.length) {
+                val c = text[i]
+                if (inQuotes) {
+                    if (c == '"') {
+                        if (i + 1 < text.length && text[i + 1] == '"') {
+                            field.append('"')
+                            i += 2
+                            continue
+                        }
+                        inQuotes = false
+                        i++
+                        continue
+                    }
+                    field.append(c)
+                    i++
+                    continue
+                }
+                when (c) {
+                    '"' -> {
+                        if (field.isEmpty()) inQuotes = true else field.append(c)
+                        i++
+                    }
+                    delimiter -> {
+                        row.add(field.toString())
+                        field.setLength(0)
+                        i++
+                    }
+                    '\r' -> {
+                        if (i + 1 < text.length && text[i + 1] == '\n') i++
+                        row.add(field.toString())
+                        field.setLength(0)
+                        rows.add(row)
+                        row = ArrayList()
+                        i++
+                    }
+                    '\n' -> {
+                        row.add(field.toString())
+                        field.setLength(0)
+                        rows.add(row)
+                        row = ArrayList()
+                        i++
+                    }
+                    else -> {
+                        field.append(c)
+                        i++
+                    }
+                }
+            }
+            if (inQuotes) throw McpInputException("Translations CSV/TSV has an unclosed quote")
+            if (field.isNotEmpty() || row.isNotEmpty()) {
+                row.add(field.toString())
+                rows.add(row)
+            }
+            return rows
         }
     }
 }
+
+internal data class ScriptTextDiff(
+    val path: String,
+    val line: Int,
+    val locator: String?,
+    val original: String,
+    val translated: String,
+)
 
 internal data class ScriptCompileReport(
     val profileId: String,
@@ -68,10 +163,12 @@ internal data class ScriptCompileReport(
     val dryRun: Boolean = false,
     val filesPlanned: Int = 0,
     val changedFiles: Int = 0,
+    val copyUnchanged: Boolean = true,
+    val diffs: List<ScriptTextDiff> = emptyList(),
 )
 
 internal enum class ScriptTemplateFormat(val wire: String) {
-    DICT("dict"), ITEMS("items");
+    DICT("dict"), ITEMS("items"), CSV("csv"), TSV("tsv");
 
     companion object {
         fun of(raw: String?): ScriptTemplateFormat? = entries.firstOrNull { it.wire == raw?.trim()?.lowercase(Locale.ROOT) }
@@ -293,7 +390,8 @@ internal object ScriptTextPipeline {
         outputDir: File,
         limits: ScriptExtractLimits = ScriptExtractLimits(),
         isCancelled: () -> Boolean = { false },
-    ): ScriptCompileReport = compileInternal(root, profile, translations, outputDir, limits, isCancelled, dryRun = false)
+        copyUnchanged: Boolean = true,
+    ): ScriptCompileReport = compileInternal(root, profile, translations, outputDir, limits, isCancelled, dryRun = false, copyUnchanged = copyUnchanged)
 
     /** Validate and compute the rewrite report without creating or writing output files. */
     fun preflight(
@@ -303,7 +401,8 @@ internal object ScriptTextPipeline {
         outputDir: File,
         limits: ScriptExtractLimits = ScriptExtractLimits(),
         isCancelled: () -> Boolean = { false },
-    ): ScriptCompileReport = compileInternal(root, profile, translations, outputDir, limits, isCancelled, dryRun = true)
+        copyUnchanged: Boolean = true,
+    ): ScriptCompileReport = compileInternal(root, profile, translations, outputDir, limits, isCancelled, dryRun = true, copyUnchanged = copyUnchanged)
 
     private fun compileInternal(
         root: File,
@@ -313,12 +412,13 @@ internal object ScriptTextPipeline {
         limits: ScriptExtractLimits,
         isCancelled: () -> Boolean,
         dryRun: Boolean,
+        copyUnchanged: Boolean,
     ): ScriptCompileReport {
         val rootCanonical = try { root.canonicalFile } catch (_: Exception) { throw McpInputException("Choose an existing game directory") }
         if (!rootCanonical.isDirectory) throw McpInputException("Choose an existing game directory")
         val outputCanonical = validateOutputDir(rootCanonical, outputDir)
         val extraction = extractInternal(rootCanonical, profile, limits, isCancelled, outputCanonical)
-        return compileExtractionInternal(extraction, translations, outputCanonical, isCancelled, dryRun)
+        return compileExtractionInternal(extraction, translations, outputCanonical, isCancelled, dryRun, copyUnchanged)
     }
 
     private fun validateOutputDir(rootCanonical: File, outputDir: File): File {
@@ -344,16 +444,18 @@ internal object ScriptTextPipeline {
         translations: ScriptTranslations,
         outputDir: File,
         isCancelled: () -> Boolean = { false },
+        copyUnchanged: Boolean = true,
     ): ScriptCompileReport = compileExtractionInternal(
-        extraction, translations, validateOutputDir(extraction.root, outputDir), isCancelled, dryRun = false)
+        extraction, translations, validateOutputDir(extraction.root, outputDir), isCancelled, dryRun = false, copyUnchanged = copyUnchanged)
 
     fun preflight(
         extraction: ScriptExtraction,
         translations: ScriptTranslations,
         outputDir: File,
         isCancelled: () -> Boolean = { false },
+        copyUnchanged: Boolean = true,
     ): ScriptCompileReport = compileExtractionInternal(
-        extraction, translations, validateOutputDir(extraction.root, outputDir), isCancelled, dryRun = true)
+        extraction, translations, validateOutputDir(extraction.root, outputDir), isCancelled, dryRun = true, copyUnchanged = copyUnchanged)
 
     private fun compileExtractionInternal(
         extraction: ScriptExtraction,
@@ -361,15 +463,11 @@ internal object ScriptTextPipeline {
         outputCanonical: File,
         isCancelled: () -> Boolean,
         dryRun: Boolean,
+        copyUnchanged: Boolean,
     ): ScriptCompileReport {
         val profile = extraction.profile
-        if (dryRun) {
-            if (outputCanonical.exists() && !outputCanonical.isDirectory) throw McpInputException("Output path must be a directory")
-        } else {
-            if (!outputCanonical.isDirectory && !outputCanonical.mkdirs()) throw McpInputException("Cannot create output directory")
-            if (Files.isSymbolicLink(outputCanonical.toPath())) throw McpInputException("Output directory cannot be a symbolic link")
-            if (!outputCanonical.isDirectory) throw McpInputException("Output path must be a directory")
-        }
+        if (outputCanonical.exists() && !outputCanonical.isDirectory) throw McpInputException("Output path must be a directory")
+        if (Files.isSymbolicLink(outputCanonical.toPath())) throw McpInputException("Output directory cannot be a symbolic link")
         val translatedByGlobal = HashMap<Int, String>()
         var emptyPieces = 0
         fun put(pieceIndex: Int, value: String?) {
@@ -417,6 +515,7 @@ internal object ScriptTextPipeline {
         val errors = ArrayList<String>()
         val outputs = ArrayList<String>()
         val notes = LinkedHashSet<String>()
+        val diffs = ArrayList<ScriptTextDiff>()
         var changed = 0
         var unchanged = 0
         var changedFiles = 0
@@ -427,6 +526,15 @@ internal object ScriptTextPipeline {
             val localTranslations = LinkedHashMap<Int, String>()
             for (piece in doc.pieces) {
                 translatedByGlobal[base + piece.localIndex]?.let { localTranslations[piece.localIndex] = it }
+                val translated = translatedByGlobal[base + piece.localIndex] ?: continue
+                val unit = doc.units.getOrNull(piece.unitIndex)
+                diffs += ScriptTextDiff(
+                    path = doc.relativePath,
+                    line = unit?.line ?: 0,
+                    locator = unit?.locator,
+                    original = piece.text,
+                    translated = translated,
+                )
             }
             val context = ScriptAdapterCompileContext(profile, doc.relativePath, doc, localTranslations)
             val result = try {
@@ -442,9 +550,22 @@ internal object ScriptTextPipeline {
                 base += doc.pieces.size
                 continue
             }
+            val changedBytes = !result.bytes.contentEquals(doc.sourceBytes)
+            val changedFile = result.changedPieces > 0 || changedBytes
+            changed += result.changedPieces
+            unchanged += result.unchangedPieces
+            if (changedFile) changedFiles++
+            result.notes.forEach { if (notes.size < 32) notes += it }
+            if (!copyUnchanged && !changedFile) {
+                base += doc.pieces.size
+                continue
+            }
             val target = try {
                 val normalized = normalizeOutputRelative(doc.relativePath)
-                if (!dryRun) writeOutputFile(outputCanonical, normalized, result.bytes)
+                if (!dryRun) {
+                    ensureOutputRoot(outputCanonical)
+                    writeOutputFile(outputCanonical, normalized, result.bytes)
+                }
                 normalized
             } catch (e: Exception) {
                 errors += "${doc.relativePath}: ${e.message ?: e.javaClass.simpleName}"
@@ -452,10 +573,6 @@ internal object ScriptTextPipeline {
                 continue
             }
             outputs += target
-            changed += result.changedPieces
-            unchanged += result.unchangedPieces
-            if (result.changedPieces > 0) changedFiles++
-            result.notes.forEach { if (notes.size < 32) notes += it }
             base += doc.pieces.size
         }
         return ScriptCompileReport(
@@ -472,7 +589,15 @@ internal object ScriptTextPipeline {
             dryRun = dryRun,
             filesPlanned = outputs.size,
             changedFiles = changedFiles,
+            copyUnchanged = copyUnchanged,
+            diffs = diffs.toList(),
         )
+    }
+
+    private fun ensureOutputRoot(outputCanonical: File) {
+        if (!outputCanonical.exists() && !outputCanonical.mkdirs()) throw McpInputException("Cannot create output directory")
+        if (Files.isSymbolicLink(outputCanonical.toPath())) throw McpInputException("Output directory cannot be a symbolic link")
+        if (!outputCanonical.isDirectory) throw McpInputException("Output path must be a directory")
     }
 
     private fun normalizeOutputRelative(relative: String): String {
@@ -531,6 +656,28 @@ internal object ScriptTextPipeline {
         return array
     }
 
+    private fun delimitedEscape(value: String, delimiter: Char): String {
+        if (value.none { it == delimiter || it == '"' || it == '\r' || it == '\n' }) return value
+        return "\"" + value.replace("\"", "\"\"") + "\""
+    }
+
+    fun exportDelimited(
+        extraction: ScriptExtraction,
+        delimiter: Char,
+        defaults: Map<String, String> = emptyMap(),
+    ): String {
+        val out = StringBuilder()
+        out.append("source").append(delimiter).append("translation").append('\n')
+        val seen = HashSet<String>()
+        for (piece in extraction.pieces) {
+            val text = piece.publicPiece.text
+            if (!seen.add(text)) continue
+            out.append(delimitedEscape(text, delimiter)).append(delimiter)
+                .append(delimitedEscape(defaults[text] ?: "", delimiter)).append('\n')
+        }
+        return out.toString().trimEnd('\n')
+    }
+
     fun templateText(
         extraction: ScriptExtraction,
         format: ScriptTemplateFormat,
@@ -538,6 +685,8 @@ internal object ScriptTextPipeline {
     ): String = when (format) {
         ScriptTemplateFormat.DICT -> exportDictionary(extraction, defaults).toString(2)
         ScriptTemplateFormat.ITEMS -> exportItems(extraction, defaults).toString(2)
+        ScriptTemplateFormat.CSV -> exportDelimited(extraction, ',', defaults)
+        ScriptTemplateFormat.TSV -> exportDelimited(extraction, '\t', defaults)
     }
 
     fun summaryJson(extraction: ScriptExtraction): JSONObject = JSONObject()
@@ -558,12 +707,23 @@ internal object ScriptTextPipeline {
         .put("filesWritten", report.filesWritten)
         .put("filesPlanned", report.filesPlanned)
         .put("changedFiles", report.changedFiles)
+        .put("copyUnchanged", report.copyUnchanged)
         .put("dryRun", report.dryRun)
         .put("changedPieces", report.changedPieces)
         .put("unchangedPieces", report.unchangedPieces)
         .put("emptyTranslationPieces", report.emptyTranslationPieces)
         .put("truncated", report.truncated)
         .put("outputs", JSONArray(report.outputs))
+        .put("diffs", JSONArray().apply {
+            for (diff in report.diffs) {
+                put(JSONObject()
+                    .put("path", diff.path)
+                    .put("line", diff.line)
+                    .put("locator", diff.locator ?: JSONObject.NULL)
+                    .put("original", diff.original)
+                    .put("translated", diff.translated))
+            }
+        })
         .put("errors", JSONArray(report.errors))
         .put("notes", JSONArray(report.notes))
 }

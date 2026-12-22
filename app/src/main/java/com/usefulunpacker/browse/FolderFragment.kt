@@ -292,6 +292,9 @@ class FolderFragment : Fragment() {
             // （不可用的目标灰掉并附一句原因），比在这里猜扩展名更诚实。
             if (f.isFile) {
                 items += act.getString(R.string.action_convert_media) to { showMediaConvertDialog(act, f) }
+                if (ArchiveConverter.sourceFormatOf(f) != null) {
+                    items += act.getString(R.string.archive_convert_menu) to { act.showArchiveConvertDialog(f) }
+                }
             }
             items += act.getString(R.string.action_share) to { act.shareFile(f) }
 
@@ -372,6 +375,7 @@ class FolderFragment : Fragment() {
         // was hidden in extract mode).
         val btnBatchExtract = b(act.getString(R.string.batch_extract), ActionStyle.SECONDARY).apply { tag = "extract"; setOnClickListener { activate(); act.startBatchExtract() } }
         val btnBatchPreview = b(act.getString(R.string.action_preview), ActionStyle.SECONDARY).apply { tag = "preview"; setOnClickListener { activate(); act.startBatchPreviewOnly() } }
+        val btnBatchRename = b(act.getString(R.string.batch_rename_action), ActionStyle.SECONDARY).apply { setOnClickListener { activate(); act.showBatchRenameDialog() } }
         val btnBatchCompress = b(act.getString(R.string.batch_compress), ActionStyle.SECONDARY).apply { tag = "compress"; setOnClickListener { activate(); act.startBatchCompress() } }
         val btnBatchCopy = b(act.getString(R.string.action_copy), ActionStyle.SECONDARY).apply { setOnClickListener { activate(); act.startBatchCopy() } }
         val btnBatchMove = b(act.getString(R.string.action_move), ActionStyle.SECONDARY).apply { setOnClickListener { activate(); act.startBatchMove() } }
@@ -389,6 +393,7 @@ class FolderFragment : Fragment() {
                 gravity = Gravity.END or Gravity.CENTER_VERTICAL
                 addView(btnBatchPreview)
                 addView(btnBatchExtract)
+                addView(btnBatchRename)
                 addView(btnBatchCompress)
                 addView(btnBatchCopy)
                 addView(btnBatchMove)
